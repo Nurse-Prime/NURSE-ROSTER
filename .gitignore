@@ -1,0 +1,26 @@
+# Virtual environment — never commit this
+venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Tool caches
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Distribution / packaging artefacts
+*.egg-info/
+dist/
+build/
+
+# macOS junk
+.DS_Store
+
+# Secrets and local config — never commit
+.env
+*.env
