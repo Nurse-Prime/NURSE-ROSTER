@@ -1,2 +1,34 @@
-# Public API for the nurse-roster engine.
-# Imports will be added here as the engine modules are built (M1 onward).
+"""Public API for the nurse-roster engine.
+
+Callers import from `engine`, not from internal sub-modules directly.
+The internal layout is an implementation detail that can change without
+breaking anything outside this package.
+"""
+
+from engine.config import FacilityConfig
+from engine.model import (
+    BlockCoverage,
+    DayOffRequest,
+    InfeasibleResult,
+    LeaveEntry,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterInput,
+    RosterOutput,
+    ShiftState,
+)
+
+__all__ = [
+    "BlockCoverage",
+    "DayOffRequest",
+    "FacilityConfig",
+    "InfeasibleResult",
+    "LeaveEntry",
+    "LeaveType",
+    "Nurse",
+    "Rank",
+    "RosterInput",
+    "RosterOutput",
+    "ShiftState",
+]

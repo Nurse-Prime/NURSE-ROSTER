@@ -1,0 +1,169 @@
+"""Pure data types for the nurse-roster engine.
+
+No solver logic lives here — this module only describes shapes (what things ARE).
+It has zero imports from OR-Tools so the vocabulary stays usable anywhere.
+"""
+
+import datetime
+from dataclasses import dataclass
+from enum import Enum
+
+from engine.config import FacilityConfig
+
+# ---------------------------------------------------------------------------
+# Enumerations
+# ---------------------------------------------------------------------------
+
+
+class Rank(Enum):
+    """Nurse classification that determines scheduling rules."""
+
+    SRN = "SRN"  # Senior Registered Nurse — pre-set 4-7 schedule, not a solver variable
+    RN = "RN"  # Registered Nurse — satisfies the RN-floor requirement (H3)
+    EN = "EN"  # Enrolled Nurse — cannot satisfy H3 alone
+
+
+class LeaveType(Enum):
+    ANNUAL = "annual"
+    VACATION = "vacation"
+    SICK = "sick"
+    COMPASSIONATE = "compassionate"
+    WORKSHOP = "workshop"
+
+
+class ShiftState(Enum):
+    """All possible states for a (nurse, day) decision slot.
+
+    Properties on each member encode the scheduling facts that constraints need,
+    so every rule reads from one place rather than repeating lookup tables.
+    """
+
+    AM = "Am"  # 07:00–13:00, morning half-day
+    PM = "Pm"  # 13:00–19:00, afternoon half-day
+    FULL = "7-7"  # 07:00–19:00, full day (12h total, 11h paid after unpaid lunch)
+    FOUR_SEVEN = (
+        "4-7"  # SRN only, 07:00–16:00 office hours; outside floor count (spec §2)
+    )
+    REST = "D"  # rest day chosen by the engine
+    REST_REQUESTED = "D(r)"  # rest day pinned by nurse request — hard constraint (H2)
+    LEAVE = "Leave"  # formal leave — hard constraint (H2)
+
+    @property
+    def paid_hours(self) -> int:
+        """Hours credited toward the weekly cap (H5)."""
+        _table: dict["ShiftState", int] = {
+            ShiftState.AM: 6,
+            ShiftState.PM: 6,
+            ShiftState.FULL: 11,
+        }
+        return _table.get(self, 0)
+
+    @property
+    def counts_morning(self) -> bool:
+        """True if this state contributes a body to the morning coverage block."""
+        return self in (ShiftState.AM, ShiftState.FULL)
+
+    @property
+    def counts_afternoon(self) -> bool:
+        """True if this state contributes a body to the afternoon coverage block."""
+        return self in (ShiftState.PM, ShiftState.FULL)
+
+    @property
+    def is_working(self) -> bool:
+        """True if the nurse is on duty — used for consecutive-day counting (H7)."""
+        return self in (
+            ShiftState.AM,
+            ShiftState.PM,
+            ShiftState.FULL,
+            ShiftState.FOUR_SEVEN,
+        )
+
+
+# ---------------------------------------------------------------------------
+# Input types
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Nurse:
+    name: str
+    rank: Rank
+    is_midwife: bool = True  # default true per spec §1 inputs table
+
+
+@dataclass(frozen=True)
+class DayOffRequest:
+    """A D(r) pin — the engine cannot place any shift on this date (H2)."""
+
+    nurse_name: str
+    date: datetime.date
+
+
+@dataclass(frozen=True)
+class LeaveEntry:
+    """Formal leave — unavailable for the whole range, tracked separately from D(r)."""
+
+    nurse_name: str
+    start: datetime.date
+    end: datetime.date  # inclusive
+    leave_type: LeaveType
+
+
+@dataclass
+class RosterInput:
+    """Everything the solver needs to generate one week's roster.
+
+    week_start must be a Sunday; the week runs Sun–Sat (spec §scope).
+    carry_over maps nurse_name → trailing consecutive-work days as of the
+    previous Saturday (0–6).  Only needed for cold-start; the engine
+    derives it automatically from week 2 onward (spec §10).
+    """
+
+    week_start: datetime.date
+    nurses: list[Nurse]
+    carry_over: dict[str, int]
+    requests: list[DayOffRequest]
+    leave: list[LeaveEntry]
+    config: FacilityConfig
+
+
+# ---------------------------------------------------------------------------
+# Output types
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BlockCoverage:
+    """Coverage summary for one half-day block (morning or afternoon)."""
+
+    staff_count: int
+    rn_present: bool  # at least one RN on this block — the H3 guarantee
+    at_floor: bool  # True when staff_count equals config.coverage_floor — a warning
+
+
+@dataclass
+class RosterOutput:
+    """The solver's successful result for one week.
+
+    grid[nurse_name] is a list of 7 ShiftStates, index 0 = Sunday … 6 = Saturday.
+    coverage[day_index] is a (morning, afternoon) pair of BlockCoverage.
+    """
+
+    week_start: datetime.date
+    grid: dict[str, list[ShiftState]]
+    weekly_hours: dict[str, int]
+    coverage: list[tuple[BlockCoverage, BlockCoverage]]
+    warnings: list[str]
+
+
+@dataclass(frozen=True)
+class InfeasibleResult:
+    """Returned when no roster can satisfy all hard constraints.
+
+    The engine never silently emits a broken roster — it returns this instead.
+    reason is a plain-language message suitable for showing to the nurse-in-charge.
+    """
+
+    reason: str
+    failing_constraint: str  # e.g. "H3", "H4" — references the spec directly
+    failing_day: datetime.date | None  # first day where the constraint fails, if known
