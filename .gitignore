@@ -24,3 +24,6 @@ build/
 # Secrets and local config — never commit
 .env
 *.env
+
+# Local reference material (photos, scans) — not part of the codebase
+media/
