@@ -33,6 +33,7 @@ from engine.model import (
     ShiftState,
 )
 from engine.objective import add_objective
+from engine.warnings import generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
 
@@ -345,5 +346,5 @@ def _extract_solution(
         grid=grid,
         weekly_hours=weekly_hours,
         coverage=coverage,
-        warnings=[],  # detailed warning generation added in M4
+        warnings=generate_warnings(grid, weekly_hours, coverage, config, srn_name),
     )

@@ -1,0 +1,110 @@
+"""Tests for RosterOutput warning generation (spec §7).
+
+Warnings are advisory — they surface information the nurse-in-charge needs to
+act on (floor staffing, overtime, Sunday duty, fairness) but do not invalidate
+the roster.
+"""
+
+import datetime
+
+from engine.model import LeaveEntry, LeaveType, Nurse, Rank, RosterInput, RosterOutput
+from engine.solver import solve_week
+from tests.conftest import TEST_WEEK_START, make_input
+
+
+def test_warnings_field_is_always_present(valid_input: RosterInput) -> None:
+    """RosterOutput.warnings must exist and be a list on every successful solve."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    assert isinstance(result.warnings, list)
+
+
+def test_each_warning_is_a_non_empty_string(valid_input: RosterInput) -> None:
+    """Every entry in warnings must be a non-empty string."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    for w in result.warnings:
+        assert isinstance(w, str)
+        assert w.strip() != ""
+
+
+def test_floor_block_generates_coverage_warning(base_nurses: list[Nurse]) -> None:
+    """3 nurses on Sunday (floor=3) → both blocks at floor → warnings fire."""
+    # RN_2 and EN_1 on leave Sunday → 3 available (RN_1, EN_2, EN_3) = exactly floor
+    leave = [
+        LeaveEntry(
+            nurse_name="RN_2",
+            start=TEST_WEEK_START,
+            end=TEST_WEEK_START,
+            leave_type=LeaveType.ANNUAL,
+        ),
+        LeaveEntry(
+            nurse_name="EN_1",
+            start=TEST_WEEK_START,
+            end=TEST_WEEK_START,
+            leave_type=LeaveType.ANNUAL,
+        ),
+    ]
+    result = solve_week(make_input(base_nurses, leave=leave))
+    assert isinstance(result, RosterOutput)
+    floor_warnings = [w for w in result.warnings if "floor" in w.lower()]
+    assert len(floor_warnings) >= 1
+    assert any("Sun" in w for w in floor_warnings)
+
+
+def test_coverage_warning_invariant(valid_input: RosterInput) -> None:
+    """Every at-floor block (when floor < target) must have a matching warning entry."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    config = valid_input.config
+    if config.coverage_floor >= config.coverage_target:
+        return
+    day_names = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+    for d, (morning, afternoon) in enumerate(result.coverage):
+        if morning.at_floor:
+            assert any(
+                day_names[d] in w and "floor" in w.lower() for w in result.warnings
+            ), f"{day_names[d]} morning at floor but no coverage warning"
+        if afternoon.at_floor:
+            assert any(
+                day_names[d] in w and "floor" in w.lower() for w in result.warnings
+            ), f"{day_names[d]} afternoon at floor but no coverage warning"
+
+
+def test_ot_warning_invariant(valid_input: RosterInput) -> None:
+    """Any nurse exceeding 40h standard must appear in an OT warning."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    srn_names = {n.name for n in valid_input.nurses if n.rank == Rank.SRN}
+    for name, hours in result.weekly_hours.items():
+        if name not in srn_names and hours > 40:
+            assert any(
+                name in w for w in result.warnings
+            ), f"{name} worked {hours}h but no OT warning found"
+
+
+def test_sunday_duty_warning_is_present(valid_input: RosterInput) -> None:
+    """Floor=3 guarantees ≥3 nurses work Sunday — Sunday duty line must appear."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    sunday_warnings = [w for w in result.warnings if "Sunday duty" in w]
+    assert len(sunday_warnings) == 1
+
+
+def test_fairness_warning_fires_for_leave_heavy_nurse(
+    base_nurses: list[Nurse],
+) -> None:
+    """Nurse on leave for 5 of 7 days has far fewer working days → fairness flag."""
+    # RN_1 on leave Tue–Sat → at most 2 working days vs ~5 for the rest of the team.
+    leave = [
+        LeaveEntry(
+            nurse_name="RN_1",
+            start=TEST_WEEK_START + datetime.timedelta(days=2),
+            end=TEST_WEEK_START + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+    ]
+    result = solve_week(make_input(base_nurses, leave=leave))
+    assert isinstance(result, RosterOutput)
+    fairness_warnings = [w for w in result.warnings if "RN_1" in w and "below" in w]
+    assert len(fairness_warnings) >= 1
