@@ -18,6 +18,7 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
+from engine.solver import solve_week
 
 __all__ = [
     "BlockCoverage",
@@ -31,4 +32,5 @@ __all__ = [
     "RosterInput",
     "RosterOutput",
     "ShiftState",
+    "solve_week",
 ]

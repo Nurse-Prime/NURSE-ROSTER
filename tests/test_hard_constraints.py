@@ -1,0 +1,254 @@
+"""Tests for hard constraints H1–H7.
+
+For each constraint: one test proving a valid input produces a legal roster,
+and one test proving an impossible input is refused (never silently broken).
+"""
+
+import datetime
+
+from engine.config import FacilityConfig
+from engine.model import (
+    DayOffRequest,
+    InfeasibleResult,
+    LeaveEntry,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterInput,
+    RosterOutput,
+    ShiftState,
+)
+from engine.solver import solve_week
+from tests.conftest import TEST_WEEK_START, make_input
+
+# ---------------------------------------------------------------------------
+# H1 — one state per nurse per day
+# ---------------------------------------------------------------------------
+
+
+def test_h1_every_cell_has_exactly_one_state(valid_input: RosterInput) -> None:
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    for nurse_name, schedule in result.grid.items():
+        assert len(schedule) == 7, f"{nurse_name} has {len(schedule)} days, expected 7"
+        for d, state in enumerate(schedule):
+            assert isinstance(
+                state, ShiftState
+            ), f"{nurse_name} day {d} is not a ShiftState"
+
+
+# ---------------------------------------------------------------------------
+# H2 — pins are fixed
+# ---------------------------------------------------------------------------
+
+
+def test_h2_requested_day_off_appears_in_grid(base_nurses: list[Nurse]) -> None:
+    """D(r) pin on Sunday must appear as REST_REQUESTED in the output."""
+    roster_input = make_input(
+        base_nurses,
+        requests=[DayOffRequest(nurse_name="RN_1", date=TEST_WEEK_START)],
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["RN_1"][0] == ShiftState.REST_REQUESTED
+
+
+def test_h2_leave_day_appears_in_grid(base_nurses: list[Nurse]) -> None:
+    """Formal leave must appear as LEAVE in the output."""
+    roster_input = make_input(
+        base_nurses,
+        leave=[
+            LeaveEntry(
+                nurse_name="EN_1",
+                start=TEST_WEEK_START,
+                end=TEST_WEEK_START,
+                leave_type=LeaveType.ANNUAL,
+            )
+        ],
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["EN_1"][0] == ShiftState.LEAVE
+
+
+# ---------------------------------------------------------------------------
+# H3 — RN floor
+# ---------------------------------------------------------------------------
+
+
+def test_h3_every_block_has_an_rn(valid_input: RosterInput) -> None:
+    """A valid roster must show rn_present=True on every block."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    for d, (morning, afternoon) in enumerate(result.coverage):
+        assert morning.rn_present, f"No RN in morning block on day {d}"
+        assert afternoon.rn_present, f"No RN in afternoon block on day {d}"
+
+
+def test_h3_infeasible_when_all_rns_on_leave(base_nurses: list[Nurse]) -> None:
+    """If no RN can work any day, the week must be declared infeasible."""
+    rn_leave = [
+        LeaveEntry(
+            nurse_name=n.name,
+            start=TEST_WEEK_START,
+            end=TEST_WEEK_START + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+        for n in base_nurses
+        if n.rank == Rank.RN
+    ]
+    roster_input = make_input(base_nurses, leave=rn_leave)
+    result = solve_week(roster_input)
+    assert isinstance(result, InfeasibleResult)
+
+
+# ---------------------------------------------------------------------------
+# H4 — staffing floor
+# ---------------------------------------------------------------------------
+
+
+def test_h4_every_block_meets_floor(valid_input: RosterInput) -> None:
+    """Each block in a valid roster must have at least coverage_floor staff."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    floor = valid_input.config.coverage_floor
+    for d, (morning, afternoon) in enumerate(result.coverage):
+        assert morning.staff_count >= floor, f"Morning day {d} below floor"
+        assert afternoon.staff_count >= floor, f"Afternoon day {d} below floor"
+
+
+def test_h4_infeasible_when_too_few_nurses_available(base_nurses: list[Nurse]) -> None:
+    """With fewer available nurses than the floor, the week must be infeasible."""
+    # Put all but 2 nurses on leave for the whole week (floor=3 needs at least 3)
+    non_srn = [n for n in base_nurses if n.rank != Rank.SRN]
+    nurses_on_leave = non_srn[2:]  # leave only 2 nurses available
+    leave_entries = [
+        LeaveEntry(
+            nurse_name=n.name,
+            start=TEST_WEEK_START,
+            end=TEST_WEEK_START + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+        for n in nurses_on_leave
+    ]
+    roster_input = make_input(base_nurses, leave=leave_entries)
+    result = solve_week(roster_input)
+    assert isinstance(result, InfeasibleResult)
+
+
+# ---------------------------------------------------------------------------
+# H5 — weekly hours cap
+# ---------------------------------------------------------------------------
+
+
+def test_h5_no_nurse_exceeds_weekly_hours_cap(valid_input: RosterInput) -> None:
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    cap = valid_input.config.weekly_hours_cap
+    for nurse_name, hours in result.weekly_hours.items():
+        assert hours <= cap, f"{nurse_name} has {hours}h, cap is {cap}h"
+
+
+def test_h5_infeasible_when_coverage_forces_hours_over_cap(
+    base_nurses: list[Nurse],
+) -> None:
+    """1 nurse (+ SRN), floor=1, cap=10: must work every day but cap is too low."""
+    # Keep only 1 RN to satisfy H3; set a very tight hours cap
+    tiny_pool = [
+        Nurse(name="SRN_1", rank=Rank.SRN),
+        Nurse(name="RN_1", rank=Rank.RN),
+    ]
+    config = FacilityConfig(
+        coverage_floor=1,
+        coverage_target=1,
+        weekly_hours_cap=10,  # any two shifts (≥12h) already exceeds this
+        max_consecutive_days=6,
+    )
+    roster_input = make_input(tiny_pool, config=config)
+    result = solve_week(roster_input)
+    assert isinstance(result, InfeasibleResult)
+
+
+# ---------------------------------------------------------------------------
+# H6 — 12h rest (non-binding in day-shift)
+# ---------------------------------------------------------------------------
+
+
+def test_h6_day_shift_automatically_satisfies_rest_gap(
+    valid_input: RosterInput,
+) -> None:
+    """In day-shift-only, the 12h gap is structural — no adjacent shifts can overlap."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    # The latest end is 19:00 and the earliest next start is 07:00 = 12h.
+    # This is satisfied by construction; we just assert a valid roster is produced.
+    assert len(result.grid) > 0
+
+
+# ---------------------------------------------------------------------------
+# H7 — consecutive days (week-seam check)
+# ---------------------------------------------------------------------------
+
+
+def test_h7_valid_roster_respects_consecutive_day_limit(
+    base_nurses: list[Nurse],
+) -> None:
+    """Even with carry_over=3, the solver must produce a legal roster.
+
+    carry_over=5 with 5 nurses and floor=3 is mathematically infeasible:
+    H7 limits each nurse to at most 1 of (Sunday, Monday), making it impossible
+    to staff both days at floor=3.  carry_over=3 (e.g. Thu/Fri/Sat worked) is
+    a realistic scenario with enough remaining headroom.
+    """
+    carry_over = {n.name: 3 for n in base_nurses if n.rank != Rank.SRN}
+    roster_input = make_input(base_nurses, carry_over=carry_over)
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    # Verify post-hoc: no nurse exceeds 6 consecutive days including carry-over.
+    for name, schedule in result.grid.items():
+        nurse = next(n for n in base_nurses if n.name == name)
+        if nurse.rank == Rank.SRN:
+            continue
+        streak = carry_over.get(name, 0)
+        for d, state in enumerate(schedule):
+            if state.is_working:
+                streak += 1
+            else:
+                streak = 0
+            assert streak <= 6, f"{name} has streak of {streak} on day {d}"
+
+
+def test_h7_infeasible_when_carry_over_forces_rest_but_no_coverage(
+    base_nurses: list[Nurse],
+) -> None:
+    """Carry-over of 6 forces Sunday rest for those nurses.
+
+    If the only available RN has carry_over=6 and must rest Sunday, and no other
+    RN can cover, Sunday is infeasible (H3 cannot be met).
+    """
+    # Put RN_2 and all ENs on leave for the whole week — only RN_1 can cover.
+    # Give RN_1 carry_over=6 so she must rest Sunday.
+    non_srn_except_rn1 = [
+        n for n in base_nurses if n.rank != Rank.SRN and n.name != "RN_1"
+    ]
+    leave_all_week = [
+        LeaveEntry(
+            nurse_name=n.name,
+            start=TEST_WEEK_START,
+            end=TEST_WEEK_START + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+        for n in non_srn_except_rn1
+    ]
+    carry_over = {**{n.name: 0 for n in base_nurses}, "RN_1": 6}
+    config = FacilityConfig(
+        coverage_floor=1,
+        coverage_target=1,
+        weekly_hours_cap=60,
+        max_consecutive_days=6,
+    )
+    roster_input = make_input(
+        base_nurses, carry_over=carry_over, leave=leave_all_week, config=config
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, InfeasibleResult)
