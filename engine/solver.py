@@ -8,6 +8,7 @@ import datetime
 
 from ortools.sat.python import cp_model
 
+from engine.config import FacilityConfig
 from engine.constraints import (
     NUM_DAYS,
     SCHED_STATES,
@@ -31,6 +32,7 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
+from engine.objective import add_objective
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
 
@@ -69,22 +71,136 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     add_h6()
     add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.config)
 
+    add_objective(model, shift_vars, len(nurses), roster_input.config)
+
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = _SOLVER_TIME_LIMIT_SECONDS
     status = solver.solve(model)
 
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return InfeasibleResult(
-            reason=(
-                "No schedule satisfies all hard constraints for this week. "
-                "Consider checking leave/request load, RN availability, and "
-                "consecutive-day carry-overs."
-            ),
-            failing_constraint="unknown",  # detailed diagnosis added in M3
-            failing_day=None,
+        return _diagnose_infeasibility(
+            nurses,
+            roster_input.requests,
+            roster_input.leave,
+            roster_input.carry_over,
+            roster_input.config,
+            roster_input.week_start,
         )
 
     return _extract_solution(solver, shift_vars, nurses, srn, roster_input)
+
+
+# ---------------------------------------------------------------------------
+# Infeasibility diagnosis
+# ---------------------------------------------------------------------------
+
+
+def _diagnose_infeasibility(
+    nurses: list[Nurse],
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    carry_over: dict[str, int],
+    config: FacilityConfig,
+    week_start: datetime.date,
+) -> InfeasibleResult:
+    """Scan each day for the first diagnosable hard-constraint violation.
+
+    CP-SAT only reports "no solution" — this function identifies WHY by checking
+    necessary conditions per day. Reports the first day where coverage or RN
+    presence is provably impossible.
+    """
+    pinned = _collect_pinned(requests, leave, nurses, week_start)
+
+    for d in range(NUM_DAYS):
+        date = week_start + datetime.timedelta(days=d)
+
+        available = [
+            n
+            for n in nurses
+            if (n.name, d) not in pinned
+            and not _carry_forces_rest(n.name, d, carry_over, config)
+        ]
+        available_rns = [n for n in available if n.rank == Rank.RN]
+
+        if len(available_rns) == 0:
+            return InfeasibleResult(
+                reason=(
+                    f"No RN can work on {date.strftime('%A %d %b %Y')} — "
+                    "H3 (RN presence in every block) cannot be met. "
+                    "Check RN leave, D(r) requests, and carry-over on this day."
+                ),
+                failing_constraint="H3",
+                failing_day=date,
+            )
+
+        if len(available) < config.coverage_floor:
+            return InfeasibleResult(
+                reason=(
+                    f"Only {len(available)} nurse(s) available on "
+                    f"{date.strftime('%A %d %b %Y')}, but coverage floor is "
+                    f"{config.coverage_floor} — H4 cannot be met."
+                ),
+                failing_constraint="H4",
+                failing_day=date,
+            )
+
+    # Hours cap (H5) and complex H7 interactions are hard to diagnose upfront.
+    return InfeasibleResult(
+        reason=(
+            "No schedule satisfies all hard constraints for this week. "
+            "The likely cause is H5 (hours cap too tight for required coverage) or "
+            "a complex H7 carry-over interaction. "
+            "Check individual carry-over streaks, hours caps, and leave load."
+        ),
+        failing_constraint="unknown",
+        failing_day=None,
+    )
+
+
+def _collect_pinned(
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    nurses: list[Nurse],
+    week_start: datetime.date,
+) -> set[tuple[str, int]]:
+    """Return (nurse_name, day_idx) pairs for every pinned-off cell this week."""
+    nurse_names = {n.name for n in nurses}
+    pinned: set[tuple[str, int]] = set()
+
+    for req in requests:
+        if req.nurse_name not in nurse_names:
+            continue
+        day_idx = (req.date - week_start).days
+        if 0 <= day_idx < NUM_DAYS:
+            pinned.add((req.nurse_name, day_idx))
+
+    for entry in leave:
+        if entry.nurse_name not in nurse_names:
+            continue
+        d = entry.start
+        while d <= entry.end:
+            day_idx = (d - week_start).days
+            if 0 <= day_idx < NUM_DAYS:
+                pinned.add((entry.nurse_name, day_idx))
+            d += datetime.timedelta(days=1)
+
+    return pinned
+
+
+def _carry_forces_rest(
+    nurse_name: str,
+    day_idx: int,
+    carry_over: dict[str, int],
+    config: FacilityConfig,
+) -> bool:
+    """True when carry-over forces this nurse to rest on day_idx (conservative).
+
+    Only guarantees rest on day 0 when carry_over == max_consecutive_days.
+    A nurse with a full streak entering the week cannot legally work Sunday.
+    See spec H7.
+    """
+    streak = carry_over.get(nurse_name, 0)
+    return day_idx == 0 and streak >= config.max_consecutive_days
 
 
 # ---------------------------------------------------------------------------
