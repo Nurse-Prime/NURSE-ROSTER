@@ -7,8 +7,17 @@ the roster.
 
 import datetime
 
-from engine.model import LeaveEntry, LeaveType, Nurse, Rank, RosterInput, RosterOutput
-from engine.solver import solve_week
+from engine.model import (
+    DayOffRequest,
+    LeaveEntry,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterInput,
+    RosterOutput,
+    ShiftState,
+)
+from engine.solver import _trailing_work_streak, solve_week
 from tests.conftest import TEST_WEEK_START, make_input
 
 
@@ -108,3 +117,52 @@ def test_fairness_warning_fires_for_leave_heavy_nurse(
     assert isinstance(result, RosterOutput)
     fairness_warnings = [w for w in result.warnings if "RN_1" in w and "below" in w]
     assert len(fairness_warnings) >= 1
+
+
+# ---------------------------------------------------------------------------
+# Ending carry-over (M6 / spec §10)
+# ---------------------------------------------------------------------------
+
+
+def test_trailing_work_streak_resets_on_rest() -> None:
+    """A rest day zeroes the running streak, no matter the incoming value."""
+    schedule = [ShiftState.FULL, ShiftState.REST, ShiftState.AM, ShiftState.PM]
+    # Incoming streak of 5 is wiped by the REST, then AM + PM rebuild it to 2.
+    assert _trailing_work_streak(schedule, 5) == 2
+
+
+def test_trailing_work_streak_carries_across_seam_when_no_rest() -> None:
+    """With no rest in the week, the incoming streak continues through it."""
+    assert _trailing_work_streak([ShiftState.FULL, ShiftState.AM], 3) == 5
+
+
+def test_trailing_work_streak_is_zero_when_week_ends_on_rest() -> None:
+    """Ending the week on a rest day means the trailing streak is zero."""
+    assert _trailing_work_streak([ShiftState.FULL, ShiftState.REST], 4) == 0
+
+
+def test_ending_streak_present_for_every_nurse(valid_input: RosterInput) -> None:
+    """RosterOutput.ending_streak covers exactly the nurses in the grid."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    assert set(result.ending_streak) == set(result.grid)
+
+
+def test_ending_streak_zero_for_srn(valid_input: RosterInput) -> None:
+    """The SRN rests Saturday (fixed 4-7 Mon–Fri), so her ending streak is 0."""
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    srn = next(n for n in valid_input.nurses if n.rank == Rank.SRN)
+    assert result.ending_streak[srn.name] == 0
+
+
+def test_ending_streak_zero_when_resting_saturday(base_nurses: list[Nurse]) -> None:
+    """A nurse pinned off on Saturday ends the week on a rest → streak 0."""
+    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
+    roster_input = make_input(
+        base_nurses, requests=[DayOffRequest(nurse_name="EN_1", date=saturday)]
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["EN_1"][6].is_working is False
+    assert result.ending_streak["EN_1"] == 0

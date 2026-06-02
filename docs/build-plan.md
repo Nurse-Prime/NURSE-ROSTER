@@ -34,7 +34,7 @@ between us and that bar, and M5–M8 close them in dependency order.
    (`engine/solver.py`). CLAUDE.md requires each rule in exactly one place. **(Resolved in M5.)**
 4. **Engine can't feed itself** — it *reads* incoming `carry_over` but never *emits* each
    nurse's end-of-week streak, so week N+1 can't follow from week N. That seam is the product's
-   core value.
+   core value. **(Resolved in M6.)**
 
 ---
 
@@ -74,6 +74,10 @@ to disagree later.
 behaviour — this is a structure-only change, proven by the unchanged suite.
 
 ### M6 — Emit ending carry-over (self-continuation)
+
+**Status — ✅ done (2026-06-02).** `RosterOutput.ending_streak` added and computed via the
+`_trailing_work_streak` helper; 6 new tests (30 total). Each nurse's end-of-week streak now
+feeds straight into next week's `carry_over`.
 
 **Goal.** Make the engine able to feed itself: output each nurse's trailing consecutive-work
 streak as of Saturday, so week N+1's `carry_over` is just week N's output.

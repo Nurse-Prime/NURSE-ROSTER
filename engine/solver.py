@@ -194,6 +194,19 @@ def _make_vars(model: cp_model.CpModel, nurses: list[Nurse]) -> ShiftVars:
     ]
 
 
+def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
+    """Consecutive working days ending on the week's last day (Saturday).
+
+    Starts from the incoming carry-over streak and resets on any rest, so a streak
+    that spans the week seam is carried through. This is the value that becomes next
+    week's carry_over (spec §10 / H7).
+    """
+    streak = incoming
+    for state in schedule:
+        streak = streak + 1 if state.is_working else 0
+    return streak
+
+
 def _extract_solution(
     solver: cp_model.CpSolver,
     shift_vars: ShiftVars,
@@ -241,6 +254,13 @@ def _extract_solution(
         grid[srn.name] = srn_schedule
         weekly_hours[srn.name] = 0  # SRN hours not tracked against clinical caps
 
+    # Each nurse's trailing consecutive-work streak as of Saturday becomes next
+    # week's incoming carry_over, closing the week seam automatically (spec §10).
+    ending_streak = {
+        name: _trailing_work_streak(schedule, roster_input.carry_over.get(name, 0))
+        for name, schedule in grid.items()
+    }
+
     # Coverage summary per day
     rn_names = {n.name for n in nurses if n.rank == Rank.RN}
     srn_name = srn.name if srn is not None else ""
@@ -284,6 +304,7 @@ def _extract_solution(
         week_start=week_start,
         grid=grid,
         weekly_hours=weekly_hours,
+        ending_streak=ending_streak,
         coverage=coverage,
         warnings=generate_warnings(grid, weekly_hours, coverage, config, srn_name),
     )

@@ -158,11 +158,15 @@ class RosterOutput:
 
     grid[nurse_name] is a list of 7 ShiftStates, index 0 = Sunday … 6 = Saturday.
     coverage[day_index] is a (morning, afternoon) pair of BlockCoverage.
+    ending_streak[nurse_name] is the count of consecutive working days as of
+    Saturday — it becomes next week's incoming carry_over, closing the week seam
+    automatically (spec §10).
     """
 
     week_start: datetime.date
     grid: dict[str, list[ShiftState]]
     weekly_hours: dict[str, int]
+    ending_streak: dict[str, int]
     coverage: list[tuple[BlockCoverage, BlockCoverage]]
     warnings: list[str]
 
