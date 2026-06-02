@@ -218,6 +218,14 @@ before it starts, carry-over outside 0–6, and config sanity (floor ≤ target,
 a solver **timeout** now raises `SolverTimedOut` rather than being mislabelled "infeasible" — the
 engine never claims a week is impossible when it merely ran out of time. 13 new tests (55 total).
 
+### M11 — Edge-case coverage (T1)
+
+**Status — ✅ done (2026-06-02).** Tests (`tests/test_edge_cases.py`) for the extreme-but-valid
+weeks the checklist names: everyone off the same day, the whole team on leave, a single-nurse
+facility, and a nurse entering on a 6-day streak. Each returns a legal roster or an honest
+`InfeasibleResult` — never a crash or a wrong roster. 4 new tests (59 total); all passed first run
+(no engine bugs surfaced). **This completes the T1 "bulletproof for real data" work.**
+
 ---
 
 ## T0 gate status (checklist §"starting today")
