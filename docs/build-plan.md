@@ -31,7 +31,7 @@ between us and that bar, and M5–M8 close them in dependency order.
    nurse could read or approve, and there's no runnable example.
 3. **One-source-of-truth violation** — the "map requests + leave → day cells" logic is written
    three times: `add_h2` (`engine/constraints.py`), `_collect_pinned` and `_build_pin_sets`
-   (`engine/solver.py`). CLAUDE.md requires each rule in exactly one place.
+   (`engine/solver.py`). CLAUDE.md requires each rule in exactly one place. **(Resolved in M5.)**
 4. **Engine can't feed itself** — it *reads* incoming `carry_over` but never *emits* each
    nurse's end-of-week streak, so week N+1 can't follow from week N. That seam is the product's
    core value.
@@ -44,6 +44,11 @@ Order is dependency-driven: clean the base → finalise the output shape → mak
 lock it with the golden test.
 
 ### M5 — Quality cleanup (single source of truth)
+
+**Status — ✅ done (2026-06-02).** Pin-mapping consolidated into `engine/pins.py`;
+`_collect_pinned` / `_build_pin_sets` removed; `NUM_DAYS` relocated to `engine/model.py` (the
+leaf module) so `pins.py` stays import-cycle-free. All 24 tests pass, tooling clean. The
+timeout-vs-infeasible hardening was deferred to T1.
 
 **Goal.** Remove the duplicated pin-mapping and confirm the base is clean before we build on it.
 
@@ -165,10 +170,10 @@ ranges, and carry-over are confirmed during M8 execution.
 |---|---|---|---|
 | 1 | Git + remote + `.gitignore` | ✅ done | — |
 | 2 | Engine is a standalone module | ✅ done | — |
-| 3 | Each rule in one place; config is data | ⚠️ partial (pin-mapping ×3) | **M5** |
+| 3 | Each rule in one place; config is data | ✅ done | **M5** |
 | 4 | Formatter + linter + type checker clean | ✅ verified | — |
 | 5 | Per-hard-constraint tests + Aranos golden + infeasibility | ⚠️ golden missing | **M8** |
-| 6 | Engine never returns a wrong roster | ✅ (design); timeout-label nuance | **M5** (optional) |
+| 6 | Engine never returns a wrong roster | ✅ (design); timeout nuance deferred | T1 |
 | 7 | README gets you from zero to running | ⚠️ run path not real yet | **M7** |
 
 ---

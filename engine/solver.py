@@ -10,7 +10,6 @@ from ortools.sat.python import cp_model
 
 from engine.config import FacilityConfig
 from engine.constraints import (
-    NUM_DAYS,
     SCHED_STATES,
     ShiftVars,
     add_h1,
@@ -22,6 +21,7 @@ from engine.constraints import (
     add_h7,
 )
 from engine.model import (
+    NUM_DAYS,
     BlockCoverage,
     DayOffRequest,
     InfeasibleResult,
@@ -33,6 +33,7 @@ from engine.model import (
     ShiftState,
 )
 from engine.objective import add_objective
+from engine.pins import pinned_cells
 from engine.warnings import generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
@@ -110,7 +111,7 @@ def _diagnose_infeasibility(
     necessary conditions per day. Reports the first day where coverage or RN
     presence is provably impossible.
     """
-    pinned = _collect_pinned(requests, leave, nurses, week_start)
+    pinned = pinned_cells(requests, leave, nurses, week_start).all
 
     for d in range(NUM_DAYS):
         date = week_start + datetime.timedelta(days=d)
@@ -158,36 +159,6 @@ def _diagnose_infeasibility(
     )
 
 
-def _collect_pinned(
-    requests: list[DayOffRequest],
-    leave: list[LeaveEntry],
-    nurses: list[Nurse],
-    week_start: datetime.date,
-) -> set[tuple[str, int]]:
-    """Return (nurse_name, day_idx) pairs for every pinned-off cell this week."""
-    nurse_names = {n.name for n in nurses}
-    pinned: set[tuple[str, int]] = set()
-
-    for req in requests:
-        if req.nurse_name not in nurse_names:
-            continue
-        day_idx = (req.date - week_start).days
-        if 0 <= day_idx < NUM_DAYS:
-            pinned.add((req.nurse_name, day_idx))
-
-    for entry in leave:
-        if entry.nurse_name not in nurse_names:
-            continue
-        d = entry.start
-        while d <= entry.end:
-            day_idx = (d - week_start).days
-            if 0 <= day_idx < NUM_DAYS:
-                pinned.add((entry.nurse_name, day_idx))
-            d += datetime.timedelta(days=1)
-
-    return pinned
-
-
 def _carry_forces_rest(
     nurse_name: str,
     day_idx: int,
@@ -223,37 +194,6 @@ def _make_vars(model: cp_model.CpModel, nurses: list[Nurse]) -> ShiftVars:
     ]
 
 
-def _build_pin_sets(
-    requests: list[DayOffRequest],
-    leave: list[LeaveEntry],
-    nurses: list[Nurse],
-    week_start: datetime.date,
-) -> tuple[set[tuple[str, int]], set[tuple[str, int]]]:
-    """Return (requested_days, leave_days) as sets of (nurse_name, day_idx) pairs."""
-    nurse_names = {n.name for n in nurses}
-
-    requested: set[tuple[str, int]] = set()
-    for req in requests:
-        if req.nurse_name not in nurse_names:
-            continue
-        day_idx = (req.date - week_start).days
-        if 0 <= day_idx < NUM_DAYS:
-            requested.add((req.nurse_name, day_idx))
-
-    on_leave: set[tuple[str, int]] = set()
-    for entry in leave:
-        if entry.nurse_name not in nurse_names:
-            continue
-        d = entry.start
-        while d <= entry.end:
-            day_idx = (d - week_start).days
-            if 0 <= day_idx < NUM_DAYS:
-                on_leave.add((entry.nurse_name, day_idx))
-            d += datetime.timedelta(days=1)
-
-    return requested, on_leave
-
-
 def _extract_solution(
     solver: cp_model.CpSolver,
     shift_vars: ShiftVars,
@@ -265,9 +205,8 @@ def _extract_solution(
     week_start = roster_input.week_start
     config = roster_input.config
 
-    requested_days, leave_days = _build_pin_sets(
-        roster_input.requests, roster_input.leave, nurses, week_start
-    )
+    pins = pinned_cells(roster_input.requests, roster_input.leave, nurses, week_start)
+    requested_days, leave_days = pins.requested, pins.on_leave
 
     grid: dict[str, list[ShiftState]] = {}
     weekly_hours: dict[str, int] = {}

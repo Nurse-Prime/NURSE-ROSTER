@@ -10,8 +10,8 @@ Weights are tuned to preserve this ordering even at worst-case penalty values.
 from ortools.sat.python import cp_model
 
 from engine.config import FacilityConfig
-from engine.constraints import NUM_DAYS, ShiftVars
-from engine.model import ShiftState
+from engine.constraints import ShiftVars
+from engine.model import NUM_DAYS, ShiftState
 
 # Penalty weights — express spec §5 priority: understaffing ≫ pattern > fairness.
 # Max S1 ≈ 1 400, max S2 ≈ 500, max S3 ≈ 35; ordering is preserved.

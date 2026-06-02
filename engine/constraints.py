@@ -9,7 +9,8 @@ import datetime
 from ortools.sat.python import cp_model
 
 from engine.config import FacilityConfig
-from engine.model import DayOffRequest, LeaveEntry, Nurse, Rank, ShiftState
+from engine.model import NUM_DAYS, DayOffRequest, LeaveEntry, Nurse, Rank, ShiftState
+from engine.pins import pinned_cells
 
 # The four states the solver chooses among for each (nurse, day).
 # REST_REQUESTED and LEAVE are not decisions — they are enforced by H2 (forcing REST),
@@ -20,8 +21,6 @@ SCHED_STATES: tuple[ShiftState, ...] = (
     ShiftState.FULL,
     ShiftState.REST,
 )
-
-NUM_DAYS: int = 7  # Sunday (index 0) … Saturday (index 6)
 
 # Type alias: shift_vars[nurse_idx][day_idx][ShiftState] = BoolVar (domain {0,1})
 ShiftVars = list[list[dict[ShiftState, cp_model.IntVar]]]
@@ -48,28 +47,12 @@ def add_h2(
 ) -> None:
     """H2: D(r) pins and leave days cannot have any working shift assigned."""
     nurse_index: dict[str, int] = {n.name: i for i, n in enumerate(nurses)}
-    pinned: set[tuple[int, int]] = set()
+    pins = pinned_cells(requests, leave, nurses, week_start)
 
-    for req in requests:
-        if req.nurse_name not in nurse_index:
-            continue
-        day_idx = (req.date - week_start).days
-        if 0 <= day_idx < NUM_DAYS:
-            pinned.add((nurse_index[req.nurse_name], day_idx))
-
-    for entry in leave:
-        if entry.nurse_name not in nurse_index:
-            continue
-        d = entry.start
-        while d <= entry.end:
-            day_idx = (d - week_start).days
-            if 0 <= day_idx < NUM_DAYS:
-                pinned.add((nurse_index[entry.nurse_name], day_idx))
-            d += datetime.timedelta(days=1)
-
-    # Force all working states to 0; H1 then forces REST = 1 automatically.
+    # Force all working states to 0 on every pinned cell; H1 then forces REST = 1.
     working = (ShiftState.AM, ShiftState.PM, ShiftState.FULL)
-    for n_idx, day_idx in pinned:
+    for name, day_idx in pins.all:
+        n_idx = nurse_index[name]
         for state in working:
             model.add(shift_vars[n_idx][day_idx][state] == 0)
 

@@ -11,6 +11,17 @@ from enum import Enum
 from engine.config import FacilityConfig
 
 # ---------------------------------------------------------------------------
+# Constants
+# ---------------------------------------------------------------------------
+
+# One roster week runs Sunday (index 0) … Saturday (index 6). A fixed structural
+# fact of the domain, so it lives with the data vocabulary and is imported by
+# every module that walks the week (constraints, objective, solver, pins) — one
+# definition, never repeated.
+NUM_DAYS: int = 7
+
+
+# ---------------------------------------------------------------------------
 # Enumerations
 # ---------------------------------------------------------------------------
 
