@@ -1,15 +1,17 @@
 """Golden regression test — the real Aranos week (M8: T0 gate + v1 definition of done).
 
-Feeds the engine the confirmed Aranos inputs (samples/aranos.py) and asserts the output
-is (1) legal — every hard rule re-derived independently from the grid — (2) meets the
-coverage floor, and (3) matches a frozen, approved snapshot. The snapshot is the roster
-the nurse-in-charge approved on 2026-06-02; any change that alters it fails here, so it
-gets a deliberate re-review rather than drifting silently.
+Feeds the engine the confirmed Aranos inputs (samples/aranos.py) and asserts the result
+is correct *by its properties*, not by a frozen grid:
 
-The snapshot reflects OR-Tools' deterministic output (single worker + fixed seed, set in
-engine/solver.py). A solver-version upgrade can legitimately surface a different but
-equally-optimal roster; if that happens, the legality and coverage checks below still
-guard correctness, and the snapshot is re-generated and re-approved on purpose.
+- every hard rule (H2/H3/H4/H5/H7) re-derived independently from the output grid,
+- the soft rules that reach zero penalty at the optimum: no back-to-back full shifts
+  (S6), rest days kept together (S5), and every working nurse on 2F/3H/2R (S2 — no
+  unfair 1-full-4-half),
+- coverage met, and the SRN on her fixed 4-7 Mon-Fri schedule.
+
+CP-SAT runs in parallel and may return any of several equally-optimal rosters, so an
+exact-grid snapshot would be brittle. These properties hold for *every* optimal Aranos
+roster — making the test both stable and a real guard against a rule slipping.
 """
 
 import pytest
@@ -18,71 +20,6 @@ from engine.model import Rank, RosterOutput, ShiftState
 from engine.solver import solve_week
 from samples.aranos import WEEK_START, aranos_input
 
-# --- approved baseline — frozen 2026-06-02 ----------------------------------
-
-EXPECTED_GRID = {
-    "A.F. Eiman": ["D(r)", "D(r)", "7-7", "7-7", "Pm", "Am", "Pm"],
-    "J.P. Fillipus": ["Am", "Pm", "7-7", "D", "7-7", "Pm", "D"],
-    "P. Shetunyenga": ["D(r)", "D(r)", "Am", "7-7", "Pm", "7-7", "Pm"],
-    "A.K. Mupunga": ["Pm", "7-7", "D", "D", "Am", "Pm", "7-7"],
-    "V. Aochamus": ["D(r)", "D(r)", "Am", "Pm", "7-7", "7-7", "Am"],
-    "C.C. Saul": ["Am", "D", "Pm", "7-7", "Am", "D", "7-7"],
-    "D.D. Dhlamini": ["Leave", "Leave", "Leave", "Leave", "Leave", "Leave", "Leave"],
-    "A. Martin": ["D(r)", "D(r)", "7-7", "Am", "Pm", "7-7", "Am"],
-    "R. Namhadi": ["D(r)", "D(r)", "Am", "7-7", "Am", "7-7", "Am"],
-    "S. Ashimbanga": ["Pm", "Am", "7-7", "D", "D", "Am", "7-7"],
-    "M. Aileka": ["Pm", "D", "D", "7-7", "Am", "Am", "7-7"],
-    "H. Nekundi": ["Pm", "Am", "D", "7-7", "Am", "D", "7-7"],
-    "M.T. Petersen": ["D", "Pm", "7-7", "7-7", "Am", "D", "Pm"],
-    "M.J. Fele": ["D", "7-7", "D", "Pm", "7-7", "Am", "Pm"],
-    "F.B. Jahs": ["Am", "D", "7-7", "7-7", "D", "Am", "Pm"],
-    "N.S. Matwila": ["D(r)", "D(r)", "Pm", "Pm", "7-7", "7-7", "Am"],
-    "L. Kuhlewind": ["Am", "D", "7-7", "Am", "Am", "D", "7-7"],
-    "A.M. Uukongo": ["D", "4-7", "4-7", "4-7", "4-7", "4-7", "D"],
-}
-
-EXPECTED_HOURS = {
-    "A.F. Eiman": 40,
-    "J.P. Fillipus": 40,
-    "P. Shetunyenga": 40,
-    "A.K. Mupunga": 40,
-    "V. Aochamus": 40,
-    "C.C. Saul": 40,
-    "D.D. Dhlamini": 0,
-    "A. Martin": 40,
-    "R. Namhadi": 40,
-    "S. Ashimbanga": 40,
-    "M. Aileka": 40,
-    "H. Nekundi": 40,
-    "M.T. Petersen": 40,
-    "M.J. Fele": 40,
-    "F.B. Jahs": 40,
-    "N.S. Matwila": 40,
-    "L. Kuhlewind": 40,
-    "A.M. Uukongo": 0,
-}
-
-EXPECTED_STREAK = {
-    "A.F. Eiman": 5,
-    "J.P. Fillipus": 0,
-    "P. Shetunyenga": 5,
-    "A.K. Mupunga": 3,
-    "V. Aochamus": 5,
-    "C.C. Saul": 1,
-    "D.D. Dhlamini": 0,
-    "A. Martin": 5,
-    "R. Namhadi": 5,
-    "S. Ashimbanga": 2,
-    "M. Aileka": 4,
-    "H. Nekundi": 1,
-    "M.T. Petersen": 1,
-    "M.J. Fele": 4,
-    "F.B. Jahs": 2,
-    "N.S. Matwila": 5,
-    "L. Kuhlewind": 1,
-    "A.M. Uukongo": 0,
-}
-
 
 @pytest.fixture(scope="module")
 def roster() -> RosterOutput:
@@ -90,6 +27,10 @@ def roster() -> RosterOutput:
     result = solve_week(aranos_input())
     assert isinstance(result, RosterOutput), "the Aranos week must be feasible"
     return result
+
+
+def _srn_name() -> str:
+    return next(n.name for n in aranos_input().nurses if n.rank == Rank.SRN)
 
 
 def test_aranos_week_is_feasible(roster: RosterOutput) -> None:
@@ -117,7 +58,7 @@ def test_h3_an_rn_is_present_in_every_block(roster: RosterOutput) -> None:
 def test_h4_floor_is_met_in_every_block(roster: RosterOutput) -> None:
     ri = aranos_input()
     floor = ri.config.coverage_floor
-    srn = next(n.name for n in ri.nurses if n.rank == Rank.SRN)
+    srn = _srn_name()
     for d in range(7):
         am = sum(roster.grid[n][d].counts_morning for n in roster.grid if n != srn)
         pm = sum(roster.grid[n][d].counts_afternoon for n in roster.grid if n != srn)
@@ -133,7 +74,7 @@ def test_h5_no_nurse_exceeds_the_hours_cap(roster: RosterOutput) -> None:
 def test_h7_no_more_than_six_consecutive_days(roster: RosterOutput) -> None:
     ri = aranos_input()
     max_consec = ri.config.max_consecutive_days
-    srn = next(n.name for n in ri.nurses if n.rank == Rank.SRN)
+    srn = _srn_name()
     for name, sched in roster.grid.items():
         if name == srn:
             continue
@@ -143,17 +84,58 @@ def test_h7_no_more_than_six_consecutive_days(roster: RosterOutput) -> None:
             assert streak <= max_consec, f"{name}: {streak} consecutive by day {d}"
 
 
-# --- frozen snapshot --------------------------------------------------------
+# --- arrangement: the soft rules that reach zero penalty at the optimum ------
 
 
-def test_grid_matches_approved_snapshot(roster: RosterOutput) -> None:
-    actual = {name: [s.value for s in sched] for name, sched in roster.grid.items()}
-    assert actual == EXPECTED_GRID
+def test_s6_no_back_to_back_full_shifts(roster: RosterOutput) -> None:
+    """S6: two 11h full shifts must not fall on adjacent days."""
+    for name, sched in roster.grid.items():
+        for d in range(6):
+            assert not (
+                sched[d] == ShiftState.FULL and sched[d + 1] == ShiftState.FULL
+            ), f"{name}: back-to-back full shifts on days {d},{d + 1}"
 
 
-def test_weekly_hours_match_approved_snapshot(roster: RosterOutput) -> None:
-    assert roster.weekly_hours == EXPECTED_HOURS
+def test_s5_rest_days_are_consecutive(roster: RosterOutput) -> None:
+    """S5: each nurse's days off form a single block, not scattered.
+
+    The SRN is excluded — her fixed 4-7 Mon–Fri schedule rests Sun and Sat, which are
+    deliberately split (she is not a solver decision).
+    """
+    srn = _srn_name()
+    for name, sched in roster.grid.items():
+        if name == srn:
+            continue
+        off = [not s.is_working for s in sched]
+        blocks = sum(1 for d in range(7) if off[d] and (d == 0 or not off[d - 1]))
+        assert blocks <= 1, f"{name}: rest days split into {blocks} blocks"
 
 
-def test_ending_streak_matches_approved_snapshot(roster: RosterOutput) -> None:
-    assert roster.ending_streak == EXPECTED_STREAK
+def test_s2_weekly_count_is_held_for_every_working_nurse(roster: RosterOutput) -> None:
+    """S2: every non-SRN, non-leave nurse works exactly 2 full + 3 half + 2 off (40h).
+
+    This is the guard against an unfair distribution like 1 full + 4 half.
+    """
+    srn = _srn_name()
+    for name, sched in roster.grid.items():
+        if name == srn or any(s == ShiftState.LEAVE for s in sched):
+            continue
+        full = sum(s == ShiftState.FULL for s in sched)
+        half = sum(s in (ShiftState.AM, ShiftState.PM) for s in sched)
+        off = sum(not s.is_working for s in sched)
+        assert (full, half, off) == (2, 3, 2), f"{name}: {full}F/{half}H/{off}off"
+        assert roster.weekly_hours[name] == 40
+
+
+def test_srn_keeps_her_fixed_four_seven_schedule(roster: RosterOutput) -> None:
+    """The SRN works 4-7 Mon–Fri and rests the weekend — never a solver decision."""
+    expected = [
+        ShiftState.REST,
+        ShiftState.FOUR_SEVEN,
+        ShiftState.FOUR_SEVEN,
+        ShiftState.FOUR_SEVEN,
+        ShiftState.FOUR_SEVEN,
+        ShiftState.FOUR_SEVEN,
+        ShiftState.REST,
+    ]
+    assert roster.grid[_srn_name()] == expected

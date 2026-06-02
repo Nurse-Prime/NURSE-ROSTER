@@ -76,12 +76,11 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     add_objective(model, shift_vars, len(nurses), roster_input.config)
 
     solver = cp_model.CpSolver()
+    # Bounded wall-clock time so a hard week returns a sensible result rather than
+    # hanging. CP-SAT runs workers in parallel (fast), so the exact roster is not
+    # guaranteed identical run-to-run — but every roster it returns is provably legal,
+    # and the soft rules drive it to the same *quality* (see tests/test_golden_aranos).
     solver.parameters.max_time_in_seconds = _SOLVER_TIME_LIMIT_SECONDS
-    # Deterministic search: same input → same roster every run. Makes the tool
-    # reproducible for users and keeps the golden regression test stable (single
-    # worker + fixed seed; v1 problems are tiny, so the speed cost is negligible).
-    solver.parameters.num_workers = 1
-    solver.parameters.random_seed = 42
     status = solver.solve(model)
 
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

@@ -143,6 +143,8 @@ returns; Dhlamini vacation; real carry-over streaks). Solver made deterministic 
 + fixed seed) so the baseline is stable. `tests/test_golden_aranos.py` asserts legality
 (H2/H3/H4/H5/H7 re-derived from the grid), coverage, and a frozen snapshot approved 2026-06-02.
 Full suite: **41 tests green.** This closes the last T0 gate and meets the v1 definition of done.
+**(M9 superseded two parts of this: forced determinism was dropped for multi-worker speed, and
+the exact-grid snapshot became a property-based test — see M9.)**
 
 **Goal.** Feed the engine the real Aranos week and lock its legal output as the approved baseline.
 
@@ -183,6 +185,28 @@ Read off the photo; **every cell needs checking**. Ranks especially (RN vs EN) a
 
 ≈ 1 SRN + 4 RN + 13 EN = **18 day-duty staff**. Per-cell shifts, the `D(r)` requests, exact leave
 ranges, and carry-over are confirmed during M8 execution.
+
+### M9 — Arrangement soft constraints (S5–S9) + robust golden
+
+**Status — ✅ done (2026-06-02).** Added five soft rules the in-charge flagged as essential
+(spec §4): **rest days consecutive (S5)** and **full shifts separated (S6)** — both very strong —
+plus **Am-after-rest (S7)**, **Pm-before-rest (S8)**, and **Am-separator (S9)**. The priority was
+corrected so the **2F/3H/2R count (S2) outranks the arrangement rules** — otherwise the engine
+would avoid adjacent fulls by handing out *fewer* fulls (an unfair 1-full-4-half). Verified on the
+Aranos week: 0 back-to-back fulls, rest days paired, every working nurse on exactly 2F/3H/2R.
+
+Two supporting changes:
+- **Solver runs multi-worker.** The richer objective is slow to *prove* optimal single-threaded
+  (it made the suite take ~6 min), so forced determinism (`num_workers=1`) was dropped. Output is
+  no longer byte-identical run-to-run, but every roster is provably legal and identical in
+  quality. Real facilities still solve in <1s.
+- **Golden test is property-based** (`tests/test_golden_aranos.py`): it asserts the rules hold for
+  *any* optimal Aranos roster (legality + S5/S6/S2/coverage/SRN), not a frozen grid — robust to
+  multi-worker non-determinism and to future solver/objective changes. **42 tests green.**
+
+**Known follow-ups (not blocking):** test suite ~38s (artificial symmetric pools are slow to prove
+optimal — sharing solves across tests would cut it); an optional "deterministic mode" if
+reproducible output is wanted later.
 
 ---
 

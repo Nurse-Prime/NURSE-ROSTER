@@ -1,10 +1,17 @@
-"""Soft constraints S1–S4 as penalty terms in the CP-SAT objective.
+"""Soft constraints as penalty terms in the CP-SAT objective (spec §4–§5).
 
-S4 is a no-op in v1 — all requests are hard D(r) pins enforced by H2, and there
-is no separate soft-preference input type in the current data model.
+S4 is a no-op in v1 — all requests are hard D(r) pins enforced by H2, and there is
+no separate soft-preference input type in the current data model.
 
-Priority order from spec §5: S1 (understaffing) ≫ S2 (pattern) > S3 (fairness).
-Weights are tuned to preserve this ordering even at worst-case penalty values.
+Priority order (spec §5, strongest first):
+
+    coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ rests-together (S5) + fulls-apart (S6)
+    ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
+
+Weights are tuned to preserve this ordering. S2 sits ABOVE the arrangement rules on
+purpose: the engine must never improve an arrangement by distorting a nurse's weekly
+count (e.g. 1 full + 4 half), which would be unfair. Count and arrangement almost never
+truly conflict, so the engine delivers both; only a coverage shortfall bends a count.
 """
 
 from ortools.sat.python import cp_model
@@ -13,13 +20,17 @@ from engine.config import FacilityConfig
 from engine.constraints import ShiftVars
 from engine.model import NUM_DAYS, ShiftState
 
-# Penalty weights — express spec §5 priority: understaffing ≫ pattern > fairness.
-# Max S1 ≈ 1 400, max S2 ≈ 500, max S3 ≈ 35; ordering is preserved.
-_W_S1: int = 100  # per staff deficit below coverage_target, per block per day
-_W_S2: int = 10  # per unit deviation from the ideal pattern, per nurse per week
-_W_S3: int = 5  # per day spread between max and min working days across nurses
+# Penalty weights — strongest first (see module docstring / spec §5).
+_W_S1: int = 1000  # per staff deficit below coverage_target, per block per day
+_W_S2: int = 200  # per unit deviation from the 2F/3H/2R weekly count, per nurse
+_W_S5: int = 60  # per rest-block beyond the first (rest days should sit together)
+_W_S6: int = 60  # per adjacent pair of full shifts (fulls should be separated)
+_W_S7: int = 10  # per worked day after rest that is not Am
+_W_S8: int = 10  # per worked day before rest that is not Pm
+_W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
+_W_S3: int = 2  # per day spread between max and min working days across nurses
 
-# S2 ideal weekly pattern per nurse (spec §4 S2): 2 full + 3 half + 2 rest = 7 days
+# S2 ideal weekly count per nurse (spec §4 S2): 2 full + 3 half + 2 rest = 7 days.
 _TARGET_FULL: int = 2
 _TARGET_HALF: int = 3
 _TARGET_REST: int = 2
@@ -31,11 +42,16 @@ def add_objective(
     num_nurses: int,
     config: FacilityConfig,
 ) -> None:
-    """Add S1–S4 penalty terms and call model.minimize(). See spec §4–§5."""
+    """Add every soft-constraint penalty term and call model.minimize() (spec §4–§5)."""
     terms: list[cp_model.LinearExprT] = []
 
     terms += _s1_coverage_deficit(model, shift_vars, num_nurses, config)
     terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
+    terms += _s5_rest_days_together(model, shift_vars, num_nurses)
+    terms += _s6_fulls_separated(model, shift_vars, num_nurses)
+    terms += _s7_am_after_rest(model, shift_vars, num_nurses)
+    terms += _s8_pm_before_rest(model, shift_vars, num_nurses)
+    terms += _s9_separator_is_am(model, shift_vars, num_nurses)
     terms += _s3_fairness_spread(model, shift_vars, num_nurses)
     # S4: no-op in v1 — all requests are hard H2 pins; no soft preference list yet.
 
@@ -76,7 +92,7 @@ def _s2_pattern_deviation(
     shift_vars: ShiftVars,
     num_nurses: int,
 ) -> list[cp_model.LinearExprT]:
-    """S2: penalise deviation from the 2-full / 3-half / 2-rest weekly pattern."""
+    """S2: penalise deviation from the 2-full / 3-half / 2-rest weekly count."""
     terms: list[cp_model.LinearExprT] = []
 
     for n in range(num_nurses):
@@ -104,6 +120,135 @@ def _s2_pattern_deviation(
             model.add(diff == expr - target)
             model.add_abs_equality(abs_diff, diff)
             terms.append(_W_S2 * abs_diff)
+
+    return terms
+
+
+def _s5_rest_days_together(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S5: penalise rest days split into more than one block (spec S5).
+
+    A nurse's days off should sit together. A rest day whose previous day was worked
+    starts a new block; penalise each block beyond the first. Strong, but below S2 —
+    never worth distorting the weekly count to cluster rests.
+    """
+    terms: list[cp_model.LinearExprT] = []
+
+    for n in range(num_nurses):
+        # starts[d] = 1 when day d is a rest that begins a new block of rest days.
+        starts: list[cp_model.LinearExprT] = [shift_vars[n][0][ShiftState.REST]]
+        for d in range(1, NUM_DAYS):
+            rest_d = shift_vars[n][d][ShiftState.REST]
+            rest_prev = shift_vars[n][d - 1][ShiftState.REST]
+            start = model.new_bool_var(f"s5_start_n{n}_d{d}")
+            model.add(start >= rest_d - rest_prev)
+            starts.append(start)
+
+        extra = model.new_int_var(0, NUM_DAYS, f"s5_extra_n{n}")
+        # Minimisation drives extra to max(0, number_of_rest_blocks - 1).
+        model.add(extra >= cp_model.LinearExpr.sum(starts) - 1)
+        terms.append(_W_S5 * extra)
+
+    return terms
+
+
+def _s6_fulls_separated(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S6: penalise full shifts on adjacent days (spec S6).
+
+    Two back-to-back 11h days are tiring; a half (or rest) should separate them.
+    """
+    terms: list[cp_model.LinearExprT] = []
+
+    for n in range(num_nurses):
+        for d in range(NUM_DAYS - 1):
+            both = model.new_bool_var(f"s6_n{n}_d{d}")
+            # both = 1 when day d and day d+1 are both full shifts.
+            model.add(
+                both
+                >= shift_vars[n][d][ShiftState.FULL]
+                + shift_vars[n][d + 1][ShiftState.FULL]
+                - 1
+            )
+            terms.append(_W_S6 * both)
+
+    return terms
+
+
+def _s7_am_after_rest(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S7: prefer an Am shift on the first worked day after a rest day (spec S7)."""
+    terms: list[cp_model.LinearExprT] = []
+
+    for n in range(num_nurses):
+        for d in range(1, NUM_DAYS):
+            bad = model.new_bool_var(f"s7_n{n}_d{d}")
+            # Penalise working Pm or Full on the day after a rest day (Am is free).
+            model.add(
+                bad
+                >= shift_vars[n][d - 1][ShiftState.REST]
+                + shift_vars[n][d][ShiftState.PM]
+                + shift_vars[n][d][ShiftState.FULL]
+                - 1
+            )
+            terms.append(_W_S7 * bad)
+
+    return terms
+
+
+def _s8_pm_before_rest(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S8: prefer a Pm shift on the last worked day before a rest day (spec S8)."""
+    terms: list[cp_model.LinearExprT] = []
+
+    for n in range(num_nurses):
+        for d in range(NUM_DAYS - 1):
+            bad = model.new_bool_var(f"s8_n{n}_d{d}")
+            # Penalise working Am or Full on the day before a rest day (Pm is free).
+            model.add(
+                bad
+                >= shift_vars[n][d + 1][ShiftState.REST]
+                + shift_vars[n][d][ShiftState.AM]
+                + shift_vars[n][d][ShiftState.FULL]
+                - 1
+            )
+            terms.append(_W_S8 * bad)
+
+    return terms
+
+
+def _s9_separator_is_am(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S9: when a half shift separates two full shifts, prefer it be Am (spec S9)."""
+    terms: list[cp_model.LinearExprT] = []
+
+    for n in range(num_nurses):
+        for d in range(1, NUM_DAYS - 1):
+            bad = model.new_bool_var(f"s9_n{n}_d{d}")
+            # Penalise full, Pm, full — the separating half is a Pm (Am is free).
+            model.add(
+                bad
+                >= shift_vars[n][d - 1][ShiftState.FULL]
+                + shift_vars[n][d][ShiftState.PM]
+                + shift_vars[n][d + 1][ShiftState.FULL]
+                - 2
+            )
+            terms.append(_W_S9 * bad)
 
     return terms
 

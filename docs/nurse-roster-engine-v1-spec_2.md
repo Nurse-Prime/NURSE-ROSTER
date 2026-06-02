@@ -61,17 +61,24 @@ For each **(nurse, day)**, the engine assigns exactly one state:
 ## 4. Soft constraints — optimise toward these, allowed to bend
 
 - **S1 — Staffing target.** Aim for **4 staff per block** — the *ideal minimum*, not a cap. Penalise each block below 4 (down to the floor of 3). Staffing **above** 4 is neither penalised nor rewarded: extra nurses on the floor are beneficial (patient safety, lighter individual load) but not chased, since surplus staff are rare in practice.
-- **S2 — Default pattern.** Prefer **2 full + 3 half + 2 rest = 40h** per nurse per week.
+- **S2 — Weekly count.** Prefer **2 full + 3 half + 2 rest = 40h** per nurse per week. This is the weekly **total**, not an order — the shifts may fall in any arrangement. Deviating the mix (e.g. 1 full + 4 half) is unfair and strongly avoided; only a genuine coverage shortfall (S1) may force it.
 - **S3 — Fairness.** Spread weekend work, Sunday/public-holiday work, and total hours evenly across nurses. Count Sunday/PH work per nurse so overtime can be balanced (the engine *counts* OT hours; it does not calculate pay).
 - **S4 — Preferences.** Honour soft preferences beyond the hard `D(r)` pins where possible.
+- **S5 — Rest days together.** A nurse's rest days should be **consecutive**, not scattered across the week. Very strong, but ranked below S2 (never worth distorting the weekly count).
+- **S6 — Full shifts separated.** Two **full (7-7)** shifts should **not** fall on adjacent days — back-to-back 11h days are exhausting; separate them with a half shift (a rest day between also counts). Very strong, below S2.
+- **S7 — Am after rest.** Prefer an **Am** shift on the first worked day after a rest day.
+- **S8 — Pm before rest.** Prefer a **Pm** shift on the last worked day before a rest day.
+- **S9 — Am separator.** When a half shift separates two full shifts, prefer it be an **Am**.
 
 ---
 
 ## 5. Objective
 
-Minimise the weighted sum of soft-constraint penalties. Suggested priority (weights tunable):
+Minimise the weighted sum of soft-constraint penalties. Priority (strongest first; weights tunable):
 
-> understaffing below target ≫ pattern deviation > fairness imbalance
+> coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ rests-together (S5) + fulls-apart (S6) ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
+
+**S2 ranks above the arrangement rules (S5–S9) on purpose:** the engine must never improve an arrangement by distorting a nurse's weekly count (e.g. dropping a full to avoid two fulls being adjacent → 1 full + 4 half), which is unfair. Count and arrangement almost never truly conflict, so the engine satisfies both; only a real coverage shortfall (S1) may bend a count.
 
 ---
 
