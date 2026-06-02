@@ -19,13 +19,15 @@ from engine.model import (
     ShiftState,
 )
 from engine.render import render_roster
-from engine.solver import solve_week
+from engine.solver import SolverTimedOut, solve_week
+from engine.validation import InvalidRosterInput, validate_input
 
 __all__ = [
     "BlockCoverage",
     "DayOffRequest",
     "FacilityConfig",
     "InfeasibleResult",
+    "InvalidRosterInput",
     "LeaveEntry",
     "LeaveType",
     "Nurse",
@@ -33,6 +35,8 @@ __all__ = [
     "RosterInput",
     "RosterOutput",
     "ShiftState",
+    "SolverTimedOut",
     "render_roster",
     "solve_week",
+    "validate_input",
 ]

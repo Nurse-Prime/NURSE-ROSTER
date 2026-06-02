@@ -208,6 +208,16 @@ Two supporting changes:
 optimal — sharing solves across tests would cut it); an optional "deterministic mode" if
 reproducible output is wanted later.
 
+### M10 — Input validation + honest results (T1)
+
+**Status — ✅ done (2026-06-02).** New `engine/validation.py` (`validate_input`, raising
+`InvalidRosterInput`) runs at the top of `solve_week` and reports **every** malformed thing at
+once: unknown nurse in requests/leave/carry-over (previously a silent drop — a day off could just
+vanish), `week_start` not a Sunday, duplicate names, empty pool, more than one SRN, leave ending
+before it starts, carry-over outside 0–6, and config sanity (floor ≤ target, positive caps). Also:
+a solver **timeout** now raises `SolverTimedOut` rather than being mislabelled "infeasible" — the
+engine never claims a week is impossible when it merely ran out of time. 13 new tests (55 total).
+
 ---
 
 ## T0 gate status (checklist §"starting today")
@@ -219,7 +229,7 @@ reproducible output is wanted later.
 | 3 | Each rule in one place; config is data | ✅ done | **M5** |
 | 4 | Formatter + linter + type checker clean | ✅ verified | — |
 | 5 | Per-hard-constraint tests + Aranos golden + infeasibility | ✅ done | **M8** |
-| 6 | Engine never returns a wrong roster | ✅ (design); timeout nuance deferred | T1 |
+| 6 | Engine never returns a wrong roster | ✅ (incl. timeout fix) | **M10** |
 | 7 | README gets you from zero to running | ✅ done | **M7** |
 
 ---

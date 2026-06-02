@@ -34,9 +34,19 @@ from engine.model import (
 )
 from engine.objective import add_objective
 from engine.pins import pinned_cells
+from engine.validation import validate_input
 from engine.warnings import generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
+
+
+class SolverTimedOut(RuntimeError):
+    """Raised when the solver hits its time limit with no roster and no proof of none.
+
+    A timeout is NOT a proof of infeasibility — the week may be solvable. Keeping it
+    distinct from InfeasibleResult means the engine never tells a nurse a week is
+    impossible when it merely ran out of time (the core trust guarantee).
+    """
 
 
 def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
@@ -45,11 +55,7 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     Returns RosterOutput if a valid roster exists, InfeasibleResult otherwise.
     Never returns a roster that violates any hard constraint.
     """
-    if roster_input.week_start.weekday() != 6:  # 6 = Sunday in Python's weekday()
-        raise ValueError(
-            f"week_start must be a Sunday; got {roster_input.week_start} "
-            f"({roster_input.week_start.strftime('%A')})"
-        )
+    validate_input(roster_input)
 
     # Separate the SRN (pre-set schedule, not a decision variable) from floor nurses
     srn = next((n for n in roster_input.nurses if n.rank == Rank.SRN), None)
@@ -83,7 +89,10 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     solver.parameters.max_time_in_seconds = _SOLVER_TIME_LIMIT_SECONDS
     status = solver.solve(model)
 
-    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return _extract_solution(solver, shift_vars, nurses, srn, roster_input)
+
+    if status == cp_model.INFEASIBLE:
         return _diagnose_infeasibility(
             nurses,
             roster_input.requests,
@@ -93,7 +102,18 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
             roster_input.week_start,
         )
 
-    return _extract_solution(solver, shift_vars, nurses, srn, roster_input)
+    # UNKNOWN: the time limit hit before the week was proven solvable or impossible.
+    # Never report "infeasible" here — we have not shown the week is impossible.
+    if status == cp_model.UNKNOWN:
+        raise SolverTimedOut(
+            f"No roster found within {_SOLVER_TIME_LIMIT_SECONDS:.0f}s, and the week "
+            "was not proven impossible — it may be solvable. Try again or simplify."
+        )
+
+    # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+    raise RuntimeError(
+        f"Solver returned an unexpected status: {solver.status_name(status)}"
+    )
 
 
 # ---------------------------------------------------------------------------
