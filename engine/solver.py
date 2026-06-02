@@ -77,6 +77,11 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
 
     solver = cp_model.CpSolver()
     solver.parameters.max_time_in_seconds = _SOLVER_TIME_LIMIT_SECONDS
+    # Deterministic search: same input → same roster every run. Makes the tool
+    # reproducible for users and keeps the golden regression test stable (single
+    # worker + fixed seed; v1 problems are tiny, so the speed cost is negligible).
+    solver.parameters.num_workers = 1
+    solver.parameters.random_seed = 42
     status = solver.solve(model)
 
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):

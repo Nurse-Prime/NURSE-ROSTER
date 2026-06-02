@@ -14,6 +14,9 @@ first commit") and working toward the **v1 definition of done**: *feed the engin
 Aranos week and get a roster a nurse-in-charge would actually approve.* Four things stand
 between us and that bar, and M5–M8 close them in dependency order.
 
+**✅ Update (2026-06-02): M5–M8 are complete — every T0 gate is met and the v1 definition of
+done is achieved (the engine turns the real Aranos week into an approved, legal roster).**
+
 ### What's done (M1–M4)
 
 | Milestone | Delivered | Spec |
@@ -134,6 +137,13 @@ prints a readable roster.
 
 ### M8 — Aranos golden regression test (the T0 gate + v1 proof)
 
+**Status — ✅ done (2026-06-02).** Real Aranos inputs confirmed with the nurse-in-charge and
+encoded in `samples/aranos.py` (5 RNs incl. Eiman, 12 ENs; Sun/Mon requested-off + night-shift
+returns; Dhlamini vacation; real carry-over streaks). Solver made deterministic (`num_workers=1`
++ fixed seed) so the baseline is stable. `tests/test_golden_aranos.py` asserts legality
+(H2/H3/H4/H5/H7 re-derived from the grid), coverage, and a frozen snapshot approved 2026-06-02.
+Full suite: **41 tests green.** This closes the last T0 gate and meets the v1 definition of done.
+
 **Goal.** Feed the engine the real Aranos week and lock its legal output as the approved baseline.
 
 **Why.** Last open T0 gate (checklist §3) and the v1 definition of done.
@@ -158,7 +168,10 @@ prints a readable roster.
 **Tests / done-when.** The golden test passes; the rendered baseline has been reviewed and
 approved as "a roster I'd hand to my matron."
 
-#### ⚠ DRAFT transcription — day-duty roster (UNVERIFIED, to be confirmed in M8)
+#### ⚠ DRAFT transcription — day-duty roster (SUPERSEDED)
+
+**Superseded (2026-06-02) — the confirmed roster now lives in `samples/aranos.py`.** The draft
+below (which had A.F. Eiman as EN, not RN, among other misreads) is kept only as a record.
 
 Read off the photo; **every cell needs checking**. Ranks especially (RN vs EN) are hard to read.
 
@@ -181,7 +194,7 @@ ranges, and carry-over are confirmed during M8 execution.
 | 2 | Engine is a standalone module | ✅ done | — |
 | 3 | Each rule in one place; config is data | ✅ done | **M5** |
 | 4 | Formatter + linter + type checker clean | ✅ verified | — |
-| 5 | Per-hard-constraint tests + Aranos golden + infeasibility | ⚠️ golden missing | **M8** |
+| 5 | Per-hard-constraint tests + Aranos golden + infeasibility | ✅ done | **M8** |
 | 6 | Engine never returns a wrong roster | ✅ (design); timeout nuance deferred | T1 |
 | 7 | README gets you from zero to running | ✅ done | **M7** |
 
@@ -210,12 +223,23 @@ Milestone-specific:
 Night duty (v2), maternity-specific midwife floor, any UI / accounts / payments, OCR import,
 pay calculation.
 
-**Open item (surfaced in M7) — over-staffing:** with a large pool the engine staffs blocks well
-above target (e.g. 7–11 vs target 4), because the objective penalizes *under*-staffing (S1) but
-nothing discourages *over*-staffing, while S2 pushes every nurse to a full 40h week. The spec
-(§4/§5) is silent here, so it needs a decision before the M8 golden baseline is locked — an
-over-staffed roster is legal but not "matron-worthy". Options: add a soft over-target penalty so
-surplus staff get rest days, or accept high coverage for v1.
+**Decided (2026-06-02) — over-staffing accepted for v1.** With a large pool the engine staffs
+blocks above target (e.g. 7–11 vs target 4), because the objective penalizes *under*-staffing
+(S1) but not *over*-staffing, while S2 pushes every nurse to a full 40h week. Per the nurse-in-
+charge's call, this is acceptable for v1 (extra staff on shift is safe, not illegal): **no
+over-target penalty is added**, and the M8 golden baseline reflects high coverage. Revisit only
+if a later facility wants surplus staff rested instead of worked to 40h.
+
+**Future (settings UI) — lock the legal envelope.** `FacilityConfig` currently bundles facility
+settings (coverage target/floor) with legal limits (weekly hours cap, max consecutive days). When
+the onboarding/settings UI is built, the legal fields must be read-only — or split into a separate
+fixed object — so a user can never weaken a legal rule. That a user *cannot* relax the law is the
+core trust property (brief §5, three-layer model).
+
+**Future — small-team target guidance.** Coverage numbers are ward demand, set per facility —
+deliberately *not* a headcount ratio. But for a small team, chasing target 4 can push toward 6-day
+weeks, so such a team should set `target = floor`. Consider a heads-up warning when the configured
+target is unrealistic for the team's sustainable supply. Not v1.
 
 **Open item to confirm later:** S3 mentions *public-holiday* work for fairness,
 but there's no public-holiday input in the model — propose deferring (the Aranos golden week has

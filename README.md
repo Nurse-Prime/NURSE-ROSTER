@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** engine functional (M1–M7) — it solves, renders a readable roster, and carries the week seam forward. The golden Aranos regression test (M8) is the remaining T0 gate. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** v1 engine complete (M1–M8) — all seven T0 gates met. It turns the real Aranos week into a legal, approved roster, renders it, and carries the week seam forward. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 

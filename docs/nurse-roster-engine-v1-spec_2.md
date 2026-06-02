@@ -60,7 +60,7 @@ For each **(nurse, day)**, the engine assigns exactly one state:
 
 ## 4. Soft constraints — optimise toward these, allowed to bend
 
-- **S1 — Staffing target.** Aim for **4 staff per block**. Penalise each block below 4 (down to the floor of 3).
+- **S1 — Staffing target.** Aim for **4 staff per block** — the *ideal minimum*, not a cap. Penalise each block below 4 (down to the floor of 3). Staffing **above** 4 is neither penalised nor rewarded: extra nurses on the floor are beneficial (patient safety, lighter individual load) but not chased, since surplus staff are rare in practice.
 - **S2 — Default pattern.** Prefer **2 full + 3 half + 2 rest = 40h** per nurse per week.
 - **S3 — Fairness.** Spread weekend work, Sunday/public-holiday work, and total hours evenly across nurses. Count Sunday/PH work per nurse so overtime can be balanced (the engine *counts* OT hours; it does not calculate pay).
 - **S4 — Preferences.** Honour soft preferences beyond the hard `D(r)` pins where possible.
