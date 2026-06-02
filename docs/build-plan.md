@@ -101,6 +101,11 @@ Saturday has `ending_streak == 0`.
 
 ### M7 — Console renderer + runnable example
 
+**Status — ✅ done (2026-06-02).** `engine/render.py` (`render_roster`) renders the grid +
+coverage + hours + ending-streak + warnings; `samples/aranos.py` (draft) and
+`examples/run_aranos.py` added; README updated; 2 smoke tests (32 total). Running it surfaced an
+over-staffing finding — see *Open items* below.
+
 **Goal.** Turn engine output into something a person can read and approve, and give a one-command
 way to run a week.
 
@@ -178,7 +183,7 @@ ranges, and carry-over are confirmed during M8 execution.
 | 4 | Formatter + linter + type checker clean | ✅ verified | — |
 | 5 | Per-hard-constraint tests + Aranos golden + infeasibility | ⚠️ golden missing | **M8** |
 | 6 | Engine never returns a wrong roster | ✅ (design); timeout nuance deferred | T1 |
-| 7 | README gets you from zero to running | ⚠️ run path not real yet | **M7** |
+| 7 | README gets you from zero to running | ✅ done | **M7** |
 
 ---
 
@@ -203,7 +208,16 @@ Milestone-specific:
 ## Out of scope (v1 guardrails — unchanged)
 
 Night duty (v2), maternity-specific midwife floor, any UI / accounts / payments, OCR import,
-pay calculation. **Open item to confirm later:** S3 mentions *public-holiday* work for fairness,
+pay calculation.
+
+**Open item (surfaced in M7) — over-staffing:** with a large pool the engine staffs blocks well
+above target (e.g. 7–11 vs target 4), because the objective penalizes *under*-staffing (S1) but
+nothing discourages *over*-staffing, while S2 pushes every nurse to a full 40h week. The spec
+(§4/§5) is silent here, so it needs a decision before the M8 golden baseline is locked — an
+over-staffed roster is legal but not "matron-worthy". Options: add a soft over-target penalty so
+surplus staff get rest days, or accept high coverage for v1.
+
+**Open item to confirm later:** S3 mentions *public-holiday* work for fairness,
 but there's no public-holiday input in the model — propose deferring (the Aranos golden week has
 no public holiday, so it's unaffected). Minor: `pyproject.toml` mixes `py312`/`py314` targets;
 align during M5 if convenient.

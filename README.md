@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** foundation / T0 tooling. Engine implementation in progress.
+**Status:** engine functional (M1–M7) — it solves, renders a readable roster, and carries the week seam forward. The golden Aranos regression test (M8) is the remaining T0 gate. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 
@@ -69,18 +69,25 @@ All four must pass clean before every commit.
 ```
 nurse-roster/
 ├── engine/          # Standalone scheduling module — no UI, no DB, no payments
-│   ├── __init__.py  # Public API (grow this as the engine is built)
+│   ├── __init__.py  # Public API: solve_week, render_roster, data types
 │   ├── config.py    # FacilityConfig dataclass (coverage targets, hour caps)
-│   ├── model.py     # Data types: Nurse, ShiftState, RosterInput, RosterOutput
+│   ├── model.py     # Data types + NUM_DAYS: Nurse, ShiftState, RosterInput/Output
+│   ├── pins.py      # One source of truth: requests + leave → pinned cells (H2)
 │   ├── constraints.py  # Hard constraints H1–H7 (one function each)
 │   ├── objective.py    # Soft constraints S1–S4 + penalty weights
-│   └── solver.py       # Orchestrator: builds CP-SAT model and runs it
+│   ├── solver.py       # Orchestrator: builds the CP-SAT model and runs it
+│   └── render.py       # Plain-text roster renderer (presentation only)
+├── samples/         # Real-facility input transcriptions
+│   └── aranos.py    # aranos_input() — DRAFT, pending verification (build-plan M8)
+├── examples/
+│   └── run_aranos.py  # `python -m examples.run_aranos` → solve + print a roster
 ├── tests/
-│   ├── conftest.py           # Shared fixtures
+│   ├── conftest.py               # Shared fixtures
 │   ├── test_hard_constraints.py  # One test per H1–H7
 │   ├── test_infeasibility.py     # Impossible week → InfeasibleResult
-│   └── test_golden_aranos.py     # Real Aranos week → approved snapshot
-├── docs/            # Source-of-truth documents (read-only)
+│   ├── test_output.py            # Warnings + ending carry-over
+│   └── test_render.py            # Renderer smoke tests
+├── docs/            # Source-of-truth documents + build-plan.md
 ├── pyproject.toml   # Tool config (black, ruff, mypy)
 ├── requirements.txt         # Runtime: ortools
 └── requirements-dev.txt     # Dev: black, ruff, mypy, pytest, pytest-cov
@@ -88,13 +95,22 @@ nurse-roster/
 
 ---
 
-## Running on a specific week (once the engine is built)
+## Running on a specific week
+
+Run the bundled sample (a **draft** transcription of a real Aranos week) and print the roster:
+
+```bash
+python -m examples.run_aranos
+```
+
+Or call the engine directly:
 
 ```python
-from engine import solve_week
-from engine.model import RosterInput
+from engine import render_roster, solve_week
+from samples.aranos import aranos_input
 
-result = solve_week(RosterInput(...))
+result = solve_week(aranos_input())   # RosterOutput or InfeasibleResult
+print(render_roster(result))
 ```
 
 See `docs/nurse-roster-engine-v1-spec_2.md` for the full input/output specification.

@@ -18,6 +18,7 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
+from engine.render import render_roster
 from engine.solver import solve_week
 
 __all__ = [
@@ -32,5 +33,6 @@ __all__ = [
     "RosterInput",
     "RosterOutput",
     "ShiftState",
+    "render_roster",
     "solve_week",
 ]
