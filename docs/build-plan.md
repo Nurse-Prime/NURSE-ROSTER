@@ -228,6 +228,76 @@ facility, and a nurse entering on a 6-day streak. Each returns a legal roster or
 
 ---
 
+## Application layer — A1 onwards (started 2026-06-03)
+
+**Decision (2026-06-03).** The engine met its v1 bar, so — on the user's explicit request (which
+the CLAUDE.md v1 guardrails permit via "unless I explicitly ask") — we begin the **next layer**:
+**persistence + a callable API around the engine, on SQLite, driven by a CLI.** Auth, payments,
+and any web/mobile UI **remain deferred**. This is a deliberate, eyes-open step out of engine-only
+v1, not scope drift.
+
+**Governing rule.** Dependencies point one way: `engine/` stays standalone and knows nothing about
+this layer; the new top-level **`app/`** package imports the engine, never the reverse (checklist
+§1 T1: data model → engine → application → interface). Storage is Python's stdlib **`sqlite3`** —
+no new dependency, offline-friendly, one file. The DB file is gitignored.
+
+**The point of it.** Generating week N auto-loads week N−1's stored `ending_streak` as that week's
+`carry_over` — solving the brief's central "weeks built in isolation → 9-day streak" problem by
+*remembering* across runs. The engine already emits the number; this layer persists it.
+
+**Nurse identity = name, unique within a facility** (matches the engine's string keys; confirmed
+with the user 2026-06-03). Revisit only if a real facility has two nurses with the same name.
+
+| Step | Delivers | Done-when |
+|---|---|---|
+| **A1** | `app/store.py`: SQLite schema + save/load a facility (config) and its team (nurses) | round-trip test: save a team, reload it, identical nurses back; tooling clean |
+| **A2** | ✅ persist a generated roster (grid, hours, `ending_streak`, week_start) keyed by facility+week; load most-recent prior week | round-trip + stored ending_streak reloads correctly |
+| **A3** | ✅ `app/service.py`: `generate_week(facility, week_start)` — load team, derive `carry_over` from prior stored week, call `solve_week`, persist result | seam test: store week N, generate N+1, its carry_over came from N's ending_streak |
+| **A4** | ✅ `app/cli.py`: plain commands (`add-facility`, `add-nurse`, `list-facilities`, `team`, `generate`, `show`) printing via the renderer | smoke test each command runs and produces sensible output |
+
+Each step is its own small commit with tests; the engine stays untouched (if a step seems to need
+an engine change, stop and flag it first).
+
+**Status — A1 ✅ done (2026-06-03).** `app/store.py` (stdlib `sqlite3`) persists a facility +
+config + team; `StoredFacility` returns plain engine types so callers never touch SQL. Per-facility
+name uniqueness and "facility name unique" are enforced (clear `ValueError`, not a raw DB error);
+missing rows raise `KeyError`, never a silent `None`; saves are transactional (a duplicate nurse
+rolls back the whole facility). `.gitignore` now excludes `*.db`/`*.sqlite*`. 10 new tests (69
+total); black/ruff/mypy (`engine/ app/`) all clean. Engine untouched.
+
+**Status — A2 ✅ done (2026-06-03).** `roster`/`roster_nurse`/`roster_cell` tables + `StoredRoster`
+(leaner than `RosterOutput` — coverage/warnings are advisory/derivable, not stored, so the type
+never claims data it lacks). `save_roster` is transactional and refuses to silently overwrite an
+existing facility+week (`ValueError`); `load_roster` raises `KeyError` if absent;
+`load_latest_roster_before` returns the most recent *strictly earlier* week (the seam loader),
+`None` on cold start. `ending_streak` is stored as generated, never recomputed on load. 8 new tests
+(77 total); tooling clean; engine untouched.
+
+**Status — A3 ✅ done (2026-06-03).** `app/service.py` `generate_week(conn, facility_id, week_start,
+requests?, leave?)` is the verb layer: loads team+config from storage, derives `carry_over` from the
+most recent earlier stored week (filtering out nurses who have since left the team — an unknown name
+would rightly fail engine validation), calls `solve_week`, and persists a `RosterOutput` (an
+`InfeasibleResult` is returned but **not** stored). Refuses to overwrite an existing facility+week
+and fails *before* solving. Per-week requests/leave are call inputs, not facility state. Wiring
+proven with a stubbed engine (exact carry_over / persistence assertions) plus one real-engine
+end-to-end across two weeks. 8 new tests (85 total); tooling clean; engine untouched.
+
+**Status — A4 ✅ done (2026-06-03).** `app/cli.py` + `app/__main__.py` (`python -m app`): argparse
+commands `add-facility`, `add-nurse`, `list-facilities`, `team`, `generate` (with `--off
+NAME:DATE` and `--leave NAME:START:END[:TYPE]`), `show`. Facilities referenced by name; DB path via
+`--db` (default `roster.db`). Errors surface as plain text, never a stack trace (exit 0 ok / 1
+infeasible / 2 usage-or-data error). `generate` renders the live engine output (coverage +
+warnings); `show` uses a small app-layer renderer for the leaner saved `StoredRoster`. 9 new tests
+(94 total); README updated with a CLI walkthrough; tooling clean; engine untouched. **Verified by a
+live two-week run: a nurse ending week 1 on a 6-day streak was forced to rest on the next Sunday —
+the carry-over seam holding across a real save/reload.**
+
+**Application layer A1–A4 complete (2026-06-03).** persistence + service + CLI on SQLite; the engine
+remains standalone (imports nothing from `app/`). This is the foundation a future onboarding/UI and
+accounts layer would sit on; those, plus auth and payments, stay deferred per the v1 guardrails.
+
+---
+
 ## T0 gate status (checklist §"starting today")
 
 | # | Gate | Status | Closed by |
@@ -271,6 +341,16 @@ blocks above target (e.g. 7–11 vs target 4), because the objective penalizes *
 charge's call, this is acceptable for v1 (extra staff on shift is safe, not illegal): **no
 over-target penalty is added**, and the M8 golden baseline reflects high coverage. Revisit only
 if a later facility wants surplus staff rested instead of worked to 40h.
+
+**Future (onboarding/display) — midwife vs accoucheur label.** Decided (2026-06-03) to
+*defer*. A male nurse practising midwifery is an **accoucheur**, a female a **midwife** — the
+same clinical role, a gendered title. This is purely a *presentation* of two facts (does the
+nurse practise midwifery + their gender), drives **no** scheduling rule, and isn't shown
+anywhere in v1 (the renderer never prints midwife status, and `is_midwife` is currently inert
+— read by no constraint/objective). When onboarding/display is built: collect `gender` there,
+and **derive** the title with a pure helper (e.g. `midwifery_title(nurse)`) — do **not** store
+the word or a second boolean (one source of truth). The engine-spec input table lists only
+name/rank/midwife-flag, so adding `gender` must also update the spec to keep it authoritative.
 
 **Future (settings UI) — lock the legal envelope.** `FacilityConfig` currently bundles facility
 settings (coverage target/floor) with legal limits (weekly hours cap, max consecutive days). When

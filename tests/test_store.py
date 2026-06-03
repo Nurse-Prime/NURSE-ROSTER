@@ -1,0 +1,118 @@
+"""Tests for app.store — facility/team persistence (A1).
+
+These prove the round-trip is lossless (what you save is what you load) and that
+the per-facility name-uniqueness rule is enforced, not silently accepted. Each
+test uses an in-memory database, so nothing touches the disk.
+"""
+
+import sqlite3
+
+import pytest
+
+from app import store
+from engine.config import FacilityConfig
+from engine.model import Nurse, Rank
+
+
+@pytest.fixture
+def conn() -> sqlite3.Connection:
+    """A fresh in-memory database with the schema applied."""
+    return store.connect(":memory:")
+
+
+def _team() -> list[Nurse]:
+    """A small mixed team: one SRN, one RN, one EN (a non-midwife among them)."""
+    return [
+        Nurse(name="A.M. Uukongo", rank=Rank.SRN),
+        Nurse(name="J.P. Fillipus", rank=Rank.RN),
+        Nurse(name="C.C. Saul", rank=Rank.EN, is_midwife=False),
+    ]
+
+
+def test_save_then_load_round_trips(conn: sqlite3.Connection) -> None:
+    """A saved facility reloads with the identical config and team."""
+    config = FacilityConfig(coverage_target=4, coverage_floor=3)
+    facility_id = store.save_facility(conn, "Aranos HC", config, _team())
+
+    loaded = store.load_facility(conn, facility_id)
+
+    assert loaded.id == facility_id
+    assert loaded.name == "Aranos HC"
+    assert loaded.config == config
+    # _load_nurses orders by name, so compare against the same ordering.
+    assert loaded.nurses == sorted(_team(), key=lambda n: n.name)
+
+
+def test_is_midwife_flag_survives_round_trip(conn: sqlite3.Connection) -> None:
+    """The boolean is stored as 0/1 and must come back as a real bool."""
+    nurses = [
+        Nurse(name="Midwife", rank=Rank.EN, is_midwife=True),
+        Nurse(name="Accoucheur", rank=Rank.EN, is_midwife=False),
+    ]
+    fid = store.save_facility(conn, "F", FacilityConfig(), nurses)
+
+    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+
+    assert by_name["Midwife"].is_midwife is True
+    assert by_name["Accoucheur"].is_midwife is False
+
+
+def test_load_by_name(conn: sqlite3.Connection) -> None:
+    """A facility can be fetched by its name as well as its id."""
+    store.save_facility(conn, "Aranos HC", FacilityConfig(), _team())
+    assert store.load_facility_by_name(conn, "Aranos HC").name == "Aranos HC"
+
+
+def test_add_nurse_extends_the_team(conn: sqlite3.Connection) -> None:
+    """add_nurse appends to an existing facility's team."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    store.add_nurse(conn, fid, Nurse(name="N.K. Mupunga", rank=Rank.RN))
+
+    names = {n.name for n in store.load_facility(conn, fid).nurses}
+    assert "N.K. Mupunga" in names
+    assert len(names) == 4
+
+
+def test_list_facilities(conn: sqlite3.Connection) -> None:
+    """Every saved facility is listed as (id, name), ordered by name."""
+    store.save_facility(conn, "Bravo", FacilityConfig(), _team())
+    store.save_facility(conn, "Alpha", FacilityConfig(), _team())
+    assert [name for _id, name in store.list_facilities(conn)] == ["Alpha", "Bravo"]
+
+
+def test_duplicate_facility_name_rejected(conn: sqlite3.Connection) -> None:
+    """Two facilities cannot share a name — and the message says so."""
+    store.save_facility(conn, "Aranos HC", FacilityConfig(), _team())
+    with pytest.raises(ValueError, match="already exists"):
+        store.save_facility(conn, "Aranos HC", FacilityConfig(), _team())
+
+
+def test_duplicate_nurse_name_rejected_on_save(conn: sqlite3.Connection) -> None:
+    """A name collision within a team is rejected, leaving no partial facility."""
+    clash = [
+        Nurse(name="A. Martin", rank=Rank.EN),
+        Nurse(name="A. Martin", rank=Rank.RN),
+    ]
+    with pytest.raises(ValueError, match="unique within a facility"):
+        store.save_facility(conn, "F", FacilityConfig(), clash)
+    # The failed save must not have created the facility (transaction rolled back).
+    assert store.list_facilities(conn) == []
+
+
+def test_duplicate_nurse_name_rejected_on_add(conn: sqlite3.Connection) -> None:
+    """add_nurse refuses a name already present in the facility."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    with pytest.raises(ValueError, match="already has a nurse"):
+        store.add_nurse(conn, fid, Nurse(name="C.C. Saul", rank=Rank.EN))
+
+
+def test_load_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+    """Loading a missing id is an explicit KeyError, never a silent None."""
+    with pytest.raises(KeyError):
+        store.load_facility(conn, 999)
+
+
+def test_add_nurse_to_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+    """Adding to a missing facility fails clearly rather than orphaning a row."""
+    with pytest.raises(KeyError):
+        store.add_nurse(conn, 999, Nurse(name="X", rank=Rank.EN))

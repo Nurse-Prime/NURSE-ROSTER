@@ -1,0 +1,177 @@
+"""Tests for app.service.generate_week (A3).
+
+The wiring (what carry_over the engine receives, what gets persisted) is proven
+with a stubbed engine so the assertions are exact and fast; one end-to-end test
+then runs the *real* engine across two weeks to prove the seam holds in
+practice. In-memory database throughout.
+"""
+
+import datetime
+import sqlite3
+
+import pytest
+
+from app import service, store
+from engine.config import FacilityConfig
+from engine.model import (
+    InfeasibleResult,
+    Nurse,
+    Rank,
+    RosterInput,
+    RosterOutput,
+    ShiftState,
+)
+
+_SUN = datetime.date(2026, 5, 31)  # a Sunday (matches conftest.TEST_WEEK_START)
+
+
+def _week(n: int) -> datetime.date:
+    """The Sunday n weeks after the baseline."""
+    return _SUN + datetime.timedelta(days=7 * n)
+
+
+def _output(week_start: datetime.date, ending: dict[str, int]) -> RosterOutput:
+    """A canned RosterOutput for the nurses named in `ending`."""
+    return RosterOutput(
+        week_start=week_start,
+        grid={n: [ShiftState.FULL] * 5 + [ShiftState.REST] * 2 for n in ending},
+        weekly_hours={n: 55 for n in ending},
+        ending_streak=ending,
+        coverage=[],
+        warnings=[],
+    )
+
+
+@pytest.fixture
+def conn() -> sqlite3.Connection:
+    """An empty in-memory database."""
+    return store.connect(":memory:")
+
+
+@pytest.fixture
+def solo_facility(conn: sqlite3.Connection) -> int:
+    """A facility with a single nurse 'A'; returns its id."""
+    return store.save_facility(conn, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
+
+
+def test_cold_start_passes_empty_carry_over(
+    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no prior week, the engine is handed an empty carry_over."""
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(0))
+
+    assert seen["ri"].carry_over == {}
+
+
+def test_uses_prior_week_ending_streak_as_carry_over(
+    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Generating week N feeds week N-1's ending_streak in as carry_over."""
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 3}))
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 5})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(1))
+
+    assert seen["ri"].carry_over == {"A": 3}
+    # and the new week's result was persisted with its own ending streak
+    assert store.load_roster(conn, solo_facility, _week(1)).ending_streak == {"A": 5}
+
+
+def test_carry_over_drops_departed_nurses(
+    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A streak for a nurse no longer on the team is dropped, not passed on."""
+    # Prior week recorded a streak for 'A' and for 'Gone' (since left the team).
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}))
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(1))
+
+    assert seen["ri"].carry_over == {"A": 2}  # 'Gone' filtered out
+
+
+def test_successful_roster_is_persisted(
+    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A RosterOutput is stored so the next week can read it back."""
+    monkeypatch.setattr(
+        service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
+    )
+    service.generate_week(conn, solo_facility, _week(0))
+
+    assert store.load_roster(conn, solo_facility, _week(0)).ending_streak == {"A": 4}
+
+
+def test_infeasible_is_returned_but_not_persisted(
+    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An infeasible week is handed back, but nothing is stored for it."""
+    infeasible = InfeasibleResult(
+        reason="too few RNs", failing_constraint="H3", failing_day=None
+    )
+    monkeypatch.setattr(service, "solve_week", lambda ri: infeasible)
+
+    result = service.generate_week(conn, solo_facility, _week(0))
+
+    assert result is infeasible
+    with pytest.raises(KeyError):
+        store.load_roster(conn, solo_facility, _week(0))
+
+
+def test_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+    """Generating for a facility that does not exist fails clearly."""
+    with pytest.raises(KeyError):
+        service.generate_week(conn, 999, _week(0))
+
+
+def test_existing_week_rejected_before_solving(
+    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A week that already has a roster is refused, without re-running the solver."""
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
+    calls: list[RosterInput] = []
+    monkeypatch.setattr(
+        service,
+        "solve_week",
+        lambda ri: calls.append(ri) or _output(ri.week_start, {"A": 1}),
+    )
+
+    with pytest.raises(ValueError, match="already exists"):
+        service.generate_week(conn, solo_facility, _week(0))
+    assert calls == []  # failed fast, before the solver ran
+
+
+def test_end_to_end_two_weeks_real_engine(
+    conn: sqlite3.Connection, base_nurses: list[Nurse]
+) -> None:
+    """The real engine generates two consecutive legal weeks, seam intact."""
+    facility_id = store.save_facility(conn, "Aranos", FacilityConfig(), base_nurses)
+
+    week0 = service.generate_week(conn, facility_id, _week(0))
+    week1 = service.generate_week(conn, facility_id, _week(1))
+
+    assert isinstance(week0, RosterOutput)
+    assert isinstance(week1, RosterOutput)
+    # Week 1's seam loader sees week 0 as the immediately prior stored week,
+    # and reads back exactly the ending streaks week 0 produced.
+    prior = store.load_latest_roster_before(conn, facility_id, _week(1))
+    assert prior is not None
+    assert prior.week_start == _week(0)
+    assert prior.ending_streak == week0.ending_streak

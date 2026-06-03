@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** v1 engine complete (M1–M8) — all seven T0 gates met. It turns the real Aranos week into a legal, approved roster, renders it, and carries the week seam forward. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to a local SQLite file and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. Auth, payments, and any web/mobile UI are deliberately deferred. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 
@@ -50,8 +50,8 @@ black .
 ruff check .
 ruff check . --fix
 
-# Type-check the engine
-mypy engine/
+# Type-check the engine and application layer
+mypy engine/ app/
 
 # Run all tests
 pytest
@@ -74,19 +74,20 @@ nurse-roster/
 │   ├── model.py     # Data types + NUM_DAYS: Nurse, ShiftState, RosterInput/Output
 │   ├── pins.py      # One source of truth: requests + leave → pinned cells (H2)
 │   ├── constraints.py  # Hard constraints H1–H7 (one function each)
-│   ├── objective.py    # Soft constraints S1–S4 + penalty weights
+│   ├── objective.py    # Soft constraints S1–S9 + penalty weights
+│   ├── validation.py   # Input validation: reject malformed weeks up front
 │   ├── solver.py       # Orchestrator: builds the CP-SAT model and runs it
 │   └── render.py       # Plain-text roster renderer (presentation only)
+├── app/             # Application layer — imports engine, never the reverse
+│   ├── store.py     # SQLite persistence: facilities, teams, generated rosters
+│   ├── service.py   # generate_week(): closes the week seam, then persists
+│   ├── cli.py       # `python -m app` command-line interface
+│   └── __main__.py  # Entry point for `python -m app`
 ├── samples/         # Real-facility input transcriptions
-│   └── aranos.py    # aranos_input() — DRAFT, pending verification (build-plan M8)
+│   └── aranos.py    # aranos_input() — confirmed Aranos week (build-plan M8)
 ├── examples/
 │   └── run_aranos.py  # `python -m examples.run_aranos` → solve + print a roster
-├── tests/
-│   ├── conftest.py               # Shared fixtures
-│   ├── test_hard_constraints.py  # One test per H1–H7
-│   ├── test_infeasibility.py     # Impossible week → InfeasibleResult
-│   ├── test_output.py            # Warnings + ending carry-over
-│   └── test_render.py            # Renderer smoke tests
+├── tests/           # 94 tests: engine constraints, persistence, service, CLI
 ├── docs/            # Source-of-truth documents + build-plan.md
 ├── pyproject.toml   # Tool config (black, ruff, mypy)
 ├── requirements.txt         # Runtime: ortools
@@ -95,9 +96,45 @@ nurse-roster/
 
 ---
 
-## Running on a specific week
+## Using the tool (command line)
 
-Run the bundled sample (a **draft** transcription of a real Aranos week) and print the roster:
+The application layer stores your facility and its rosters in a local SQLite file
+(default `roster.db`, override with `--db PATH`) and generates weeks from the
+command line. Set up the team once, then generate a week at a time — each week
+automatically inherits the previous week's consecutive-day streaks.
+
+```bash
+# 1. Create a facility (optionally tune coverage/limits with --target/--floor/--cap/--max-days)
+python -m app add-facility "Aranos HC"
+
+# 2. Add the team (one SRN, the RNs, the ENs)
+python -m app add-nurse "Aranos HC" "A.M. Uukongo" --rank SRN
+python -m app add-nurse "Aranos HC" "J.P. Fillipus" --rank RN
+python -m app add-nurse "Aranos HC" "C.C. Saul"     --rank EN
+#   ... add the rest of the team ...
+
+# Inspect what you've set up
+python -m app list-facilities
+python -m app team "Aranos HC"
+
+# 3. Generate a week (must start on a Sunday). Optional: pinned days off and leave.
+python -m app generate "Aranos HC" --week 2026-05-31 \
+    --off "C.C. Saul:2026-05-31" \
+    --leave "A. Martin:2026-06-01:2026-06-05:annual"
+
+# 4. Reprint a saved week any time
+python -m app show "Aranos HC" --week 2026-05-31
+```
+
+`generate` prints the roster (or a plain-language "this week cannot be staffed
+legally, and here is why") and saves a legal result. Exit codes: `0` success,
+`1` infeasible week, `2` usage/data error.
+
+---
+
+## Running the engine directly (no database)
+
+Run the bundled sample (a confirmed transcription of a real Aranos week) and print the roster:
 
 ```bash
 python -m examples.run_aranos
