@@ -1,0 +1,129 @@
+"""Smoke + integration tests for the CLI (A4).
+
+These drive app.cli.main exactly as the terminal would (argument lists in,
+exit code out, text captured) to prove each command runs and the full
+build-a-team -> generate -> show flow works end to end on a real database file.
+"""
+
+import pytest
+
+from app import cli
+
+_SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
+
+# A feasible team: 1 SRN, 2 RN, 3 EN (the engine's known-good baseline).
+_TEAM = [
+    ("SRN1", "SRN"),
+    ("RN1", "RN"),
+    ("RN2", "RN"),
+    ("EN1", "EN"),
+    ("EN2", "EN"),
+    ("EN3", "EN"),
+]
+
+
+@pytest.fixture
+def db(tmp_path) -> str:  # type: ignore[no-untyped-def]
+    """Path to a throwaway database file for one test."""
+    return str(tmp_path / "roster.db")
+
+
+def _run(db: str, *args: str) -> int:
+    """Invoke the CLI as the shell would; return the exit code."""
+    return cli.main(["--db", db, *args])
+
+
+def _make_facility(db: str, name: str = "Aranos") -> None:
+    """Create a facility and add the full feasible team via the CLI."""
+    assert _run(db, "add-facility", name) == 0
+    for nurse_name, rank in _TEAM:
+        assert _run(db, "add-nurse", name, nurse_name, "--rank", rank) == 0
+
+
+def test_add_facility_then_list(db: str, capsys: pytest.CaptureFixture[str]) -> None:
+    assert _run(db, "add-facility", "Aranos") == 0
+    assert _run(db, "list-facilities") == 0
+    assert "Aranos" in capsys.readouterr().out
+
+
+def test_team_lists_added_nurses(db: str, capsys: pytest.CaptureFixture[str]) -> None:
+    _make_facility(db)
+    capsys.readouterr()  # discard setup output
+    assert _run(db, "team", "Aranos") == 0
+    out = capsys.readouterr().out
+    assert "6 staff" in out
+    assert "SRN1" in out and "EN3" in out
+
+
+def test_generate_then_show(db: str, capsys: pytest.CaptureFixture[str]) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+
+    assert _run(db, "generate", "Aranos", "--week", _SUNDAY) == 0
+    generated = capsys.readouterr().out
+    assert "Roster — week of" in generated
+    assert "Coverage" in generated  # the live render includes coverage
+
+    assert _run(db, "show", "Aranos", "--week", _SUNDAY) == 0
+    shown = capsys.readouterr().out
+    assert "saved roster for week of" in shown
+    assert "SRN1" in shown
+
+
+def test_generate_honours_day_off_request(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert (
+        _run(db, "generate", "Aranos", "--week", _SUNDAY, "--off", f"RN1:{_SUNDAY}")
+        == 0
+    )
+    # A pinned request renders as D(r) in the grid.
+    assert "D(r)" in capsys.readouterr().out
+
+
+def test_infeasible_week_returns_code_1(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # One EN cannot satisfy the RN floor — an honest "infeasible", not a crash.
+    assert _run(db, "add-facility", "Tiny") == 0
+    assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
+    capsys.readouterr()
+
+    assert _run(db, "generate", "Tiny", "--week", _SUNDAY) == _INFEASIBLE_CODE
+    assert "cannot be staffed legally" in capsys.readouterr().out
+
+
+def test_unknown_facility_is_a_clean_error(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(db, "generate", "Nope", "--week", _SUNDAY) == _USER_ERROR_CODE
+    assert "Error:" in capsys.readouterr().err
+
+
+def test_duplicate_facility_is_a_clean_error(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(db, "add-facility", "Aranos") == 0
+    assert _run(db, "add-facility", "Aranos") == _USER_ERROR_CODE
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_show_missing_week_is_a_clean_error(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert _run(db, "show", "Aranos", "--week", _SUNDAY) == _USER_ERROR_CODE
+    assert "Error:" in capsys.readouterr().err
+
+
+def test_bad_date_exits_via_argparse(db: str) -> None:
+    # argparse rejects a malformed date itself, exiting with its usage code.
+    with pytest.raises(SystemExit):
+        _run(db, "generate", "Aranos", "--week", "not-a-date")
+
+
+_INFEASIBLE_CODE = 1
+_USER_ERROR_CODE = 2

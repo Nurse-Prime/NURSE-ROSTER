@@ -1,0 +1,301 @@
+"""Command-line interface for the nurse-roster tool.
+
+The thinnest possible layer over :mod:`app.service` and :mod:`app.store`: it
+parses arguments, calls one function, and prints the result. No scheduling logic
+and no SQL live here. Run it with ``python -m app`` (see ``app/__main__.py``).
+
+Commands::
+
+    add-facility NAME [--target --floor --cap --max-days]
+    add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
+    list-facilities
+    team FACILITY
+    generate FACILITY --week YYYY-MM-DD [--off "NAME:DATE" ...]
+                                        [--leave "NAME:START:END[:TYPE]" ...]
+    show FACILITY --week YYYY-MM-DD
+
+A facility is referred to by name. Exit code: 0 on success, 1 when a week is
+infeasible (a valid answer, but no roster produced), 2 on a usage/data error.
+"""
+
+import argparse
+import datetime
+import sqlite3
+import sys
+
+from app import service, store
+from engine import (
+    DayOffRequest,
+    FacilityConfig,
+    InvalidRosterInput,
+    LeaveEntry,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterOutput,
+    SolverTimedOut,
+    render_roster,
+)
+
+_DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+_CELL: int = 5
+
+# Exit codes
+_OK = 0
+_INFEASIBLE = 1
+_USER_ERROR = 2
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Parse arguments, run one command, and return a process exit code."""
+    args = _build_parser().parse_args(argv)
+    conn = store.connect(args.db)
+    try:
+        return _dispatch(conn, args)
+    except (KeyError, ValueError, InvalidRosterInput, SolverTimedOut) as exc:
+        # A nurse must never see a stack trace — surface the cause in plain text.
+        print(f"Error: {_message(exc)}", file=sys.stderr)
+        return _USER_ERROR
+    finally:
+        conn.close()
+
+
+def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    command: str = args.command
+    if command == "add-facility":
+        return _cmd_add_facility(conn, args)
+    if command == "add-nurse":
+        return _cmd_add_nurse(conn, args)
+    if command == "list-facilities":
+        return _cmd_list_facilities(conn)
+    if command == "team":
+        return _cmd_team(conn, args)
+    if command == "generate":
+        return _cmd_generate(conn, args)
+    if command == "show":
+        return _cmd_show(conn, args)
+    raise ValueError(f"unknown command {command!r}")  # unreachable via argparse
+
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+
+def _cmd_add_facility(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    name: str = args.name
+    config = FacilityConfig(
+        coverage_target=args.target,
+        coverage_floor=args.floor,
+        weekly_hours_cap=args.cap,
+        max_consecutive_days=args.max_days,
+    )
+    facility_id = store.save_facility(conn, name, config, [])
+    print(
+        f"Created facility {name!r} (id {facility_id}). "
+        f"Add nurses with:  add-nurse {name!r} <NAME> --rank EN"
+    )
+    return _OK
+
+
+def _cmd_add_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    nurse = Nurse(
+        name=args.name,
+        rank=Rank(args.rank),
+        is_midwife=not args.no_midwife,
+    )
+    store.add_nurse(conn, facility.id, nurse)
+    print(f"Added {nurse.rank.value} {nurse.name} to {facility.name!r}.")
+    return _OK
+
+
+def _cmd_list_facilities(conn: sqlite3.Connection) -> int:
+    facilities = store.list_facilities(conn)
+    if not facilities:
+        print("No facilities yet. Create one with:  add-facility <NAME>")
+        return _OK
+    for facility_id, name in facilities:
+        print(f"{facility_id}\t{name}")
+    return _OK
+
+
+def _cmd_team(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    print(f"{facility.name} — {len(facility.nurses)} staff")
+    for nurse in facility.nurses:
+        midwife = "  (midwife)" if nurse.is_midwife else ""
+        print(f"  {nurse.rank.value:<3}  {nurse.name}{midwife}")
+    return _OK
+
+
+def _cmd_generate(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    requests = [_parse_off(spec) for spec in args.off or []]
+    leave = [_parse_leave(spec) for spec in args.leave or []]
+
+    result = service.generate_week(conn, facility.id, args.week, requests, leave)
+    print(render_roster(result))
+    return _OK if isinstance(result, RosterOutput) else _INFEASIBLE
+
+
+def _cmd_show(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    roster = store.load_roster(conn, facility.id, args.week)
+    print(_render_stored_roster(facility.name, roster))
+    return _OK
+
+
+# ---------------------------------------------------------------------------
+# Input parsing helpers
+# ---------------------------------------------------------------------------
+
+
+def _date_arg(value: str) -> datetime.date:
+    """argparse type for an ISO date, with a friendly error on bad input."""
+    try:
+        return datetime.date.fromisoformat(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(
+            f"{value!r} is not a valid date — use YYYY-MM-DD"
+        ) from None
+
+
+def _parse_off(spec: str) -> DayOffRequest:
+    """Parse a ``NAME:DATE`` day-off request (the date is the last colon field)."""
+    name, _, date_text = spec.rpartition(":")
+    if not name:
+        raise ValueError(f"day-off request {spec!r} must be in the form NAME:DATE")
+    return DayOffRequest(nurse_name=name, date=_iso_date(date_text, spec))
+
+
+def _parse_leave(spec: str) -> LeaveEntry:
+    """Parse ``NAME:START:END[:TYPE]`` into a LeaveEntry (TYPE defaults to annual)."""
+    parts = spec.split(":")
+    if len(parts) < 3:
+        raise ValueError(f"leave {spec!r} must be in the form NAME:START:END[:TYPE]")
+    name, start_text, end_text = parts[0], parts[1], parts[2]
+    leave_type = _leave_type(parts[3]) if len(parts) > 3 else LeaveType.ANNUAL
+    return LeaveEntry(
+        nurse_name=name,
+        start=_iso_date(start_text, spec),
+        end=_iso_date(end_text, spec),
+        leave_type=leave_type,
+    )
+
+
+def _iso_date(text: str, spec: str) -> datetime.date:
+    try:
+        return datetime.date.fromisoformat(text)
+    except ValueError:
+        raise ValueError(
+            f"{text!r} in {spec!r} is not a valid date (YYYY-MM-DD)"
+        ) from None
+
+
+def _leave_type(text: str) -> LeaveType:
+    try:
+        return LeaveType(text)
+    except ValueError:
+        allowed = ", ".join(t.value for t in LeaveType)
+        raise ValueError(
+            f"unknown leave type {text!r} (use one of: {allowed})"
+        ) from None
+
+
+def _message(exc: Exception) -> str:
+    """The human part of an exception, without KeyError's quote-wrapping."""
+    if exc.args:
+        return str(exc.args[0])
+    return str(exc)
+
+
+# ---------------------------------------------------------------------------
+# Rendering a stored roster (leaner than the engine's live render: a saved
+# roster has no coverage/warnings, so this shows only what was persisted).
+# ---------------------------------------------------------------------------
+
+
+def _render_stored_roster(facility_name: str, roster: store.StoredRoster) -> str:
+    name_w = max(len("Nurse"), *(len(name) for name in roster.grid))
+    days = " ".join(d.center(_CELL) for d in _DAY_NAMES)
+    header = f"{'Nurse':<{name_w}}  {days}  {'Hrs':>4}  {'Streak':>6}"
+
+    lines = [
+        f"{facility_name} — saved roster for week of {roster.week_start:%a %d %b %Y}",
+        "=" * len(header),
+        header,
+        "-" * len(header),
+    ]
+    for name, schedule in roster.grid.items():
+        cells = " ".join(s.value.center(_CELL) for s in schedule)
+        lines.append(
+            f"{name:<{name_w}}  {cells}  "
+            f"{roster.weekly_hours[name]:>4}  {roster.ending_streak[name]:>6}"
+        )
+    lines.append("-" * len(header))
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# Argument parser
+# ---------------------------------------------------------------------------
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="roster", description="Generate and store weekly nurse rosters."
+    )
+    parser.add_argument(
+        "--db",
+        default="roster.db",
+        help="path to the SQLite database file (default: roster.db)",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_facility = sub.add_parser("add-facility", help="create a facility")
+    p_facility.add_argument("name")
+    p_facility.add_argument("--target", type=int, default=4, help="coverage target")
+    p_facility.add_argument("--floor", type=int, default=3, help="coverage floor")
+    p_facility.add_argument("--cap", type=int, default=60, help="weekly hours cap")
+    p_facility.add_argument(
+        "--max-days", type=int, default=6, help="max consecutive working days"
+    )
+
+    p_nurse = sub.add_parser("add-nurse", help="add a nurse to a facility")
+    p_nurse.add_argument("facility")
+    p_nurse.add_argument("name")
+    p_nurse.add_argument("--rank", required=True, choices=[r.value for r in Rank])
+    p_nurse.add_argument(
+        "--no-midwife", action="store_true", help="mark the nurse as not a midwife"
+    )
+
+    sub.add_parser("list-facilities", help="list all facilities")
+
+    p_team = sub.add_parser("team", help="show a facility's team")
+    p_team.add_argument("facility")
+
+    p_gen = sub.add_parser("generate", help="generate and store a week")
+    p_gen.add_argument("facility")
+    p_gen.add_argument(
+        "--week", required=True, type=_date_arg, help="Sunday, YYYY-MM-DD"
+    )
+    p_gen.add_argument(
+        "--off", action="append", metavar="NAME:DATE", help="a day-off request"
+    )
+    p_gen.add_argument(
+        "--leave",
+        action="append",
+        metavar="NAME:START:END[:TYPE]",
+        help="a leave entry",
+    )
+
+    p_show = sub.add_parser("show", help="show a stored week")
+    p_show.add_argument("facility")
+    p_show.add_argument("--week", required=True, type=_date_arg, help="YYYY-MM-DD")
+
+    return parser
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

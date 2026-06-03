@@ -253,7 +253,7 @@ with the user 2026-06-03). Revisit only if a real facility has two nurses with t
 | **A1** | `app/store.py`: SQLite schema + save/load a facility (config) and its team (nurses) | round-trip test: save a team, reload it, identical nurses back; tooling clean |
 | **A2** | ✅ persist a generated roster (grid, hours, `ending_streak`, week_start) keyed by facility+week; load most-recent prior week | round-trip + stored ending_streak reloads correctly |
 | **A3** | ✅ `app/service.py`: `generate_week(facility, week_start)` — load team, derive `carry_over` from prior stored week, call `solve_week`, persist result | seam test: store week N, generate N+1, its carry_over came from N's ending_streak |
-| **A4** | `app/cli.py`: plain commands (`init`, `add-nurse`, `generate`, `show`) printing via the existing renderer | smoke test each command runs and produces sensible output |
+| **A4** | ✅ `app/cli.py`: plain commands (`add-facility`, `add-nurse`, `list-facilities`, `team`, `generate`, `show`) printing via the renderer | smoke test each command runs and produces sensible output |
 
 Each step is its own small commit with tests; the engine stays untouched (if a step seems to need
 an engine change, stop and flag it first).
@@ -281,7 +281,20 @@ would rightly fail engine validation), calls `solve_week`, and persists a `Roste
 and fails *before* solving. Per-week requests/leave are call inputs, not facility state. Wiring
 proven with a stubbed engine (exact carry_over / persistence assertions) plus one real-engine
 end-to-end across two weeks. 8 new tests (85 total); tooling clean; engine untouched.
-**Next: A4 (CLI).**
+
+**Status — A4 ✅ done (2026-06-03).** `app/cli.py` + `app/__main__.py` (`python -m app`): argparse
+commands `add-facility`, `add-nurse`, `list-facilities`, `team`, `generate` (with `--off
+NAME:DATE` and `--leave NAME:START:END[:TYPE]`), `show`. Facilities referenced by name; DB path via
+`--db` (default `roster.db`). Errors surface as plain text, never a stack trace (exit 0 ok / 1
+infeasible / 2 usage-or-data error). `generate` renders the live engine output (coverage +
+warnings); `show` uses a small app-layer renderer for the leaner saved `StoredRoster`. 9 new tests
+(94 total); README updated with a CLI walkthrough; tooling clean; engine untouched. **Verified by a
+live two-week run: a nurse ending week 1 on a 6-day streak was forced to rest on the next Sunday —
+the carry-over seam holding across a real save/reload.**
+
+**Application layer A1–A4 complete (2026-06-03).** persistence + service + CLI on SQLite; the engine
+remains standalone (imports nothing from `app/`). This is the foundation a future onboarding/UI and
+accounts layer would sit on; those, plus auth and payments, stay deferred per the v1 guardrails.
 
 ---
 
