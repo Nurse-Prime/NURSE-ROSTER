@@ -5,13 +5,14 @@ the per-facility name-uniqueness rule is enforced, not silently accepted. Each
 test uses an in-memory database, so nothing touches the disk.
 """
 
+import datetime
 import sqlite3
 
 import pytest
 
 from app import store
-from engine.config import FacilityConfig
-from engine.model import Nurse, Rank
+from engine.config import STATUTORY_LIMITS, FacilityConfig
+from engine.model import Nurse, Rank, RosterInput
 
 
 @pytest.fixture
@@ -104,6 +105,38 @@ def test_duplicate_nurse_name_rejected_on_add(conn: sqlite3.Connection) -> None:
     fid = store.save_facility(conn, "F", FacilityConfig(), _team())
     with pytest.raises(ValueError, match="already has a nurse"):
         store.add_nurse(conn, fid, Nurse(name="C.C. Saul", rank=Rank.EN))
+
+
+def test_facility_table_has_no_legal_columns(conn: sqlite3.Connection) -> None:
+    """The legal envelope is never stored — there is no column to weaken (B1).
+
+    This is the structural lock: because the law isn't a facility column, no
+    saved row, edit, or future settings screen can relax it.
+    """
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(facility)")}
+    assert "weekly_hours_cap" not in columns
+    assert "max_consecutive_days" not in columns
+
+
+def test_reloaded_facility_yields_statutory_limits(conn: sqlite3.Connection) -> None:
+    """A RosterInput built from a stored facility always gets the statutory law.
+
+    Storage carries only the editable config; the engine fills the fixed legal
+    envelope from STATUTORY_LIMITS, so a generated week is bound by the law no
+    matter what was (or wasn't) saved.
+    """
+    facility_id = store.save_facility(conn, "Aranos HC", FacilityConfig(), _team())
+    loaded = store.load_facility(conn, facility_id)
+
+    roster_input = RosterInput(
+        week_start=datetime.date(2026, 5, 31),
+        nurses=loaded.nurses,
+        carry_over={},
+        requests=[],
+        leave=[],
+        config=loaded.config,
+    )
+    assert roster_input.limits == STATUTORY_LIMITS
 
 
 def test_load_unknown_facility_raises(conn: sqlite3.Connection) -> None:

@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from engine.config import FacilityConfig
+from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
 from engine.model import DayOffRequest, LeaveEntry, Nurse, Rank, RosterInput
 
 # ---------------------------------------------------------------------------
@@ -53,8 +53,13 @@ def make_input(
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
     config: FacilityConfig | None = None,
+    limits: LegalLimits | None = None,
 ) -> RosterInput:
-    """Construct a RosterInput with sensible defaults for tests."""
+    """Construct a RosterInput with sensible defaults for tests.
+
+    limits defaults to the statutory envelope; pass a custom LegalLimits only to
+    exercise the legal rules (H5 hours cap, H7 consecutive days).
+    """
     return RosterInput(
         week_start=week_start,
         nurses=nurses,
@@ -62,6 +67,7 @@ def make_input(
         requests=requests or [],
         leave=leave or [],
         config=config or FacilityConfig(),
+        limits=limits or STATUTORY_LIMITS,
     )
 
 
