@@ -27,3 +27,8 @@ build/
 
 # Local reference material (photos, scans) — not part of the codebase
 media/
+
+# Local roster databases — a facility's real data, never committed
+*.db
+*.sqlite
+*.sqlite3

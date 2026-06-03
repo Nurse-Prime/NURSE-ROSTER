@@ -1,0 +1,26 @@
+"""Application layer for the nurse-roster tool.
+
+Sits above the engine: it persists facilities and rosters, wires each week to
+the previous one, and exposes plain commands. It imports from ``engine`` but the
+engine never imports from here — the rules stay independent of storage and UI.
+"""
+
+from app.store import (
+    StoredFacility,
+    add_nurse,
+    connect,
+    list_facilities,
+    load_facility,
+    load_facility_by_name,
+    save_facility,
+)
+
+__all__ = [
+    "StoredFacility",
+    "add_nurse",
+    "connect",
+    "list_facilities",
+    "load_facility",
+    "load_facility_by_name",
+    "save_facility",
+]
