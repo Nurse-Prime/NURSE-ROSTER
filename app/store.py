@@ -12,11 +12,12 @@ stick. Nurse identity is the name, unique within a facility (the engine already
 keys nurses by name), enforced by a UNIQUE constraint below.
 """
 
+import datetime
 import sqlite3
 from dataclasses import dataclass
 
 from engine.config import FacilityConfig
-from engine.model import Nurse, Rank
+from engine.model import Nurse, Rank, RosterOutput, ShiftState
 
 # ---------------------------------------------------------------------------
 # Schema
@@ -44,6 +45,35 @@ CREATE TABLE IF NOT EXISTS nurse (
     is_midwife  INTEGER NOT NULL,
     UNIQUE (facility_id, name)
 );
+
+-- One generated week per facility. week_start is an ISO date string
+-- (YYYY-MM-DD) so it both sorts and compares correctly as text.
+CREATE TABLE IF NOT EXISTS roster (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    facility_id INTEGER NOT NULL REFERENCES facility(id) ON DELETE CASCADE,
+    week_start  TEXT    NOT NULL,
+    UNIQUE (facility_id, week_start)
+);
+
+-- Per-nurse weekly summary. ending_streak is the value the *next* week reads
+-- back as carry_over — the seam this whole layer exists to close — so it is
+-- stored as generated, never recomputed on load.
+CREATE TABLE IF NOT EXISTS roster_nurse (
+    roster_id     INTEGER NOT NULL REFERENCES roster(id) ON DELETE CASCADE,
+    nurse_name    TEXT    NOT NULL,
+    weekly_hours  INTEGER NOT NULL,
+    ending_streak INTEGER NOT NULL,
+    PRIMARY KEY (roster_id, nurse_name)
+);
+
+-- The grid itself: one row per (nurse, day). shift stores ShiftState.value.
+CREATE TABLE IF NOT EXISTS roster_cell (
+    roster_id  INTEGER NOT NULL REFERENCES roster(id) ON DELETE CASCADE,
+    nurse_name TEXT    NOT NULL,
+    day_index  INTEGER NOT NULL,
+    shift      TEXT    NOT NULL,
+    PRIMARY KEY (roster_id, nurse_name, day_index)
+);
 """
 
 
@@ -65,6 +95,22 @@ class StoredFacility:
     name: str
     config: FacilityConfig
     nurses: list[Nurse]
+
+
+@dataclass(frozen=True)
+class StoredRoster:
+    """A generated week as persisted: the grid plus its per-nurse summary.
+
+    Deliberately leaner than :class:`~engine.model.RosterOutput` — coverage and
+    warnings are advisory/derivable and are not stored, so this type never
+    pretends to carry data it doesn't have. ``ending_streak`` is the field the
+    following week reads back as its ``carry_over``.
+    """
+
+    week_start: datetime.date
+    grid: dict[str, list[ShiftState]]
+    weekly_hours: dict[str, int]
+    ending_streak: dict[str, int]
 
 
 # ---------------------------------------------------------------------------
@@ -141,6 +187,56 @@ def add_nurse(conn: sqlite3.Connection, facility_id: int, nurse: Nurse) -> None:
         ) from exc
 
 
+def save_roster(
+    conn: sqlite3.Connection, facility_id: int, output: RosterOutput
+) -> int:
+    """Persist a generated week for a facility; return the new roster id.
+
+    Raises ``KeyError`` if the facility is unknown, or ``ValueError`` if a roster
+    for that week already exists — we never silently overwrite an approved week.
+    The grid drives the write; ``weekly_hours`` and ``ending_streak`` are looked
+    up per nurse, so any key mismatch surfaces immediately rather than persisting
+    a half-populated week.
+    """
+    _require_facility(conn, facility_id)
+    try:
+        with conn:
+            cursor = conn.execute(
+                "INSERT INTO roster (facility_id, week_start) VALUES (?, ?)",
+                (facility_id, output.week_start.isoformat()),
+            )
+            roster_id = int(cursor.lastrowid or 0)
+            conn.executemany(
+                "INSERT INTO roster_nurse "
+                "(roster_id, nurse_name, weekly_hours, ending_streak) "
+                "VALUES (?, ?, ?, ?)",
+                [
+                    (
+                        roster_id,
+                        name,
+                        output.weekly_hours[name],
+                        output.ending_streak[name],
+                    )
+                    for name in output.grid
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO roster_cell "
+                "(roster_id, nurse_name, day_index, shift) VALUES (?, ?, ?, ?)",
+                [
+                    (roster_id, name, day_index, state.value)
+                    for name, states in output.grid.items()
+                    for day_index, state in enumerate(states)
+                ],
+            )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(
+            f"a roster for the week of {output.week_start.isoformat()} "
+            f"already exists for facility {facility_id}"
+        ) from exc
+    return roster_id
+
+
 # ---------------------------------------------------------------------------
 # Reads
 # ---------------------------------------------------------------------------
@@ -176,6 +272,43 @@ def list_facilities(conn: sqlite3.Connection) -> list[tuple[int, str]]:
     """Return ``(id, name)`` for every stored facility, ordered by name."""
     rows = conn.execute("SELECT id, name FROM facility ORDER BY name").fetchall()
     return [(int(r[0]), str(r[1])) for r in rows]
+
+
+def load_roster(
+    conn: sqlite3.Connection, facility_id: int, week_start: datetime.date
+) -> StoredRoster:
+    """Load one stored week. Raises ``KeyError`` if that week was never saved."""
+    row = conn.execute(
+        "SELECT id FROM roster WHERE facility_id = ? AND week_start = ?",
+        (facility_id, week_start.isoformat()),
+    ).fetchone()
+    if row is None:
+        raise KeyError(
+            f"no roster for facility {facility_id} "
+            f"for the week of {week_start.isoformat()}"
+        )
+    return _build_stored_roster(conn, _as_int(row[0]), week_start)
+
+
+def load_latest_roster_before(
+    conn: sqlite3.Connection, facility_id: int, week_start: datetime.date
+) -> StoredRoster | None:
+    """Return the most recent stored week *strictly before* ``week_start``.
+
+    This is the seam loader: generating week N feeds the returned week's
+    ``ending_streak`` in as N's ``carry_over``. Returns ``None`` when there is no
+    earlier week — a cold start, which is a normal state, not an error.
+    """
+    row = conn.execute(
+        "SELECT id, week_start FROM roster "
+        "WHERE facility_id = ? AND week_start < ? "
+        "ORDER BY week_start DESC LIMIT 1",
+        (facility_id, week_start.isoformat()),
+    ).fetchone()
+    if row is None:
+        return None
+    prior_week = datetime.date.fromisoformat(_as_str(row[1]))
+    return _build_stored_roster(conn, _as_int(row[0]), prior_week)
 
 
 # ---------------------------------------------------------------------------
@@ -228,6 +361,37 @@ def _load_nurses(conn: sqlite3.Connection, facility_id: int) -> list[Nurse]:
         )
         for r in rows
     ]
+
+
+def _build_stored_roster(
+    conn: sqlite3.Connection, roster_id: int, week_start: datetime.date
+) -> StoredRoster:
+    """Reassemble a StoredRoster from its summary and cell rows."""
+    summary = conn.execute(
+        "SELECT nurse_name, weekly_hours, ending_streak FROM roster_nurse "
+        "WHERE roster_id = ? ORDER BY nurse_name",
+        (roster_id,),
+    ).fetchall()
+    weekly_hours = {_as_str(r[0]): _as_int(r[1]) for r in summary}
+    ending_streak = {_as_str(r[0]): _as_int(r[2]) for r in summary}
+
+    # ORDER BY (name, day) means each nurse's cells arrive in Sun..Sat order,
+    # so appending rebuilds the 7-element grid list without per-cell sorting.
+    cells = conn.execute(
+        "SELECT nurse_name, day_index, shift FROM roster_cell "
+        "WHERE roster_id = ? ORDER BY nurse_name, day_index",
+        (roster_id,),
+    ).fetchall()
+    grid: dict[str, list[ShiftState]] = {}
+    for r in cells:
+        grid.setdefault(_as_str(r[0]), []).append(ShiftState(_as_str(r[2])))
+
+    return StoredRoster(
+        week_start=week_start,
+        grid=grid,
+        weekly_hours=weekly_hours,
+        ending_streak=ending_streak,
+    )
 
 
 def _as_int(value: object) -> int:

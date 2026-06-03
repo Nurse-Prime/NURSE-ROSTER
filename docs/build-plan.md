@@ -251,7 +251,7 @@ with the user 2026-06-03). Revisit only if a real facility has two nurses with t
 | Step | Delivers | Done-when |
 |---|---|---|
 | **A1** | `app/store.py`: SQLite schema + save/load a facility (config) and its team (nurses) | round-trip test: save a team, reload it, identical nurses back; tooling clean |
-| **A2** | persist a generated roster (grid, hours, `ending_streak`, week_start) keyed by facility+week; load most-recent prior week | round-trip + stored ending_streak reloads correctly |
+| **A2** | ✅ persist a generated roster (grid, hours, `ending_streak`, week_start) keyed by facility+week; load most-recent prior week | round-trip + stored ending_streak reloads correctly |
 | **A3** | `app/service.py`: `generate_week(facility, week_start)` — load team, derive `carry_over` from prior stored week, call `solve_week`, persist result | seam test: store week N, generate N+1, its carry_over came from N's ending_streak |
 | **A4** | `app/cli.py`: plain commands (`init`, `add-nurse`, `generate`, `show`) printing via the existing renderer | smoke test each command runs and produces sensible output |
 
@@ -263,7 +263,15 @@ config + team; `StoredFacility` returns plain engine types so callers never touc
 name uniqueness and "facility name unique" are enforced (clear `ValueError`, not a raw DB error);
 missing rows raise `KeyError`, never a silent `None`; saves are transactional (a duplicate nurse
 rolls back the whole facility). `.gitignore` now excludes `*.db`/`*.sqlite*`. 10 new tests (69
-total); black/ruff/mypy (`engine/ app/`) all clean. Engine untouched. **Next: A2.**
+total); black/ruff/mypy (`engine/ app/`) all clean. Engine untouched.
+
+**Status — A2 ✅ done (2026-06-03).** `roster`/`roster_nurse`/`roster_cell` tables + `StoredRoster`
+(leaner than `RosterOutput` — coverage/warnings are advisory/derivable, not stored, so the type
+never claims data it lacks). `save_roster` is transactional and refuses to silently overwrite an
+existing facility+week (`ValueError`); `load_roster` raises `KeyError` if absent;
+`load_latest_roster_before` returns the most recent *strictly earlier* week (the seam loader),
+`None` on cold start. `ending_streak` is stored as generated, never recomputed on load. 8 new tests
+(77 total); tooling clean; engine untouched. **Next: A3 (wire the seam in `service.py`).**
 
 ---
 

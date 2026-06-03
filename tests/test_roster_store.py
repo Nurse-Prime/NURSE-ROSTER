@@ -1,0 +1,116 @@
+"""Tests for app.store roster persistence (A2).
+
+These prove a generated week round-trips losslessly and, crucially, that
+"the most recent prior week" — the value the week-seam reads back as next
+week's carry_over — is selected correctly (strictly earlier, most recent
+first, None on cold start). Each test runs on an in-memory database.
+"""
+
+import datetime
+import sqlite3
+
+import pytest
+
+from app import store
+from engine.config import FacilityConfig
+from engine.model import Nurse, Rank, RosterOutput, ShiftState
+
+_SUN = datetime.date(2026, 1, 4)  # a Sunday; weeks step by 7 days from here
+_WORK_WEEK = [ShiftState.FULL] * 5 + [ShiftState.REST, ShiftState.REST]
+
+
+@pytest.fixture
+def conn() -> sqlite3.Connection:
+    """A fresh in-memory database with one saved facility (id is known to be 1)."""
+    c = store.connect(":memory:")
+    store.save_facility(c, "Aranos HC", FacilityConfig(), [Nurse("A. Martin", Rank.RN)])
+    return c
+
+
+def _output(week_start: datetime.date, *, streak: int) -> RosterOutput:
+    """A minimal one-nurse RosterOutput; coverage/warnings are not persisted."""
+    return RosterOutput(
+        week_start=week_start,
+        grid={"A. Martin": list(_WORK_WEEK)},
+        weekly_hours={"A. Martin": 55},
+        ending_streak={"A. Martin": streak},
+        coverage=[],
+        warnings=[],
+    )
+
+
+def test_save_then_load_round_trips(conn: sqlite3.Connection) -> None:
+    """A saved roster reloads with identical grid, hours, streak and week."""
+    store.save_roster(conn, 1, _output(_SUN, streak=2))
+
+    loaded = store.load_roster(conn, 1, _SUN)
+
+    assert loaded.week_start == _SUN
+    assert loaded.grid == {"A. Martin": _WORK_WEEK}
+    assert loaded.weekly_hours == {"A. Martin": 55}
+    assert loaded.ending_streak == {"A. Martin": 2}
+
+
+def test_grid_preserves_day_order(conn: sqlite3.Connection) -> None:
+    """Cells reload in Sun..Sat order, not whatever order rows came back in."""
+    distinct = [
+        ShiftState.AM,
+        ShiftState.PM,
+        ShiftState.FULL,
+        ShiftState.REST,
+        ShiftState.REST_REQUESTED,
+        ShiftState.LEAVE,
+        ShiftState.AM,
+    ]
+    out = _output(_SUN, streak=0)
+    out.grid["A. Martin"] = list(distinct)
+    store.save_roster(conn, 1, out)
+
+    assert store.load_roster(conn, 1, _SUN).grid["A. Martin"] == distinct
+
+
+def test_latest_before_is_none_on_cold_start(conn: sqlite3.Connection) -> None:
+    """With nothing stored, there is no prior week — a normal state, not error."""
+    assert store.load_latest_roster_before(conn, 1, _SUN) is None
+
+
+def test_latest_before_picks_most_recent_earlier_week(
+    conn: sqlite3.Connection,
+) -> None:
+    """Given several weeks, the immediately preceding one is returned."""
+    week2 = _SUN + datetime.timedelta(days=7)
+    week3 = _SUN + datetime.timedelta(days=14)
+    store.save_roster(conn, 1, _output(_SUN, streak=1))
+    store.save_roster(conn, 1, _output(week2, streak=4))
+    store.save_roster(conn, 1, _output(week3, streak=6))
+
+    prior = store.load_latest_roster_before(conn, 1, week3)
+
+    assert prior is not None
+    assert prior.week_start == week2
+    assert prior.ending_streak == {"A. Martin": 4}
+
+
+def test_latest_before_is_strictly_earlier(conn: sqlite3.Connection) -> None:
+    """A roster for the exact week does not count as 'before' it."""
+    store.save_roster(conn, 1, _output(_SUN, streak=3))
+    assert store.load_latest_roster_before(conn, 1, _SUN) is None
+
+
+def test_duplicate_week_rejected(conn: sqlite3.Connection) -> None:
+    """The same facility+week cannot be saved twice — no silent overwrite."""
+    store.save_roster(conn, 1, _output(_SUN, streak=1))
+    with pytest.raises(ValueError, match="already exists"):
+        store.save_roster(conn, 1, _output(_SUN, streak=2))
+
+
+def test_save_roster_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+    """Saving against a missing facility fails clearly, persisting nothing."""
+    with pytest.raises(KeyError):
+        store.save_roster(conn, 999, _output(_SUN, streak=0))
+
+
+def test_load_missing_roster_raises(conn: sqlite3.Connection) -> None:
+    """Loading a week that was never saved is an explicit KeyError."""
+    with pytest.raises(KeyError):
+        store.load_roster(conn, 1, _SUN)
