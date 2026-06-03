@@ -252,7 +252,7 @@ with the user 2026-06-03). Revisit only if a real facility has two nurses with t
 |---|---|---|
 | **A1** | `app/store.py`: SQLite schema + save/load a facility (config) and its team (nurses) | round-trip test: save a team, reload it, identical nurses back; tooling clean |
 | **A2** | ✅ persist a generated roster (grid, hours, `ending_streak`, week_start) keyed by facility+week; load most-recent prior week | round-trip + stored ending_streak reloads correctly |
-| **A3** | `app/service.py`: `generate_week(facility, week_start)` — load team, derive `carry_over` from prior stored week, call `solve_week`, persist result | seam test: store week N, generate N+1, its carry_over came from N's ending_streak |
+| **A3** | ✅ `app/service.py`: `generate_week(facility, week_start)` — load team, derive `carry_over` from prior stored week, call `solve_week`, persist result | seam test: store week N, generate N+1, its carry_over came from N's ending_streak |
 | **A4** | `app/cli.py`: plain commands (`init`, `add-nurse`, `generate`, `show`) printing via the existing renderer | smoke test each command runs and produces sensible output |
 
 Each step is its own small commit with tests; the engine stays untouched (if a step seems to need
@@ -271,7 +271,17 @@ never claims data it lacks). `save_roster` is transactional and refuses to silen
 existing facility+week (`ValueError`); `load_roster` raises `KeyError` if absent;
 `load_latest_roster_before` returns the most recent *strictly earlier* week (the seam loader),
 `None` on cold start. `ending_streak` is stored as generated, never recomputed on load. 8 new tests
-(77 total); tooling clean; engine untouched. **Next: A3 (wire the seam in `service.py`).**
+(77 total); tooling clean; engine untouched.
+
+**Status — A3 ✅ done (2026-06-03).** `app/service.py` `generate_week(conn, facility_id, week_start,
+requests?, leave?)` is the verb layer: loads team+config from storage, derives `carry_over` from the
+most recent earlier stored week (filtering out nurses who have since left the team — an unknown name
+would rightly fail engine validation), calls `solve_week`, and persists a `RosterOutput` (an
+`InfeasibleResult` is returned but **not** stored). Refuses to overwrite an existing facility+week
+and fails *before* solving. Per-week requests/leave are call inputs, not facility state. Wiring
+proven with a stubbed engine (exact carry_over / persistence assertions) plus one real-engine
+end-to-end across two weeks. 8 new tests (85 total); tooling clean; engine untouched.
+**Next: A4 (CLI).**
 
 ---
 
