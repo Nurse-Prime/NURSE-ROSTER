@@ -8,7 +8,7 @@ import datetime
 
 from ortools.sat.python import cp_model
 
-from engine.config import FacilityConfig
+from engine.config import FacilityConfig, LegalLimits
 from engine.constraints import (
     SCHED_STATES,
     ShiftVars,
@@ -75,9 +75,9 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     )
     add_h3(model, shift_vars, nurses)
     add_h4(model, shift_vars, nurses, roster_input.config)
-    add_h5(model, shift_vars, nurses, roster_input.config)
+    add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
-    add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.config)
+    add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
 
     add_objective(model, shift_vars, len(nurses), roster_input.config)
 
@@ -99,6 +99,7 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
             roster_input.leave,
             roster_input.carry_over,
             roster_input.config,
+            roster_input.limits,
             roster_input.week_start,
         )
 
@@ -127,6 +128,7 @@ def _diagnose_infeasibility(
     leave: list[LeaveEntry],
     carry_over: dict[str, int],
     config: FacilityConfig,
+    limits: LegalLimits,
     week_start: datetime.date,
 ) -> InfeasibleResult:
     """Scan each day for the first diagnosable hard-constraint violation.
@@ -144,7 +146,7 @@ def _diagnose_infeasibility(
             n
             for n in nurses
             if (n.name, d) not in pinned
-            and not _carry_forces_rest(n.name, d, carry_over, config)
+            and not _carry_forces_rest(n.name, d, carry_over, limits)
         ]
         available_rns = [n for n in available if n.rank == Rank.RN]
 
@@ -187,7 +189,7 @@ def _carry_forces_rest(
     nurse_name: str,
     day_idx: int,
     carry_over: dict[str, int],
-    config: FacilityConfig,
+    limits: LegalLimits,
 ) -> bool:
     """True when carry-over forces this nurse to rest on day_idx (conservative).
 
@@ -196,7 +198,7 @@ def _carry_forces_rest(
     See spec H7.
     """
     streak = carry_over.get(nurse_name, 0)
-    return day_idx == 0 and streak >= config.max_consecutive_days
+    return day_idx == 0 and streak >= limits.max_consecutive_days
 
 
 # ---------------------------------------------------------------------------

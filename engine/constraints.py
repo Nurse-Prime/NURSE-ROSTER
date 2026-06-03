@@ -8,7 +8,7 @@ import datetime
 
 from ortools.sat.python import cp_model
 
-from engine.config import FacilityConfig
+from engine.config import FacilityConfig, LegalLimits
 from engine.model import NUM_DAYS, DayOffRequest, LeaveEntry, Nurse, Rank, ShiftState
 from engine.pins import pinned_cells
 
@@ -119,9 +119,9 @@ def add_h5(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
-    config: FacilityConfig,
+    limits: LegalLimits,
 ) -> None:
-    """H5: paid hours <= config.weekly_hours_cap per nurse per week."""
+    """H5: paid hours <= limits.weekly_hours_cap per nurse per week."""
     for n in range(len(nurses)):
         model.add(
             sum(
@@ -129,7 +129,7 @@ def add_h5(
                 for d in range(NUM_DAYS)
                 for s in (ShiftState.AM, ShiftState.PM, ShiftState.FULL)
             )
-            <= config.weekly_hours_cap
+            <= limits.weekly_hours_cap
         )
 
 
@@ -146,15 +146,15 @@ def add_h7(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     carry_over: dict[str, int],
-    config: FacilityConfig,
+    limits: LegalLimits,
 ) -> None:
-    """H7: no more than config.max_consecutive_days consecutive working days.
+    """H7: no more than limits.max_consecutive_days consecutive working days.
 
     Checked across the week seam via carry_over (spec H7). The augmented sequence
     is [1]*streak + [week_day_0 .. week_day_6]. Every window of length
     max_consecutive_days+1 must sum to <= max_consecutive_days (at least one rest).
     """
-    max_consec = config.max_consecutive_days
+    max_consec = limits.max_consecutive_days
     window = max_consec + 1  # a window of this length must contain at least one rest
 
     for n_idx, nurse in enumerate(nurses):

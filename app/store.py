@@ -23,18 +23,18 @@ from engine.model import Nurse, Rank, RosterOutput, ShiftState
 # Schema
 # ---------------------------------------------------------------------------
 
-# One statement per table. Legal/scheduling parameters live on the facility row
-# as plain columns (not a blob) so they are inspectable with any SQLite tool and
-# map one-to-one onto FacilityConfig. ON DELETE CASCADE means deleting a facility
-# takes its nurses with it — no orphan rows.
+# One statement per table. Only the *editable* facility settings (coverage) are
+# stored as plain columns — inspectable with any SQLite tool, mapping one-to-one
+# onto FacilityConfig. The legal envelope (LegalLimits) is deliberately NOT a
+# column: the law is version-controlled code, not per-facility data, so there is
+# no row a user could edit to weaken it (build-plan B1 / brief §5). ON DELETE
+# CASCADE means deleting a facility takes its nurses with it — no orphan rows.
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS facility (
-    id                   INTEGER PRIMARY KEY AUTOINCREMENT,
-    name                 TEXT    NOT NULL UNIQUE,
-    coverage_target      INTEGER NOT NULL,
-    coverage_floor       INTEGER NOT NULL,
-    weekly_hours_cap     INTEGER NOT NULL,
-    max_consecutive_days INTEGER NOT NULL
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    name            TEXT    NOT NULL UNIQUE,
+    coverage_target INTEGER NOT NULL,
+    coverage_floor  INTEGER NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS nurse (
@@ -152,17 +152,9 @@ def save_facility(
     try:
         with conn:  # commits on success, rolls back on any exception
             cursor = conn.execute(
-                "INSERT INTO facility "
-                "(name, coverage_target, coverage_floor, "
-                " weekly_hours_cap, max_consecutive_days) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (
-                    name,
-                    config.coverage_target,
-                    config.coverage_floor,
-                    config.weekly_hours_cap,
-                    config.max_consecutive_days,
-                ),
+                "INSERT INTO facility (name, coverage_target, coverage_floor) "
+                "VALUES (?, ?, ?)",
+                (name, config.coverage_target, config.coverage_floor),
             )
             facility_id = int(cursor.lastrowid or 0)
             _insert_nurses(conn, facility_id, nurses)
@@ -245,8 +237,7 @@ def save_roster(
 def load_facility(conn: sqlite3.Connection, facility_id: int) -> StoredFacility:
     """Load a facility and its team by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, name, coverage_target, coverage_floor, "
-        "weekly_hours_cap, max_consecutive_days "
+        "SELECT id, name, coverage_target, coverage_floor "
         "FROM facility WHERE id = ?",
         (facility_id,),
     ).fetchone()
@@ -258,8 +249,7 @@ def load_facility(conn: sqlite3.Connection, facility_id: int) -> StoredFacility:
 def load_facility_by_name(conn: sqlite3.Connection, name: str) -> StoredFacility:
     """Load a facility and its team by name. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, name, coverage_target, coverage_floor, "
-        "weekly_hours_cap, max_consecutive_days "
+        "SELECT id, name, coverage_target, coverage_floor "
         "FROM facility WHERE name = ?",
         (name,),
     ).fetchone()
@@ -335,8 +325,6 @@ def _row_to_facility(
     config = FacilityConfig(
         coverage_target=_as_int(row[2]),
         coverage_floor=_as_int(row[3]),
-        weekly_hours_cap=_as_int(row[4]),
-        max_consecutive_days=_as_int(row[5]),
     )
     return StoredFacility(
         id=facility_id,

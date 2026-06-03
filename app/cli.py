@@ -6,7 +6,7 @@ and no SQL live here. Run it with ``python -m app`` (see ``app/__main__.py``).
 
 Commands::
 
-    add-facility NAME [--target --floor --cap --max-days]
+    add-facility NAME [--target --floor]
     add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
     list-facilities
     team FACILITY
@@ -84,12 +84,10 @@ def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
 def _cmd_add_facility(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     name: str = args.name
-    config = FacilityConfig(
-        coverage_target=args.target,
-        coverage_floor=args.floor,
-        weekly_hours_cap=args.cap,
-        max_consecutive_days=args.max_days,
-    )
+    # Only the editable coverage settings are accepted here. The legal envelope
+    # (hours cap, max consecutive days) is fixed law — not a flag a user can set,
+    # so it is supplied by the engine's STATUTORY_LIMITS (build-plan B1).
+    config = FacilityConfig(coverage_target=args.target, coverage_floor=args.floor)
     facility_id = store.save_facility(conn, name, config, [])
     print(
         f"Created facility {name!r} (id {facility_id}). "
@@ -257,10 +255,6 @@ def _build_parser() -> argparse.ArgumentParser:
     p_facility.add_argument("name")
     p_facility.add_argument("--target", type=int, default=4, help="coverage target")
     p_facility.add_argument("--floor", type=int, default=3, help="coverage floor")
-    p_facility.add_argument("--cap", type=int, default=60, help="weekly hours cap")
-    p_facility.add_argument(
-        "--max-days", type=int, default=6, help="max consecutive working days"
-    )
 
     p_nurse = sub.add_parser("add-nurse", help="add a nurse to a facility")
     p_nurse.add_argument("facility")

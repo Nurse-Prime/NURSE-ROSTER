@@ -298,6 +298,30 @@ accounts layer would sit on; those, plus auth and payments, stay deferred per th
 
 ---
 
+## Settings groundwork — B1 (started 2026-06-03)
+
+**Status — B1 ✅ done (2026-06-03).** Split the legal envelope out of `FacilityConfig` so no editing
+path can weaken the law (brief §5 core trust property; closes the "lock the legal envelope" future
+note below). New frozen **`LegalLimits`** (`weekly_hours_cap`, `max_consecutive_days`) + the
+`STATUTORY_LIMITS` constant live in `engine/config.py`; `FacilityConfig` now holds only the editable
+coverage settings. `RosterInput` gained `limits: LegalLimits = STATUTORY_LIMITS`, so every real
+caller gets the law by default and only tests pass tighter limits (to exercise H5/H7). H5/H7 (and the
+solver's diagnosis/`_carry_forces_rest`) now read `limits`; validation splits into config-checks vs
+limits-checks.
+
+The lock is **structural, not a runtime check**: the `facility` table dropped its two legal columns
+and the CLI dropped `--cap`/`--max-days`, so there is no row, flag, or input that can store a weakened
+law — it lives only in version-controlled code. Two new tests assert it (no legal columns; a reloaded
+facility always yields `STATUTORY_LIMITS`), plus two for the moved limit-sanity checks. **98 tests
+green**; black/ruff/mypy (`engine/ app/`) clean; engine still standalone. Verified by a live CLI run:
+`--cap` is now rejected, and a generated week is bound to ≤60h / ≤6-day streaks with no legal setting
+supplied. **Deliberate non-goal (deferred):** rejecting limits *weaker* than statutory in code — the
+structural lock already covers real users; a "stricter-than-law is fine, weaker is rejected" check is
+a separate optional hardening. DB note: the `facility` schema changed, so any pre-B1 local `roster.db`
+must be deleted and recreated (gitignored, dev-only — no production data).
+
+---
+
 ## T0 gate status (checklist §"starting today")
 
 | # | Gate | Status | Closed by |
@@ -352,11 +376,10 @@ and **derive** the title with a pure helper (e.g. `midwifery_title(nurse)`) — 
 the word or a second boolean (one source of truth). The engine-spec input table lists only
 name/rank/midwife-flag, so adding `gender` must also update the spec to keep it authoritative.
 
-**Future (settings UI) — lock the legal envelope.** `FacilityConfig` currently bundles facility
-settings (coverage target/floor) with legal limits (weekly hours cap, max consecutive days). When
-the onboarding/settings UI is built, the legal fields must be read-only — or split into a separate
-fixed object — so a user can never weaken a legal rule. That a user *cannot* relax the law is the
-core trust property (brief §5, three-layer model).
+**~~Future (settings UI) — lock the legal envelope.~~ ✅ Done in B1 (2026-06-03).** The legal limits
+were split out of `FacilityConfig` into the fixed `LegalLimits` / `STATUTORY_LIMITS`, with no storage
+column or CLI flag that can weaken them — so a user can never relax a legal rule (brief §5 core trust
+property). See the B1 status section above.
 
 **Future — small-team target guidance.** Coverage numbers are ward demand, set per facility —
 deliberately *not* a headcount ratio. But for a small team, chasing target 4 can push toward 6-day

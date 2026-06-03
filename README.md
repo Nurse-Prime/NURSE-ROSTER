@@ -104,7 +104,8 @@ command line. Set up the team once, then generate a week at a time — each week
 automatically inherits the previous week's consecutive-day streaks.
 
 ```bash
-# 1. Create a facility (optionally tune coverage/limits with --target/--floor/--cap/--max-days)
+# 1. Create a facility (optionally tune coverage with --target/--floor).
+#    The legal limits (hours cap, max consecutive days) are fixed law, not settings.
 python -m app add-facility "Aranos HC"
 
 # 2. Add the team (one SRN, the RNs, the ENs)

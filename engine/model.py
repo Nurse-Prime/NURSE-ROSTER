@@ -8,7 +8,7 @@ import datetime
 from dataclasses import dataclass
 from enum import Enum
 
-from engine.config import FacilityConfig
+from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -128,6 +128,10 @@ class RosterInput:
     carry_over maps nurse_name → trailing consecutive-work days as of the
     previous Saturday (0–6).  Only needed for cold-start; the engine
     derives it automatically from week 2 onward (spec §10).
+
+    config holds the editable facility settings; limits holds the fixed legal
+    envelope and defaults to STATUTORY_LIMITS — real callers never override it,
+    so the law applies automatically (see engine.config.LegalLimits).
     """
 
     week_start: datetime.date
@@ -136,6 +140,7 @@ class RosterInput:
     requests: list[DayOffRequest]
     leave: list[LeaveEntry]
     config: FacilityConfig
+    limits: LegalLimits = STATUTORY_LIMITS
 
 
 # ---------------------------------------------------------------------------

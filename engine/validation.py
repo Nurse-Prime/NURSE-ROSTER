@@ -6,7 +6,7 @@ it only catches malformed or self-contradictory input — so a real user sees a 
 explanation instead of a crash, and a mistyped name never silently swallows a day off.
 """
 
-from engine.config import FacilityConfig
+from engine.config import FacilityConfig, LegalLimits
 from engine.model import Rank, RosterInput
 
 
@@ -66,7 +66,7 @@ def validate_input(roster_input: RosterInput) -> None:
                 f"({entry.end} < {entry.start})."
             )
 
-    cap = roster_input.config.max_consecutive_days
+    cap = roster_input.limits.max_consecutive_days
     for name, streak in roster_input.carry_over.items():
         if name not in name_set:
             problems.append(
@@ -78,13 +78,14 @@ def validate_input(roster_input: RosterInput) -> None:
             )
 
     problems.extend(_config_problems(roster_input.config))
+    problems.extend(_limits_problems(roster_input.limits))
 
     if problems:
         raise InvalidRosterInput(problems)
 
 
 def _config_problems(config: FacilityConfig) -> list[str]:
-    """Sanity checks on the facility configuration numbers."""
+    """Sanity checks on the editable facility coverage numbers."""
     problems: list[str] = []
     if config.coverage_floor < 1:
         problems.append(
@@ -95,13 +96,19 @@ def _config_problems(config: FacilityConfig) -> list[str]:
             f"coverage_target ({config.coverage_target}) is below coverage_floor "
             f"({config.coverage_floor})."
         )
-    if config.weekly_hours_cap < 1:
+    return problems
+
+
+def _limits_problems(limits: LegalLimits) -> list[str]:
+    """Sanity checks on the legal envelope (guards against a nonsensical limit)."""
+    problems: list[str] = []
+    if limits.weekly_hours_cap < 1:
         problems.append(
-            f"weekly_hours_cap must be at least 1; got {config.weekly_hours_cap}."
+            f"weekly_hours_cap must be at least 1; got {limits.weekly_hours_cap}."
         )
-    if not 1 <= config.max_consecutive_days <= 7:
+    if not 1 <= limits.max_consecutive_days <= 7:
         problems.append(
             f"max_consecutive_days must be between 1 and 7; got "
-            f"{config.max_consecutive_days}."
+            f"{limits.max_consecutive_days}."
         )
     return problems

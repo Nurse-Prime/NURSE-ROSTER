@@ -6,7 +6,7 @@ and one test proving an impossible input is refused (never silently broken).
 
 import datetime
 
-from engine.config import FacilityConfig
+from engine.config import FacilityConfig, LegalLimits
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -144,7 +144,7 @@ def test_h4_infeasible_when_too_few_nurses_available(base_nurses: list[Nurse]) -
 def test_h5_no_nurse_exceeds_weekly_hours_cap(valid_input: RosterInput) -> None:
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
-    cap = valid_input.config.weekly_hours_cap
+    cap = valid_input.limits.weekly_hours_cap
     for nurse_name, hours in result.weekly_hours.items():
         assert hours <= cap, f"{nurse_name} has {hours}h, cap is {cap}h"
 
@@ -158,13 +158,10 @@ def test_h5_infeasible_when_coverage_forces_hours_over_cap(
         Nurse(name="SRN_1", rank=Rank.SRN),
         Nurse(name="RN_1", rank=Rank.RN),
     ]
-    config = FacilityConfig(
-        coverage_floor=1,
-        coverage_target=1,
-        weekly_hours_cap=10,  # any two shifts (≥12h) already exceeds this
-        max_consecutive_days=6,
-    )
-    roster_input = make_input(tiny_pool, config=config)
+    config = FacilityConfig(coverage_floor=1, coverage_target=1)
+    # any two shifts (≥12h) already exceeds this cap
+    limits = LegalLimits(weekly_hours_cap=10)
+    roster_input = make_input(tiny_pool, config=config, limits=limits)
     result = solve_week(roster_input)
     assert isinstance(result, InfeasibleResult)
 
@@ -241,12 +238,7 @@ def test_h7_infeasible_when_carry_over_forces_rest_but_no_coverage(
         for n in non_srn_except_rn1
     ]
     carry_over = {**{n.name: 0 for n in base_nurses}, "RN_1": 6}
-    config = FacilityConfig(
-        coverage_floor=1,
-        coverage_target=1,
-        weekly_hours_cap=60,
-        max_consecutive_days=6,
-    )
+    config = FacilityConfig(coverage_floor=1, coverage_target=1)
     roster_input = make_input(
         base_nurses, carry_over=carry_over, leave=leave_all_week, config=config
     )

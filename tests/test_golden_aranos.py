@@ -66,14 +66,14 @@ def test_h4_floor_is_met_in_every_block(roster: RosterOutput) -> None:
 
 
 def test_h5_no_nurse_exceeds_the_hours_cap(roster: RosterOutput) -> None:
-    cap = aranos_input().config.weekly_hours_cap
+    cap = aranos_input().limits.weekly_hours_cap
     for name, hours in roster.weekly_hours.items():
         assert hours <= cap, f"{name}: {hours}h"
 
 
 def test_h7_no_more_than_six_consecutive_days(roster: RosterOutput) -> None:
     ri = aranos_input()
-    max_consec = ri.config.max_consecutive_days
+    max_consec = ri.limits.max_consecutive_days
     srn = _srn_name()
     for name, sched in roster.grid.items():
         if name == srn:
