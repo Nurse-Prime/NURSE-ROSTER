@@ -118,6 +118,10 @@ python -m app add-nurse "Aranos HC" "C.C. Saul"     --rank EN
 python -m app list-facilities
 python -m app team "Aranos HC"
 
+# Keep the team current: fix a mistyped rank, or remove someone who has left.
+python -m app update-nurse "Aranos HC" "C.C. Saul" --rank RN
+python -m app remove-nurse "Aranos HC" "C.C. Saul"
+
 # 3. Generate a week (must start on a Sunday). Optional: pinned days off and leave.
 python -m app generate "Aranos HC" --week 2026-05-31 \
     --off "C.C. Saul:2026-05-31" \

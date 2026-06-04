@@ -114,3 +114,17 @@ def test_load_missing_roster_raises(conn: sqlite3.Connection) -> None:
     """Loading a week that was never saved is an explicit KeyError."""
     with pytest.raises(KeyError):
         store.load_roster(conn, 1, _SUN)
+
+
+def test_removing_a_nurse_leaves_past_rosters_intact(conn: sqlite3.Connection) -> None:
+    """A nurse who leaves still appears in rosters generated before they left.
+
+    Roster rows are a snapshot keyed by week, with no foreign key to the team —
+    so removing the nurse from the current team must not rewrite history (B2).
+    """
+    store.save_roster(conn, 1, _output(_SUN, streak=2))
+    store.remove_nurse(conn, 1, "A. Martin")
+
+    loaded = store.load_roster(conn, 1, _SUN)
+    assert "A. Martin" in loaded.grid
+    assert loaded.ending_streak == {"A. Martin": 2}

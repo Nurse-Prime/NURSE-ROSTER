@@ -322,6 +322,32 @@ must be deleted and recreated (gitignored, dev-only — no production data).
 
 ---
 
+## Team management — B2 (2026-06-04)
+
+**Status — B2 ✅ done (2026-06-04).** Made the team editable so the service's existing assumption —
+`_carry_over_from_prior` already drops "a nurse who has since left" — is finally backed by a real way
+to record departures, and so a mistyped rank can be corrected. Two new store functions:
+`remove_nurse(conn, facility_id, name)` and `update_nurse(conn, facility_id, name, *, rank?,
+is_midwife?)` — both transactional, both raising `KeyError` for an unknown facility/nurse (never a
+silent no-op); `update_nurse` raises `ValueError` when given nothing to change. New CLI commands
+`remove-nurse` and `update-nurse` (the latter with a tri-state `--midwife/--no-midwife` via
+`BooleanOptionalAction`). Engine untouched.
+
+**Key correctness fact:** roster rows store the nurse's *name* as a snapshot with no foreign key back
+to the team, so removing/re-ranking a nurse leaves historical weeks intact — a test asserts a prior
+roster still loads with the departed nurse. The seam end-to-end test removes a nurse between week N and
+N+1 with the real engine: N+1 generates legally without them, the stored N still records them.
+
+**Rename deliberately deferred to B3.** The week seam matches nurses by name, and historical roster
+rows hold the old name — a naive rename would silently reset that nurse's carry-over streak to 0 (the
+exact >6-day-run bug this product prevents). A correct rename must also migrate the name across stored
+rosters; that is its own careful job. (A typo caught *before* any roster exists is fine via
+remove + re-add.) **Deliberate boundary:** the store does not block a removal that would make next
+week infeasible — feasibility stays the engine's call, surfaced as `InfeasibleResult` at generate
+time; the store knows no scheduling rules. 12 new tests (**110 green**); black/ruff/mypy clean.
+
+---
+
 ## T0 gate status (checklist §"starting today")
 
 | # | Gate | Status | Closed by |

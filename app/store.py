@@ -179,6 +179,67 @@ def add_nurse(conn: sqlite3.Connection, facility_id: int, nurse: Nurse) -> None:
         ) from exc
 
 
+def remove_nurse(conn: sqlite3.Connection, facility_id: int, name: str) -> None:
+    """Remove one nurse from a facility's current team.
+
+    Raises ``KeyError`` if the facility or the nurse does not exist — never a
+    silent no-op. Past rosters are untouched: roster rows store the nurse's name
+    as a snapshot with no foreign key back to this table, so historical weeks
+    stay an accurate record of who was actually scheduled.
+    """
+    _require_facility(conn, facility_id)
+    with conn:
+        cursor = conn.execute(
+            "DELETE FROM nurse WHERE facility_id = ? AND name = ?",
+            (facility_id, name),
+        )
+        if cursor.rowcount == 0:
+            raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+
+
+def update_nurse(
+    conn: sqlite3.Connection,
+    facility_id: int,
+    name: str,
+    *,
+    rank: Rank | None = None,
+    is_midwife: bool | None = None,
+) -> None:
+    """Change a nurse's rank and/or midwife flag in place.
+
+    Only the fields supplied are changed. Raises ``ValueError`` if neither is
+    given (nothing to do), and ``KeyError`` if the facility or nurse is unknown.
+
+    The name is the identity key and is *not* changeable here: renaming must also
+    migrate stored rosters (the week seam matches nurses by name), so it is a
+    separate operation, not a field update.
+    """
+    _require_facility(conn, facility_id)
+
+    # Build the SET clause from only the fields provided. The column fragments are
+    # fixed literals (no user text), and every value is bound — no injection risk.
+    assignments: list[str] = []
+    values: list[object] = []
+    if rank is not None:
+        assignments.append("rank = ?")
+        values.append(rank.value)
+    if is_midwife is not None:
+        assignments.append("is_midwife = ?")
+        values.append(1 if is_midwife else 0)
+    if not assignments:
+        raise ValueError("nothing to update: pass a new rank and/or midwife flag")
+
+    values.extend([facility_id, name])
+    with conn:
+        cursor = conn.execute(
+            f"UPDATE nurse SET {', '.join(assignments)} "
+            "WHERE facility_id = ? AND name = ?",
+            values,
+        )
+        if cursor.rowcount == 0:
+            raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+
+
 def save_roster(
     conn: sqlite3.Connection, facility_id: int, output: RosterOutput
 ) -> int:
