@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to a local SQLite file and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. Auth, payments, and any web/mobile UI are deliberately deferred. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to a local SQLite file and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** has begun (build-plan W1): read-only browsing of facilities, teams, and saved rosters in a phone browser, rendered as a colour-coded grid. Auth, payments, and hosting remain deferred. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 
@@ -20,7 +20,7 @@ An engine that automatically generates a fair, legally-compliant weekly day-shif
 
 - Python 3.14 (comes with the repo's `./venv`)
 - Google OR-Tools 9.15 — already installed in `./venv`
-- No other runtime dependencies
+- Flask 3.1 — the web interface; already installed in `./venv`
 
 You do **not** need to create a new environment or install anything globally.
 
@@ -50,8 +50,8 @@ black .
 ruff check .
 ruff check . --fix
 
-# Type-check the engine and application layer
-mypy engine/ app/
+# Type-check the engine, application, and web layers
+mypy engine/ app/ web/
 
 # Run all tests
 pytest
@@ -83,14 +83,21 @@ nurse-roster/
 │   ├── service.py   # generate_week(): closes the week seam, then persists
 │   ├── cli.py       # `python -m app` command-line interface
 │   └── __main__.py  # Entry point for `python -m app`
+├── web/             # Web interface (W1) — imports app, never the reverse
+│   ├── __init__.py  # create_app(): the Flask app factory
+│   ├── views.py     # Read-only pages: facilities, team, roster grid
+│   ├── display.py   # One source of truth: ShiftState → cell colour/icon/label
+│   ├── db.py        # Per-request SQLite connection (Flask g)
+│   ├── templates/   # Jinja templates (base, facilities, facility, roster)
+│   └── static/      # Mobile-first stylesheet
 ├── samples/         # Real-facility input transcriptions
 │   └── aranos.py    # aranos_input() — confirmed Aranos week (build-plan M8)
 ├── examples/
 │   └── run_aranos.py  # `python -m examples.run_aranos` → solve + print a roster
-├── tests/           # 94 tests: engine constraints, persistence, service, CLI
+├── tests/           # 122 tests: engine, persistence, service, CLI, web
 ├── docs/            # Source-of-truth documents + build-plan.md
 ├── pyproject.toml   # Tool config (black, ruff, mypy)
-├── requirements.txt         # Runtime: ortools
+├── requirements.txt         # Runtime: ortools, flask
 └── requirements-dev.txt     # Dev: black, ruff, mypy, pytest, pytest-cov
 ```
 
@@ -134,6 +141,25 @@ python -m app show "Aranos HC" --week 2026-05-31
 `generate` prints the roster (or a plain-language "this week cannot be staffed
 legally, and here is why") and saves a legal result. Exit codes: `0` success,
 `1` infeasible week, `2` usage/data error.
+
+---
+
+## Viewing rosters in a browser (web interface)
+
+The web interface shows the same stored data as the CLI, in a phone browser, as a
+colour-coded roster grid a nurse can read at a glance. It is **read-only** for now
+(build-plan W1): browse facilities, open a facility to see its team and saved
+weeks, then open a week to see the grid. Building a team and generating weeks is
+still the CLI's job — web forms for that come in W2.
+
+```bash
+# Serves the same database the CLI uses (default roster.db; override via ROSTER_DB).
+python -m web
+# then open http://127.0.0.1:5000 in a browser
+```
+
+This is a local development server bound to your own machine. Reaching it from a
+nurse's phone over a network — and any hosting — is a later step (build-plan W4).
 
 ---
 

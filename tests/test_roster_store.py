@@ -116,6 +116,23 @@ def test_load_missing_roster_raises(conn: sqlite3.Connection) -> None:
         store.load_roster(conn, 1, _SUN)
 
 
+def test_list_roster_weeks_is_empty_on_cold_start(conn: sqlite3.Connection) -> None:
+    """A facility with no saved rosters lists no weeks — a normal state."""
+    assert store.list_roster_weeks(conn, 1) == []
+
+
+def test_list_roster_weeks_returns_all_weeks_newest_first(
+    conn: sqlite3.Connection,
+) -> None:
+    """Every stored week is listed, most recent first (the order the UI shows)."""
+    week2 = _SUN + datetime.timedelta(days=7)
+    week3 = _SUN + datetime.timedelta(days=14)
+    for week in (_SUN, week3, week2):  # saved out of order on purpose
+        store.save_roster(conn, 1, _output(week, streak=0))
+
+    assert store.list_roster_weeks(conn, 1) == [week3, week2, _SUN]
+
+
 def test_removing_a_nurse_leaves_past_rosters_intact(conn: sqlite3.Connection) -> None:
     """A nurse who leaves still appears in rosters generated before they left.
 

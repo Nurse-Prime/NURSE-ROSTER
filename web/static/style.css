@@ -1,0 +1,243 @@
+/* Mobile-first styling for the nurse-roster interface.
+ *
+ * Designed for a phone held in one hand by a reader who may not read much English:
+ * large tap targets, high-contrast colour-coded shift cells, an icon in every cell,
+ * and a key. Cell colours are keyed by .cell-<css_class>, where css_class comes from
+ * web/display.py — the one source of truth for how a shift looks. */
+
+:root {
+  --bg: #f7f8fa;
+  --ink: #1f2933;
+  --muted: #6b7280;
+  --line: #d7dbe0;
+  --accent: #1668b8;
+
+  /* Shift cell colours — kept here next to the rest of the palette. */
+  --am: #fff3c4; /* morning  — warm yellow */
+  --pm: #cfe6ff; /* afternoon — cool blue */
+  --full: #c4e7c4; /* full day — green */
+  --office: #e4d6f5; /* SRN 4–7 — violet */
+  --rest: #e7eaee; /* rest day — grey */
+  --leave: #ffd9b0; /* on leave — peach */
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 17px;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+/* --- Top bar ------------------------------------------------------------- */
+
+.topbar {
+  background: var(--accent);
+  padding: 0.9rem 1rem;
+}
+
+.home-link {
+  color: #fff;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+main {
+  padding: 1rem;
+  max-width: 900px;
+  margin: 0 auto;
+}
+
+h1 {
+  font-size: 1.5rem;
+  margin: 0.3rem 0 1rem;
+}
+
+h2 {
+  font-size: 1.15rem;
+  margin: 1.4rem 0 0.6rem;
+}
+
+.subtitle {
+  margin-top: -0.6rem;
+  color: var(--muted);
+}
+
+.empty {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* --- Card / list links (facilities, saved weeks) ------------------------- */
+
+.cards {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.card a {
+  display: block;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-decoration: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.card a:active {
+  background: #eef4fb;
+}
+
+/* --- Team list ----------------------------------------------------------- */
+
+.team {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.team li {
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.rank {
+  display: inline-block;
+  min-width: 2.6rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* --- Roster grid --------------------------------------------------------- */
+
+/* The grid can be wider than a phone, so it scrolls sideways inside this box
+ * while the rest of the page stays put. */
+.grid-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+}
+
+table.roster {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+table.roster th,
+table.roster td {
+  border: 1px solid var(--line);
+  text-align: center;
+  padding: 0.35rem;
+  white-space: nowrap;
+}
+
+table.roster thead th {
+  background: #eef1f5;
+  font-size: 0.85rem;
+  position: sticky;
+  top: 0;
+}
+
+/* Nurse name stays visible while the days scroll under the finger. */
+.name-col {
+  position: sticky;
+  left: 0;
+  background: #fff;
+  text-align: left;
+  font-weight: 600;
+  min-width: 7.5rem;
+  box-shadow: 1px 0 0 var(--line);
+}
+
+thead .name-col {
+  background: #eef1f5;
+}
+
+.hrs-col {
+  font-weight: 600;
+  color: var(--muted);
+}
+
+/* Each shift cell: a stacked icon + short label, big enough to tap. */
+.cell {
+  min-width: 3.2rem;
+}
+
+.cell .icon {
+  display: block;
+  font-size: 1.15rem;
+  line-height: 1.1;
+}
+
+.cell .lab {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.cell-am {
+  background: var(--am);
+}
+.cell-pm {
+  background: var(--pm);
+}
+.cell-full {
+  background: var(--full);
+}
+.cell-office {
+  background: var(--office);
+}
+.cell-rest {
+  background: var(--rest);
+  color: var(--muted);
+}
+/* A nurse-requested day off: same grey, dashed outline marks it as requested. */
+.cell-rest-req {
+  background: var(--rest);
+  color: var(--muted);
+  outline: 2px dashed #9aa3ad;
+  outline-offset: -4px;
+}
+.cell-leave {
+  background: var(--leave);
+}
+
+/* --- Legend -------------------------------------------------------------- */
+
+.legend ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.4rem;
+}
+
+.legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.2rem;
+  height: 2.2rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 1.1rem;
+}

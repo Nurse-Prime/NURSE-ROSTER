@@ -362,6 +362,23 @@ def load_latest_roster_before(
     return _build_stored_roster(conn, _as_int(row[0]), prior_week)
 
 
+def list_roster_weeks(
+    conn: sqlite3.Connection, facility_id: int
+) -> list[datetime.date]:
+    """Return the start date of every stored week for a facility, newest first.
+
+    A read-only listing for "which weeks does this facility have?" — the interface
+    needs it to link from a facility to its saved rosters. Returns an empty list
+    when the facility has no saved weeks (a normal cold-start state, not an error);
+    an unknown facility likewise simply has none.
+    """
+    rows = conn.execute(
+        "SELECT week_start FROM roster WHERE facility_id = ? ORDER BY week_start DESC",
+        (facility_id,),
+    ).fetchall()
+    return [datetime.date.fromisoformat(_as_str(r[0])) for r in rows]
+
+
 # ---------------------------------------------------------------------------
 # Internal helpers (one source of truth for row <-> object mapping)
 # ---------------------------------------------------------------------------

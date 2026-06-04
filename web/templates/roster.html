@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}
+  {{ facility.name }} &mdash; {{ roster.week_start.strftime('%d %b') }}
+{% endblock %}
+{% block content %}
+  <h1>{{ facility.name }}</h1>
+  <p class="subtitle">
+    Week of {{ roster.week_start.strftime('%a %d %b %Y') }}
+  </p>
+
+  <div class="grid-scroll">
+    <table class="roster">
+      <thead>
+        <tr>
+          <th class="name-col">Nurse</th>
+          {% for day in day_names %}<th>{{ day }}</th>{% endfor %}
+          <th class="hrs-col">Hrs</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th class="name-col">{{ row.name }}</th>
+            {% for cell in row.cells %}
+              <td class="cell cell-{{ cell.css_class }}" title="{{ cell.title }}">
+                <span class="icon" aria-hidden="true">{{ cell.icon }}</span>
+                <span class="lab">{{ cell.label }}</span>
+              </td>
+            {% endfor %}
+            <td class="hrs-col">{{ row.hours_label }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <section class="legend">
+    <h2>Key</h2>
+    <ul>
+      {% for style in legend %}
+        <li>
+          <span class="swatch cell-{{ style.css_class }}" aria-hidden="true">
+            {{ style.icon }}
+          </span>
+          {{ style.title }}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endblock %}

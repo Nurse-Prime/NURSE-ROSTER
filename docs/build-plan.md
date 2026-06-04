@@ -378,23 +378,52 @@ not the totals. Rename (the old "B3") slides to a later letter — never urgent.
 
 ---
 
+## Web interface — W1 (2026-06-04)
+
+**Validation loop closed (2026-06-04):** the nurse-in-charge gave a green light on the balanced
+Aranos roster ("yes, I'd post this"), so the engine is **validated-done**. Per the routing in the
+old "Next" section that sends the work to **the interface**; B3 is also now merged (PR #4), closing
+the prior loose end.
+
+**New scope facts from the user (these shaped the design):** the nurses use **phones**, not computers
+("most state computers are dead"), and many **read little English**. So the interface is a
+**mobile-first web app** (used in a phone browser) — **not** native (the engine is Python + OR-Tools
+and must run server-side regardless, so native would still need this backend plus an app-store
+toolchain and a second codebase) and **not** a local PC app. The UI is **visual + minimal-text**: a
+colour-coded shift grid like the paper register, an icon in every cell, big tap targets. This
+deliberately crosses the v1 "no UI" guardrail, sanctioned by the user's explicit "proceed" — the same
+eyes-open step as A1. It adds the **first new runtime dependency since OR-Tools: Flask 3.1**.
+
+**Status — W1 ✅ done (2026-06-04).** New top-level **`web/`** package — the thinnest layer over
+`app.service` / `app.store`, exactly as `app/cli.py` is (the dependency arrow holds: data model →
+engine → app → web; nothing imports `web`). Flask + server-rendered Jinja; app-factory
+`create_app(db_path)` (so each test gets its own throwaway DB, mirroring `cli --db`); a per-request
+SQLite connection on Flask `g`, closed on teardown. Three **read-only** routes: facilities list, one
+facility's team + saved weeks (`GET /facility/<name>`), and a single week's **visual roster grid**
+(`GET /facility/<name>/week/<date>`). Bad input (unknown facility, malformed date, unsaved week) is a
+clean **404**, never a stack trace. The shift→appearance mapping (CSS class + short label + icon)
+lives once in **`web/display.py`** — the visual analogue of `engine/render.py`. One small app-layer
+addition: read-only **`store.list_roster_weeks()`** (a `SELECT … ORDER BY`, no engine change). 8 new
+tests (Flask test client, seeded via the CLI) + 2 store tests — **122 green**; black/ruff/mypy
+(`engine/ app/ web/`) clean; engine untouched. Verified by a live `python -m web` boot (home / static
+CSS / facility all 200, unknown facility 404) and by eyeballing the rendered Aranos grid.
+
+**Web roadmap (W2–W4, each its own commit):**
+- **W2 — generate a week** from the browser (form: Sunday + optional day-off/leave →
+  `service.generate_week`; show the live roster with coverage + warnings, or the infeasible
+  explanation). The nurse's core action — the first time the tool does real work without a terminal.
+- **W3 — team management UI** (add facility, add/remove/update nurse — wrapping existing `store`).
+- **W4 — real-phone access** (PWA "add to home screen", LAN/tunnel run notes). Hosting + accounts +
+  payments stay separately deferred per the v1 guardrails.
+
 ## Next (as of 2026-06-04)
 
-**Open loose end:** B3 is committed on `feat/b3-am-pm-balance` but **not yet pushed/merged** — do
-push + PR + merge first (the established per-step pattern).
+**Immediate next action:** push `feat/w1-web-interface`, open a PR, and merge (the established
+per-step pattern). Then start **W2** — letting the nurse-in-charge generate a week from her phone.
 
-**The big step is the interface.** The engine is now correct *and* validated (B3 came from real
-nurse-in-charge feedback), and the app layer (persistence, legal lock, team CRUD) is solid. The one
-thing still standing between this and a tool the nurse-in-charge can actually use is that it needs a
-developer + a terminal. Making it usable by her directly is the genuine next leap — a deliberate step
-past v1's CLI-only, a scope decision like the A1 move was.
-
-**But the immediate next action is closing the validation loop:** take the balanced `aranos-roster.md`
-to the nurse-in-charge. Her verdict routes the work:
-- *"balanced, but too many people in on Saturday"* → the **over-staffing / over-target** lever (engine
-  + spec change; reopens the deliberate "over-staffing accepted for v1" decision, and needs her call on
-  whether surplus staff should rest vs. everyone working a full 40h — they conflict).
-- *"yes, I'd post this"* → the engine is validated-done; build the **interface**.
+**Still open (her earlier call may reopen it):** total over-staffing (Saturday 16/16 — balanced but
+high) remains the deferred **over-target** lever; revisit only if she later wants surplus staff rested
+instead of all working a full 40h.
 
 See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
 
@@ -458,6 +487,28 @@ name/rank/midwife-flag, so adding `gender` must also update the spec to keep it 
 were split out of `FacilityConfig` into the fixed `LegalLimits` / `STATUTORY_LIMITS`, with no storage
 column or CLI flag that can weaken them — so a user can never relax a legal rule (brief §5 core trust
 property). See the B1 status section above.
+
+**Future (engine + spec) — SRN role varies by facility (raised 2026-06-04, deferred).** Surfaced
+when the W1 web grid showed the Aranos SRN at **0 weekly hours**. The spec hard-codes ONE SRN model:
+a fixed `4-7` office schedule Mon–Fri, off weekends, outside coverage (spec §1–§2), and the solver
+removes any `Rank.SRN` from the decision variables and force-pins that schedule
+(`engine/solver.py` ~L60–62, L274–281). Real facilities differ in three ways:
+- **(a) clinical SRN** — works normal `Am`/`Pm`/`7-7` shifts like everyone. **Not representable today**
+  (the force-pin makes it impossible). This is the real gap.
+- **(b) office-only `4-7` SRN** — the **current** model; matches Aranos. Works.
+- **(c) no SRN at all** — **already works**: the SRN is only special-cased when present, nothing
+  requires one (validation rejects *more than one*, not zero). Verified in `engine/solver.py`.
+
+Generalising (a) is a **spec-first** change (amend the authoritative spec before the engine) and needs
+the user's domain calls: is clinical-vs-office a **per-nurse flag or per-facility setting**? does a
+clinical SRN **count toward the RN floor (H3) and coverage (S1)**? what are her **paid hours**, and the
+default? **Sub-issue (smaller, presentation):** an office `4-7` SRN shows **0 paid hours** — the §2
+hours table is silent on `4-7` and the solver sets it to 0 (`weekly_hours[srn] = 0`). Harmless for the
+caps (she is not a solver variable), but misleading as a displayed figure on the visual roster; a
+display-only fix (show "office"/"—" instead of "0") could land in the web phase without any engine
+change. **Plan: finish the web phase, then do (a) as its own engine+spec milestone with the answers
+above — do not wedge an engine-rule change into the UI phase.** Origin pattern matches B3 (real
+nurse-in-charge feedback → spec amended → engine change). See [[nurse-in-charge-validation]].
 
 **Future — small-team target guidance.** Coverage numbers are ward demand, set per facility —
 deliberately *not* a headcount ratio. But for a small team, chasing target 4 can push toward 6-day
