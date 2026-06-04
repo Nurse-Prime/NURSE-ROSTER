@@ -5,13 +5,18 @@ no separate soft-preference input type in the current data model.
 
 Priority order (spec §5, strongest first):
 
-    coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ rests-together (S5) + fulls-apart (S6)
+    coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ AM/PM balance (S10 + S11)
+    ≫ rests-together (S5) + fulls-apart (S6)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
 Weights are tuned to preserve this ordering. S2 sits ABOVE the arrangement rules on
 purpose: the engine must never improve an arrangement by distorting a nurse's weekly
 count (e.g. 1 full + 4 half), which would be unfair. Count and arrangement almost never
 truly conflict, so the engine delivers both; only a coverage shortfall bends a count.
+
+AM/PM balance (S10 + S11) ranks above the other arrangement rules — it must override
+the structural morning-bias of S7/S9 — but stays below S2: it only chooses Am vs Pm
+among the half-days the count already fixes, so it never distorts the 2F/3H/2R total.
 """
 
 from ortools.sat.python import cp_model
@@ -23,6 +28,9 @@ from engine.model import NUM_DAYS, ShiftState
 # Penalty weights — strongest first (see module docstring / spec §5).
 _W_S1: int = 1000  # per staff deficit below coverage_target, per block per day
 _W_S2: int = 200  # per unit deviation from the 2F/3H/2R weekly count, per nurse
+_W_S10_GAP: int = 100  # per unit of morning/afternoon staff gap, per day
+_W_S10_DIR: int = 50  # extra per unit the afternoon exceeds the morning, per day
+_W_S11: int = 100  # per unit of a nurse's Am/Pm half-day imbalance beyond one
 _W_S5: int = 60  # per rest-block beyond the first (rest days should sit together)
 _W_S6: int = 60  # per adjacent pair of full shifts (fulls should be separated)
 _W_S7: int = 10  # per worked day after rest that is not Am
@@ -47,6 +55,8 @@ def add_objective(
 
     terms += _s1_coverage_deficit(model, shift_vars, num_nurses, config)
     terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
+    terms += _s10_block_balance(model, shift_vars, num_nurses)
+    terms += _s11_nurse_am_pm_spread(model, shift_vars, num_nurses)
     terms += _s5_rest_days_together(model, shift_vars, num_nurses)
     terms += _s6_fulls_separated(model, shift_vars, num_nurses)
     terms += _s7_am_after_rest(model, shift_vars, num_nurses)
@@ -120,6 +130,85 @@ def _s2_pattern_deviation(
             model.add(diff == expr - target)
             model.add_abs_equality(abs_diff, diff)
             terms.append(_W_S2 * abs_diff)
+
+    return terms
+
+
+def _s10_block_balance(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S10: balance morning vs afternoon staff each day (spec S10).
+
+    Penalise the gap between the two blocks so they carry similar numbers, plus an
+    extra penalty whenever the afternoon outnumbers the morning — mornings are
+    busier, so a day may lean morning-heavy but never afternoon-heavy. Full shifts
+    sit in both blocks and cancel out, so the gap is really the Am-vs-Pm half-day
+    split: this never touches a nurse's weekly count (S2).
+    """
+    terms: list[cp_model.LinearExprT] = []
+
+    for d in range(NUM_DAYS):
+        morning = cp_model.LinearExpr.sum(
+            [
+                shift_vars[n][d][s]
+                for n in range(num_nurses)
+                for s in (ShiftState.AM, ShiftState.FULL)
+            ]
+        )
+        afternoon = cp_model.LinearExpr.sum(
+            [
+                shift_vars[n][d][s]
+                for n in range(num_nurses)
+                for s in (ShiftState.PM, ShiftState.FULL)
+            ]
+        )
+
+        diff = model.new_int_var(-num_nurses, num_nurses, f"s10_diff_d{d}")
+        gap = model.new_int_var(0, num_nurses, f"s10_gap_d{d}")
+        model.add(diff == morning - afternoon)
+        model.add_abs_equality(gap, diff)
+        terms.append(_W_S10_GAP * gap)
+
+        # afternoon-excess = max(0, afternoon - morning); minimisation drives it there.
+        aft_excess = model.new_int_var(0, num_nurses, f"s10_aft_d{d}")
+        model.add(aft_excess >= afternoon - morning)
+        terms.append(_W_S10_DIR * aft_excess)
+
+    return terms
+
+
+def _s11_nurse_am_pm_spread(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S11: spread each nurse's half-days across morning and afternoon (spec S11).
+
+    Penalise an Am/Pm half-day imbalance beyond one, so a 2:1 split (the best
+    possible with three half-days) is free but an all-Am or all-Pm week is not.
+    Counters the morning-bias of S7/S9.
+    """
+    terms: list[cp_model.LinearExprT] = []
+
+    for n in range(num_nurses):
+        am_sum = cp_model.LinearExpr.sum(
+            [shift_vars[n][d][ShiftState.AM] for d in range(NUM_DAYS)]
+        )
+        pm_sum = cp_model.LinearExpr.sum(
+            [shift_vars[n][d][ShiftState.PM] for d in range(NUM_DAYS)]
+        )
+
+        diff = model.new_int_var(-NUM_DAYS, NUM_DAYS, f"s11_diff_n{n}")
+        imbalance = model.new_int_var(0, NUM_DAYS, f"s11_imb_n{n}")
+        model.add(diff == am_sum - pm_sum)
+        model.add_abs_equality(imbalance, diff)
+
+        # One half-day of difference (a 2:1 split) is free; penalise beyond that.
+        excess = model.new_int_var(0, NUM_DAYS, f"s11_excess_n{n}")
+        model.add(excess >= imbalance - 1)
+        terms.append(_W_S11 * excess)
 
     return terms
 
