@@ -149,3 +149,63 @@ def test_add_nurse_to_unknown_facility_raises(conn: sqlite3.Connection) -> None:
     """Adding to a missing facility fails clearly rather than orphaning a row."""
     with pytest.raises(KeyError):
         store.add_nurse(conn, 999, Nurse(name="X", rank=Rank.EN))
+
+
+# ---------------------------------------------------------------------------
+# Team mutations: remove / update (B2)
+# ---------------------------------------------------------------------------
+
+
+def test_remove_nurse_shrinks_the_team(conn: sqlite3.Connection) -> None:
+    """A removed nurse is gone from the current team."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    store.remove_nurse(conn, fid, "C.C. Saul")
+
+    names = {n.name for n in store.load_facility(conn, fid).nurses}
+    assert "C.C. Saul" not in names
+    assert len(names) == 2
+
+
+def test_remove_unknown_nurse_raises(conn: sqlite3.Connection) -> None:
+    """Removing a nurse who is not on the team is an explicit KeyError."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    with pytest.raises(KeyError):
+        store.remove_nurse(conn, fid, "Nobody")
+
+
+def test_remove_nurse_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+    """Removing from a missing facility fails clearly, not silently."""
+    with pytest.raises(KeyError):
+        store.remove_nurse(conn, 999, "C.C. Saul")
+
+
+def test_update_nurse_changes_rank(conn: sqlite3.Connection) -> None:
+    """A rank correction (EN -> RN) survives a reload."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    store.update_nurse(conn, fid, "C.C. Saul", rank=Rank.RN)
+
+    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    assert by_name["C.C. Saul"].rank == Rank.RN
+
+
+def test_update_nurse_changes_midwife_flag(conn: sqlite3.Connection) -> None:
+    """The midwife flag can be toggled in place (C.C. Saul starts False)."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    store.update_nurse(conn, fid, "C.C. Saul", is_midwife=True)
+
+    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    assert by_name["C.C. Saul"].is_midwife is True
+
+
+def test_update_unknown_nurse_raises(conn: sqlite3.Connection) -> None:
+    """Updating a nurse who is not on the team is an explicit KeyError."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    with pytest.raises(KeyError):
+        store.update_nurse(conn, fid, "Nobody", rank=Rank.RN)
+
+
+def test_update_nurse_with_no_fields_raises(conn: sqlite3.Connection) -> None:
+    """Calling update with nothing to change is a clear ValueError, not a no-op."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    with pytest.raises(ValueError, match="nothing to update"):
+        store.update_nurse(conn, fid, "C.C. Saul")

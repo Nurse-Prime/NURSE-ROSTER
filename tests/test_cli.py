@@ -125,5 +125,39 @@ def test_bad_date_exits_via_argparse(db: str) -> None:
         _run(db, "generate", "Aranos", "--week", "not-a-date")
 
 
+def test_remove_nurse_drops_team_count(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert _run(db, "remove-nurse", "Aranos", "EN3") == 0
+    capsys.readouterr()  # discard the "Removed EN3..." confirmation
+    assert _run(db, "team", "Aranos") == 0
+    out = capsys.readouterr().out
+    assert "5 staff" in out
+    assert "EN3" not in out
+
+
+def test_update_nurse_changes_rank(db: str, capsys: pytest.CaptureFixture[str]) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert _run(db, "update-nurse", "Aranos", "EN1", "--rank", "RN") == 0
+    capsys.readouterr()  # discard the "Updated EN1..." confirmation
+    assert _run(db, "team", "Aranos") == 0
+    out = capsys.readouterr().out
+    # EN1's row in the team listing now shows the RN rank.
+    en1_line = next(line for line in out.splitlines() if "EN1" in line)
+    assert "RN" in en1_line
+
+
+def test_remove_unknown_nurse_is_a_clean_error(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert _run(db, "remove-nurse", "Aranos", "Ghost") == _USER_ERROR_CODE
+    assert "Error:" in capsys.readouterr().err
+
+
 _INFEASIBLE_CODE = 1
 _USER_ERROR_CODE = 2

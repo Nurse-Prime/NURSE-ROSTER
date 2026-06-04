@@ -8,6 +8,8 @@ Commands::
 
     add-facility NAME [--target --floor]
     add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
+    remove-nurse FACILITY NAME
+    update-nurse FACILITY NAME [--rank {SRN,RN,EN}] [--midwife | --no-midwife]
     list-facilities
     team FACILITY
     generate FACILITY --week YYYY-MM-DD [--off "NAME:DATE" ...]
@@ -66,6 +68,10 @@ def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         return _cmd_add_facility(conn, args)
     if command == "add-nurse":
         return _cmd_add_nurse(conn, args)
+    if command == "remove-nurse":
+        return _cmd_remove_nurse(conn, args)
+    if command == "update-nurse":
+        return _cmd_update_nurse(conn, args)
     if command == "list-facilities":
         return _cmd_list_facilities(conn)
     if command == "team":
@@ -105,6 +111,27 @@ def _cmd_add_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     )
     store.add_nurse(conn, facility.id, nurse)
     print(f"Added {nurse.rank.value} {nurse.name} to {facility.name!r}.")
+    return _OK
+
+
+def _cmd_remove_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    store.remove_nurse(conn, facility.id, args.name)
+    print(f"Removed {args.name} from {facility.name!r}.")
+    return _OK
+
+
+def _cmd_update_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    rank = Rank(args.rank) if args.rank else None
+    store.update_nurse(conn, facility.id, args.name, rank=rank, is_midwife=args.midwife)
+
+    changes = []
+    if rank is not None:
+        changes.append(f"rank={rank.value}")
+    if args.midwife is not None:
+        changes.append(f"midwife={args.midwife}")
+    print(f"Updated {args.name} in {facility.name!r} ({', '.join(changes)}).")
     return _OK
 
 
@@ -262,6 +289,23 @@ def _build_parser() -> argparse.ArgumentParser:
     p_nurse.add_argument("--rank", required=True, choices=[r.value for r in Rank])
     p_nurse.add_argument(
         "--no-midwife", action="store_true", help="mark the nurse as not a midwife"
+    )
+
+    p_remove = sub.add_parser("remove-nurse", help="remove a nurse from a facility")
+    p_remove.add_argument("facility")
+    p_remove.add_argument("name")
+
+    p_update = sub.add_parser(
+        "update-nurse", help="change a nurse's rank and/or midwife flag"
+    )
+    p_update.add_argument("facility")
+    p_update.add_argument("name")
+    p_update.add_argument("--rank", choices=[r.value for r in Rank])
+    p_update.add_argument(
+        "--midwife",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="set or clear the midwife flag (--midwife / --no-midwife)",
     )
 
     sub.add_parser("list-facilities", help="list all facilities")

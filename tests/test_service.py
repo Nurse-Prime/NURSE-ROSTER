@@ -175,3 +175,28 @@ def test_end_to_end_two_weeks_real_engine(
     assert prior is not None
     assert prior.week_start == _week(0)
     assert prior.ending_streak == week0.ending_streak
+
+
+def test_removed_nurse_drops_out_of_next_week(
+    conn: sqlite3.Connection, base_nurses: list[Nurse]
+) -> None:
+    """Removing a nurse after week N leaves them out of N+1, seam still holding.
+
+    This exercises the assumption the service was already built around
+    (`_carry_over_from_prior` drops departed nurses) now that a nurse can
+    actually be removed (B2): the next week generates legally without them, while
+    the stored earlier week still records them.
+    """
+    # Lower floor so the point under test is the *removal/seam*, not coverage
+    # stress: 4 nurses after the removal must comfortably staff the week.
+    config = FacilityConfig(coverage_floor=2, coverage_target=2)
+    facility_id = store.save_facility(conn, "Aranos", config, base_nurses)
+    week0 = service.generate_week(conn, facility_id, _week(0))
+    assert isinstance(week0, RosterOutput)
+
+    store.remove_nurse(conn, facility_id, "EN_3")
+    week1 = service.generate_week(conn, facility_id, _week(1))
+
+    assert isinstance(week1, RosterOutput)
+    assert "EN_3" not in week1.grid  # gone from the new week
+    assert "EN_3" in week0.grid  # but still in the historical week
