@@ -2,7 +2,7 @@
 name = "nurse-roster"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["ortools>=9.15"]
+dependencies = ["ortools>=9.15", "flask>=3.1"]
 
 [tool.black]
 line-length = 88

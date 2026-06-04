@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Facilities{% endblock %}
+{% block content %}
+  <h1>Facilities</h1>
+  {% if facilities %}
+    <ul class="cards">
+      {% for id, name in facilities %}
+        <li class="card">
+          <a href="{{ url_for('pages.facility', name=name) }}">{{ name }}</a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p class="empty">No facilities yet.</p>
+  {% endif %}
+{% endblock %}

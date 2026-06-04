@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ facility.name }}{% endblock %}
+{% block content %}
+  <h1>{{ facility.name }}</h1>
+
+  <section>
+    <h2>Team &mdash; {{ facility.nurses | length }} staff</h2>
+    <ul class="team">
+      {% for nurse in facility.nurses %}
+        <li>
+          <span class="rank">{{ nurse.rank.value }}</span>
+          {{ nurse.name }}
+        </li>
+      {% endfor %}
+    </ul>
+  </section>
+
+  <section>
+    <h2>Saved weeks</h2>
+    {% if weeks %}
+      <ul class="cards">
+        {% for week in weeks %}
+          <li class="card">
+            <a
+              href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}"
+            >
+              Week of {{ week.strftime('%a %d %b %Y') }}
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">No rosters saved yet.</p>
+    {% endif %}
+  </section>
+{% endblock %}
