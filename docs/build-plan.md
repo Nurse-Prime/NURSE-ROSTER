@@ -378,6 +378,28 @@ not the totals. Rename (the old "B3") slides to a later letter — never urgent.
 
 ---
 
+## Next (as of 2026-06-04)
+
+**Open loose end:** B3 is committed on `feat/b3-am-pm-balance` but **not yet pushed/merged** — do
+push + PR + merge first (the established per-step pattern).
+
+**The big step is the interface.** The engine is now correct *and* validated (B3 came from real
+nurse-in-charge feedback), and the app layer (persistence, legal lock, team CRUD) is solid. The one
+thing still standing between this and a tool the nurse-in-charge can actually use is that it needs a
+developer + a terminal. Making it usable by her directly is the genuine next leap — a deliberate step
+past v1's CLI-only, a scope decision like the A1 move was.
+
+**But the immediate next action is closing the validation loop:** take the balanced `aranos-roster.md`
+to the nurse-in-charge. Her verdict routes the work:
+- *"balanced, but too many people in on Saturday"* → the **over-staffing / over-target** lever (engine
+  + spec change; reopens the deliberate "over-staffing accepted for v1" decision, and needs her call on
+  whether surplus staff should rest vs. everyone working a full 40h — they conflict).
+- *"yes, I'd post this"* → the engine is validated-done; build the **interface**.
+
+See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
+
+---
+
 ## T0 gate status (checklist §"starting today")
 
 | # | Gate | Status | Closed by |
