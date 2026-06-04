@@ -5,8 +5,9 @@ is correct *by its properties*, not by a frozen grid:
 
 - every hard rule (H2/H3/H4/H5/H7) re-derived independently from the output grid,
 - the soft rules that reach zero penalty at the optimum: no back-to-back full shifts
-  (S6), rest days kept together (S5), and every working nurse on 2F/3H/2R (S2 — no
-  unfair 1-full-4-half),
+  (S6), rest days kept together (S5), every working nurse on 2F/3H/2R (S2 — no unfair
+  1-full-4-half), morning/afternoon balanced with the morning never lighter (S10), and
+  each nurse's half-days split across Am/Pm (S11),
 - coverage met, and the SRN on her fixed 4-7 Mon-Fri schedule.
 
 CP-SAT runs in parallel and may return any of several equally-optimal rosters, so an
@@ -125,6 +126,32 @@ def test_s2_weekly_count_is_held_for_every_working_nurse(roster: RosterOutput) -
         off = sum(not s.is_working for s in sched)
         assert (full, half, off) == (2, 3, 2), f"{name}: {full}F/{half}H/{off}off"
         assert roster.weekly_hours[name] == 40
+
+
+def test_s10_morning_and_afternoon_are_balanced(roster: RosterOutput) -> None:
+    """S10: each day's two blocks carry similar numbers, morning never the lighter.
+
+    The SRN's fixed 4-7 is outside coverage, so she is excluded from the counts.
+    """
+    srn = _srn_name()
+    for d in range(7):
+        am = sum(roster.grid[n][d].counts_morning for n in roster.grid if n != srn)
+        pm = sum(roster.grid[n][d].counts_afternoon for n in roster.grid if n != srn)
+        assert am >= pm, f"day {d}: afternoon-heavy ({am} Am vs {pm} Pm)"
+        assert am - pm <= 2, f"day {d}: blocks too far apart ({am} vs {pm})"
+
+
+def test_s11_each_nurse_splits_half_days_across_am_and_pm(
+    roster: RosterOutput,
+) -> None:
+    """S11: a working nurse's half-days split across Am/Pm, not all on one side."""
+    srn = _srn_name()
+    for name, sched in roster.grid.items():
+        if name == srn or any(s == ShiftState.LEAVE for s in sched):
+            continue
+        am = sum(s == ShiftState.AM for s in sched)
+        pm = sum(s == ShiftState.PM for s in sched)
+        assert abs(am - pm) <= 1, f"{name}: lopsided half-days ({am} Am vs {pm} Pm)"
 
 
 def test_srn_keeps_her_fixed_four_seven_schedule(roster: RosterOutput) -> None:

@@ -348,6 +348,58 @@ time; the store knows no scheduling rules. 12 new tests (**110 green**); black/r
 
 ---
 
+## AM/PM balance — B3 (2026-06-04)
+
+**Status — B3 ✅ done (2026-06-04).** First feature driven by real validation feedback: the
+nurse-in-charge looked at the generated Aranos sheet and flagged that mornings and afternoons were
+wildly unbalanced (e.g. 12 staff AM / 4 PM) and that some nurses got *all* their half-days on one
+block. Root cause: the spec had no AM/PM balance rule, and the existing arrangement rules were
+structurally morning-biased (S7 Am-after-rest + S9 Am-separator both push Am; only S8 pushes Pm).
+
+**Spec amended first (it is the source of truth):** two new soft rules in §4 + a revised §5 priority.
+- **S10 — daily morning/afternoon balance:** minimise the gap each day; morning may carry the larger
+  share but never the afternoon (afternoon-heavy penalised hardest — mornings are busier).
+- **S11 — per-nurse spread:** a nurse's half-days split across Am/Pm (2:1 ideal), never all one side.
+
+Both **soft** (the in-charge's choice — never makes an otherwise-legal week infeasible) and ranked
+**below S2, above the arrangement rules (S5–S9)**. Key property: balance only chooses Am-vs-Pm among
+the half-days the 2F/3H/2R count already fixes, so it is **orthogonal to S2** — "fair count stays
+first" holds by construction, not just by weight. Implemented as two penalty terms in
+`engine/objective.py` (weights 100/50/100, between S2's 200 and S5/S6's 60); no hard constraints, no
+engine-structure change. Verified on the real Aranos week: every day now balances exactly
+(8/8, 5/5, 6/6, 6/6, 7/7, 8/8, 16/16) with the morning never lighter and no nurse one-sided, while
+S2/S5/S6 stay satisfied. 4 new tests (golden S10/S11 + focused `tests/test_balance.py`); **114 green**;
+black/ruff/mypy clean. Suite is slower now (~72s — the richer objective takes longer to prove
+optimal), consistent with the M9 note.
+
+**Still deferred:** the *total* over-staffing (Saturday is 16/16 — balanced but high) is a separate
+"over-target" lever (build-plan "over-staffing accepted for v1"), untouched here; B3 fixed the split,
+not the totals. Rename (the old "B3") slides to a later letter — never urgent.
+
+---
+
+## Next (as of 2026-06-04)
+
+**Open loose end:** B3 is committed on `feat/b3-am-pm-balance` but **not yet pushed/merged** — do
+push + PR + merge first (the established per-step pattern).
+
+**The big step is the interface.** The engine is now correct *and* validated (B3 came from real
+nurse-in-charge feedback), and the app layer (persistence, legal lock, team CRUD) is solid. The one
+thing still standing between this and a tool the nurse-in-charge can actually use is that it needs a
+developer + a terminal. Making it usable by her directly is the genuine next leap — a deliberate step
+past v1's CLI-only, a scope decision like the A1 move was.
+
+**But the immediate next action is closing the validation loop:** take the balanced `aranos-roster.md`
+to the nurse-in-charge. Her verdict routes the work:
+- *"balanced, but too many people in on Saturday"* → the **over-staffing / over-target** lever (engine
+  + spec change; reopens the deliberate "over-staffing accepted for v1" decision, and needs her call on
+  whether surplus staff should rest vs. everyone working a full 40h — they conflict).
+- *"yes, I'd post this"* → the engine is validated-done; build the **interface**.
+
+See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
+
+---
+
 ## T0 gate status (checklist §"starting today")
 
 | # | Gate | Status | Closed by |

@@ -32,3 +32,9 @@ media/
 *.db
 *.sqlite
 *.sqlite3
+
+# Editor settings — local to each developer
+.vscode/
+
+# Generated printable roster sheets — output, regenerated on demand
+*-roster.md

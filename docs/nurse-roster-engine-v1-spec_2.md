@@ -69,6 +69,8 @@ For each **(nurse, day)**, the engine assigns exactly one state:
 - **S7 — Am after rest.** Prefer an **Am** shift on the first worked day after a rest day.
 - **S8 — Pm before rest.** Prefer a **Pm** shift on the last worked day before a rest day.
 - **S9 — Am separator.** When a half shift separates two full shifts, prefer it be an **Am**.
+- **S10 — Morning/afternoon balance (per day).** The two blocks should carry **similar** staff counts: minimise the gap between morning and afternoon presence each day. When they cannot be equal, the **morning may carry the larger share but the afternoon must not** — afternoon-heavy days are penalised hardest (mornings are typically busier). Soft. This only chooses `Am` vs `Pm` for half-days already fixed by the weekly count (S2), so it never alters a nurse's 2F/3H/2R total.
+- **S11 — Per-nurse morning/afternoon spread.** A nurse's **half-day** shifts should be split between morning and afternoon, **not all on one side** — with the standard three half-days, a 2:1 split either way is ideal. Soft. This deliberately counters the morning-bias that S7 (Am-after-rest) and S9 (Am-separator) would otherwise create.
 
 ---
 
@@ -76,9 +78,11 @@ For each **(nurse, day)**, the engine assigns exactly one state:
 
 Minimise the weighted sum of soft-constraint penalties. Priority (strongest first; weights tunable):
 
-> coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ rests-together (S5) + fulls-apart (S6) ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
+> coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ AM/PM balance (S10 + S11) ≫ rests-together (S5) + fulls-apart (S6) ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
-**S2 ranks above the arrangement rules (S5–S9) on purpose:** the engine must never improve an arrangement by distorting a nurse's weekly count (e.g. dropping a full to avoid two fulls being adjacent → 1 full + 4 half), which is unfair. Count and arrangement almost never truly conflict, so the engine satisfies both; only a real coverage shortfall (S1) may bend a count.
+**S2 ranks above the arrangement rules (S5–S11) on purpose:** the engine must never improve an arrangement by distorting a nurse's weekly count (e.g. dropping a full to avoid two fulls being adjacent → 1 full + 4 half), which is unfair. Count and arrangement almost never truly conflict, so the engine satisfies both; only a real coverage shortfall (S1) may bend a count.
+
+**AM/PM balance (S10 + S11) ranks above the other arrangement rules** because morning/afternoon balance is a visible fairness and coverage concern, and it must override the structural morning-bias of S7/S9. It stays **below S2**: balance only chooses `Am` vs `Pm` among the half-days the count already fixes — it is orthogonal to the 2F/3H/2R total and never distorts it.
 
 ---
 
