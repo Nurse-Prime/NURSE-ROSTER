@@ -416,10 +416,31 @@ CSS / facility all 200, unknown facility 404) and by eyeballing the rendered Ara
 - **W4 — real-phone access** (PWA "add to home screen", LAN/tunnel run notes). Hosting + accounts +
   payments stay separately deferred per the v1 guardrails.
 
-## Next (as of 2026-06-04)
+## Web interface — progress (as of 2026-06-05)
 
-**Immediate next action:** push `feat/w1-web-interface`, open a PR, and merge (the established
-per-step pattern). Then start **W2** — letting the nurse-in-charge generate a week from her phone.
+All merged to `main` via the per-step PR pattern:
+- **W1** (PR #5) — read-only browsing (facilities → team → roster grid).
+- **Design + look** (PR #6) — `docs/ui-design-brief.md` + phone mockups (`web/static/mockups/`,
+  rendered to PNG by `design/render-mockups.sh`); the approved roster look promoted into the live
+  app: white cells with small tinted **colour tags** (Full/AM/PM/4-7/Leave, no emojis), rest
+  receding, and **dated calendar headers** computed from the week. `CellStyle` dropped its icon field.
+- **Polish** (PR #7) — the whole Sun–Sat week now fits one phone screen (fixed table layout, names
+  wrap, no sideways scroll). Leave types: **keep all five** (Annual/Vacation/Sick/Compassionate/
+  Workshop, matching the engine/spec); confirm her facility's real categories when W2b is built.
+- **W2a** (PR #8) — **generate a week from the browser**: a *Generate next week* button → a week
+  stepper (defaults to the next free Sunday) → `service.generate_week` → redirect to the saved
+  roster, the honest infeasible screen, or a friendly "already done" note. **132 tests green.**
+
+**Design decision recorded:** the two "who's off" mockups (tap-grid vs wizard) were a *validation
+device*, not a shipped feature — the product ships **one** input. Chosen: **Variant B (the wizard)**;
+A's mockup is kept only as a fallback to show the nurse-in-charge.
+
+## Next (as of 2026-06-05)
+
+**Immediate next action:** **W2b** — the "who's off" wizard input (Variant B): per nurse, mark
+requested days off and/or leave (with a type), build `DayOffRequest`/`LeaveEntry`, and pass them into
+the same `generate_week` call already wired in W2a. Then **W3** (team-management UI) and **W4**
+(real-phone access / PWA). Validate the live generate flow with the nurse-in-charge along the way.
 
 **Still open (her earlier call may reopen it):** total over-staffing (Saturday 16/16 — balanced but
 high) remains the deferred **over-target** lever; revisit only if she later wants surplus staff rested
