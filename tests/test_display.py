@@ -13,7 +13,7 @@ def test_cell_style_covers_every_shift_state() -> None:
     # Every ShiftState must have a style — a missing one should raise, not blank.
     for state in ShiftState:
         style = cell_style(state)
-        assert style.css_class and style.label and style.icon
+        assert style.css_class and style.label and style.title
 
 
 def test_legend_lists_every_style() -> None:

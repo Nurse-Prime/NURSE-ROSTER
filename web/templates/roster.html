@@ -13,7 +13,7 @@
       <thead>
         <tr>
           <th class="name-col">Nurse</th>
-          {% for day in day_names %}<th>{{ day }}</th>{% endfor %}
+          {% for name, date in days %}<th><span class="dow">{{ name }}</span><span class="dnum">{{ date }}</span></th>{% endfor %}
           <th class="hrs-col">Hrs</th>
         </tr>
       </thead>
@@ -23,7 +23,6 @@
             <th class="name-col">{{ row.name }}</th>
             {% for cell in row.cells %}
               <td class="cell cell-{{ cell.css_class }}" title="{{ cell.title }}">
-                <span class="icon" aria-hidden="true">{{ cell.icon }}</span>
                 <span class="lab">{{ cell.label }}</span>
               </td>
             {% endfor %}
@@ -39,9 +38,7 @@
     <ul>
       {% for style in legend %}
         <li>
-          <span class="swatch cell-{{ style.css_class }}" aria-hidden="true">
-            {{ style.icon }}
-          </span>
+          <span class="swatch cell-{{ style.css_class }}" aria-hidden="true"></span>
           {{ style.title }}
         </li>
       {% endfor %}
