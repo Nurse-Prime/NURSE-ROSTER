@@ -1,17 +1,29 @@
-"""Read-only pages for the web interface (build-plan W1).
+"""Pages for the web interface (build-plan W1 + W2).
 
-Three views — the facilities list, one facility's team + saved weeks, and a single
-week's visual roster grid. Each is the thinnest possible handler: load via
-:mod:`app.store`, hand the data to a template. No SQL and no scheduling logic live
-here, exactly as in :mod:`app.cli`. An unknown facility, bad date, or unsaved week
-becomes a clean 404 — never a stack trace.
+Browsing (W1): the facilities list, one facility's team + saved weeks, and a single
+week's visual roster grid. Generating (W2): a form that calls
+:func:`app.service.generate_week` and either redirects to the saved roster or shows
+the honest infeasible screen. Each handler is thin — load/act via :mod:`app`, hand
+the data to a template; no SQL and no scheduling logic live here, exactly as in
+:mod:`app.cli`. An unknown facility, bad date, or unsaved week becomes a clean
+404 — never a stack trace.
 """
 
 import datetime
+import sqlite3
 
-from flask import Blueprint, abort, render_template
+from flask import (
+    Blueprint,
+    abort,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
+from flask.typing import ResponseReturnValue
 
-from app import store
+from app import service, store
+from engine import InvalidRosterInput, RosterOutput, SolverTimedOut
 from web.db import get_connection
 from web.display import legend, roster_rows
 
@@ -57,6 +69,76 @@ def roster(name: str, week: str) -> str:
         rows=roster_rows(stored.grid, stored.weekly_hours),
         legend=legend(),
     )
+
+
+@bp.route("/facility/<name>/generate", methods=["GET", "POST"])
+def generate(name: str) -> ResponseReturnValue:
+    """Generate (and persist) a week, or explain why it can't be staffed.
+
+    GET shows the form with the week to roster. POST runs the engine via
+    :func:`app.service.generate_week` and either redirects to the saved roster
+    (the existing roster view renders it — one render path), shows the honest
+    infeasible screen, or — if the week was already generated — re-shows the form
+    with a plain note rather than overwriting an approved week.
+    """
+    conn = get_connection()
+    fac = _load_facility_or_404(name)
+
+    if request.method == "POST":
+        week = _parse_week_or_404(request.form.get("week", ""))
+        try:
+            result = service.generate_week(conn, fac.id, week)
+        except ValueError:  # a roster for this week already exists
+            return render_template(
+                "generate.html", **_generate_context(fac, week, already_exists=True)
+            )
+        except (InvalidRosterInput, SolverTimedOut) as exc:
+            return render_template(
+                "generate.html", **_generate_context(fac, week, error=str(exc))
+            )
+        if isinstance(result, RosterOutput):
+            return redirect(url_for("pages.roster", name=name, week=week.isoformat()))
+        return render_template(
+            "infeasible.html", facility=fac, week=week, result=result
+        )
+
+    week = _selected_week(conn, fac.id)
+    return render_template("generate.html", **_generate_context(fac, week))
+
+
+def _selected_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
+    """The week the form should show: an explicit ``?week=`` choice, else default."""
+    chosen = request.args.get("week")
+    if chosen:
+        return _parse_week_or_404(chosen)
+    return _default_week(conn, facility_id)
+
+
+def _default_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
+    """The week after the most recent stored one, else the next upcoming Sunday."""
+    weeks = store.list_roster_weeks(conn, facility_id)
+    if weeks:
+        return weeks[0] + datetime.timedelta(days=7)
+    return _upcoming_sunday(datetime.date.today())
+
+
+def _upcoming_sunday(day: datetime.date) -> datetime.date:
+    """The next Sunday on or after ``day`` (``weekday()``: Mon=0 … Sun=6)."""
+    return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
+
+
+def _generate_context(
+    facility: store.StoredFacility, week: datetime.date, **extra: object
+) -> dict[str, object]:
+    """Context for the generate form: the week plus its stepper neighbours."""
+    return {
+        "facility": facility,
+        "week": week,
+        "week_end": week + datetime.timedelta(days=6),
+        "prev_week": week - datetime.timedelta(days=7),
+        "next_week": week + datetime.timedelta(days=7),
+        **extra,
+    }
 
 
 def _load_facility_or_404(name: str) -> store.StoredFacility:

@@ -298,3 +298,110 @@ thead .name-col {
 .legend .swatch.cell-rest-req {
   background: #edeff2;
 }
+
+/* ---------------------------------------------------------------------------
+ * W2: generate flow — buttons, the week stepper, the infeasible banner.
+ * Promoted from the approved mockups now that the generate pages are real.
+ * ------------------------------------------------------------------------- */
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 56px;
+  padding: 0.9rem 1rem;
+  border: none;
+  border-radius: 14px;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 2px 6px rgba(22, 104, 184, 0.35);
+}
+
+.btn-secondary {
+  background: #fff;
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+}
+
+.action-bar {
+  margin-top: 1.2rem;
+}
+
+.section-head {
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  margin: 1.2rem 0 0.5rem;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+/* Week chooser:  −  [ week range ]  + */
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1rem 0;
+}
+
+.stepper .step {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  border: 1.5px solid var(--accent);
+  background: #fff;
+  color: var(--accent);
+  font-size: 1.6rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.stepper .week {
+  flex: 1;
+  text-align: center;
+}
+
+.stepper .week .range {
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.stepper .week .note {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Honest "can't be staffed" banner. */
+.banner-warn {
+  display: flex;
+  gap: 0.6rem;
+  background: #ffe6c9;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  font-weight: 700;
+  margin: 1rem 0;
+}
+
+.banner-warn .ico {
+  font-size: 1.3rem;
+}
+
+.banner-warn a {
+  color: var(--accent);
+}
