@@ -445,6 +445,12 @@ All merged to `main` via the per-step PR pattern:
   rosters — B2 note). A test asserts removing a nurse leaves a *prior* saved week intact (the name is
   a snapshot). Two commits (add · edit/remove); 13 new web tests (**147 green**); black/ruff/mypy
   (`engine/ app/ web/`) clean; engine untouched.
+  - **Bulk midwife convenience** (extra commit, user-requested): a one-tap *Mark all as midwives* /
+    *Clear all* under the team list, for teams where the whole staff practises midwifery. New
+    `store.set_all_midwife` (one atomic `UPDATE`, returns the count; `KeyError` on unknown facility,
+    0 on an empty team) wrapped by `POST /facility/<name>/team/midwife` (`apply=all|none`). The flag
+    is still **inert in the engine** (the midwife floor is deferred) — this is correct labelling, not
+    a scheduling change. 4 store + 2 web tests (**153 green**).
 
 **Design decision recorded (updated):** the two "who's off" mockups (tap-grid A vs wizard B) were a
 *validation device*, not two shipped features — the product ships **one**. We initially leaned **B**
