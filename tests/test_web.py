@@ -242,14 +242,20 @@ def test_edit_page_shows_current_rank_selected(client: FlaskClient) -> None:
 
 
 def test_update_nurse_rank_persists(client: FlaskClient) -> None:
+    # Clear the seeded midwife default first, so the flag we set below is the only
+    # per-nurse marker on the page (the bulk button's 🤱 is not counted).
+    client.post("/facility/Aranos/team/midwife", data={"apply": "none"})
     resp = client.post(
         "/facility/Aranos/team/EN1/edit", data={"rank": "RN", "midwife": "on"}
     )
     assert resp.status_code == 302
     assert "/facility/Aranos" in resp.headers["Location"]
     body = client.get("/facility/Aranos").get_data(as_text=True)
-    # EN1's rank is now RN and the midwife marker shows on the team list.
-    assert "🤱" in body
+    # EN1 now carries the midwife marker — and it is the only one.
+    assert body.count('aria-label="Midwife"') == 1
+    assert 'value="RN" selected' in client.get(
+        "/facility/Aranos/team/EN1/edit"
+    ).get_data(as_text=True)
 
 
 def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
@@ -280,3 +286,39 @@ def test_edit_unknown_nurse_is_404(client: FlaskClient) -> None:
 
 def test_edit_unknown_facility_is_404(client: FlaskClient) -> None:
     assert client.get("/facility/Nope/team/RN1/edit").status_code == 404
+
+
+# --- W3: bulk "everyone practises midwifery" ------------------------------
+
+
+def _midwife_markers(client: FlaskClient) -> int:
+    """Count the per-nurse midwife markers on the team list.
+
+    Keyed on ``aria-label="Midwife"``, which only the nurse-row marker carries —
+    not the "Mark all as midwives" button (its 🤱 is decorative/aria-hidden), so
+    the count is the staff marked, never the control.
+    """
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    return body.count('aria-label="Midwife"')
+
+
+def test_mark_all_midwives_then_clear(client: FlaskClient) -> None:
+    # Start from a known state (the CLI seeds midwife=True by default), then drive
+    # the flag in both directions through the bulk endpoint.
+    client.post("/facility/Aranos/team/midwife", data={"apply": "none"})
+    assert _midwife_markers(client) == 0
+
+    marked = client.post("/facility/Aranos/team/midwife", data={"apply": "all"})
+    assert marked.status_code == 302
+    assert _midwife_markers(client) == 6  # all six seeded nurses
+
+    cleared = client.post("/facility/Aranos/team/midwife", data={"apply": "none"})
+    assert cleared.status_code == 302
+    assert _midwife_markers(client) == 0
+
+
+def test_mark_all_unknown_facility_is_404(client: FlaskClient) -> None:
+    assert (
+        client.post("/facility/Nope/team/midwife", data={"apply": "all"}).status_code
+        == 404
+    )

@@ -33,6 +33,28 @@
     {% else %}
       <p class="empty">No nurses yet.</p>
     {% endif %}
+
+    {% if facility.nurses %}
+      <div class="bulk-row">
+        <form
+          method="post"
+          action="{{ url_for('pages.team_midwife', name=facility.name) }}"
+        >
+          <input type="hidden" name="apply" value="all" />
+          <button type="submit" class="btn btn-secondary">
+            <span aria-hidden="true">🤱</span> Mark all as midwives
+          </button>
+        </form>
+        <form
+          method="post"
+          action="{{ url_for('pages.team_midwife', name=facility.name) }}"
+        >
+          <input type="hidden" name="apply" value="none" />
+          <button type="submit" class="link-btn">Clear all</button>
+        </form>
+      </div>
+    {% endif %}
+
     <a class="add-link" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
       <span aria-hidden="true">＋</span> Add nurse
     </a>

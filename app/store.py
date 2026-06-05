@@ -240,6 +240,25 @@ def update_nurse(
             raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
 
 
+def set_all_midwife(
+    conn: sqlite3.Connection, facility_id: int, is_midwife: bool
+) -> int:
+    """Set the midwife flag for *every* nurse in a facility; return the count changed.
+
+    A convenience for teams where the whole staff practises midwifery (or none do),
+    saving an edit per nurse. One atomic ``UPDATE`` rather than a loop of
+    ``update_nurse`` calls. Raises ``KeyError`` if the facility is unknown; an empty
+    team is fine (0 rows changed, not an error).
+    """
+    _require_facility(conn, facility_id)
+    with conn:
+        cursor = conn.execute(
+            "UPDATE nurse SET is_midwife = ? WHERE facility_id = ?",
+            (1 if is_midwife else 0, facility_id),
+        )
+    return cursor.rowcount
+
+
 def save_roster(
     conn: sqlite3.Connection, facility_id: int, output: RosterOutput
 ) -> int:

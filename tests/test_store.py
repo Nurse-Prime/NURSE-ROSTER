@@ -209,3 +209,36 @@ def test_update_nurse_with_no_fields_raises(conn: sqlite3.Connection) -> None:
     fid = store.save_facility(conn, "F", FacilityConfig(), _team())
     with pytest.raises(ValueError, match="nothing to update"):
         store.update_nurse(conn, fid, "C.C. Saul")
+
+
+def test_set_all_midwife_marks_every_nurse(conn: sqlite3.Connection) -> None:
+    """Bulk-marking sets the flag on the whole team and reports the count."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), _team())
+    changed = store.set_all_midwife(conn, fid, True)
+    assert changed == 3
+    assert all(n.is_midwife for n in store.load_facility(conn, fid).nurses)
+
+
+def test_set_all_midwife_can_clear_every_nurse(conn: sqlite3.Connection) -> None:
+    """Bulk-clearing turns the flag off for everyone (the reverse action)."""
+    nurses = [
+        Nurse(name="A.M. Uukongo", rank=Rank.SRN, is_midwife=True),
+        Nurse(name="C.C. Saul", rank=Rank.EN, is_midwife=True),
+    ]
+    fid = store.save_facility(conn, "F", FacilityConfig(), nurses)
+    store.set_all_midwife(conn, fid, False)
+    assert not any(n.is_midwife for n in store.load_facility(conn, fid).nurses)
+
+
+def test_set_all_midwife_empty_team_is_zero_not_error(
+    conn: sqlite3.Connection,
+) -> None:
+    """A facility with no nurses changes 0 rows — not an error."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), [])
+    assert store.set_all_midwife(conn, fid, True) == 0
+
+
+def test_set_all_midwife_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+    """An unknown facility is an explicit KeyError, never a silent no-op."""
+    with pytest.raises(KeyError):
+        store.set_all_midwife(conn, 999, True)
