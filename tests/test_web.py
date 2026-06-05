@@ -227,3 +227,56 @@ def test_add_nurse_without_rank_is_rejected(client: FlaskClient) -> None:
 
 def test_add_nurse_to_unknown_facility_is_404(client: FlaskClient) -> None:
     assert client.get("/facility/Nope/team/add").status_code == 404
+
+
+# --- W3: team management (edit / remove a nurse) ---------------------------
+
+
+def test_edit_page_shows_current_rank_selected(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/team/RN1/edit")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "RN1" in body
+    # The nurse's current rank (RN) is the pre-selected option.
+    assert 'value="RN" selected' in body
+
+
+def test_update_nurse_rank_persists(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/EN1/edit", data={"rank": "RN", "midwife": "on"}
+    )
+    assert resp.status_code == 302
+    assert "/facility/Aranos" in resp.headers["Location"]
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    # EN1's rank is now RN and the midwife marker shows on the team list.
+    assert "🤱" in body
+
+
+def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
+    resp = client.post("/facility/Aranos/team/EN3/edit", data={"action": "remove"})
+    assert resp.status_code == 302
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "EN3" not in body
+    assert "5 staff" in body  # six seeded, one removed
+
+
+def test_remove_nurse_keeps_past_roster_intact(client: FlaskClient) -> None:
+    # The seeded week _SUNDAY was rostered with the full team. Removing a nurse
+    # must not rewrite history — the saved week still records them (B2 property).
+    assert (
+        client.post(
+            "/facility/Aranos/team/SRN1/edit", data={"action": "remove"}
+        ).status_code
+        == 302
+    )
+    week = client.get(f"/facility/Aranos/week/{_SUNDAY}")
+    assert week.status_code == 200
+    assert "SRN1" in week.get_data(as_text=True)
+
+
+def test_edit_unknown_nurse_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Aranos/team/Ghost/edit").status_code == 404
+
+
+def test_edit_unknown_facility_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Nope/team/RN1/edit").status_code == 404

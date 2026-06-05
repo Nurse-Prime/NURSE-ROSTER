@@ -15,9 +15,18 @@
     {% if facility.nurses %}
       <ul class="team">
         {% for nurse in facility.nurses %}
-          <li>
-            <span class="rank">{{ nurse.rank.value }}</span>
-            {{ nurse.name }}
+          <li class="person-row">
+            <a
+              class="person-link"
+              href="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+            >
+              <span class="rank">{{ nurse.rank.value }}</span>
+              <span class="person-name">{{ nurse.name }}</span>
+              {% if nurse.is_midwife %}
+                <span class="mw" title="Midwife" aria-label="Midwife">🤱</span>
+              {% endif %}
+              <span class="chev" aria-hidden="true">›</span>
+            </a>
           </li>
         {% endfor %}
       </ul>
