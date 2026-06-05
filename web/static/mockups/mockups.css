@@ -446,10 +446,6 @@
   font-weight: 600;
 }
 
-.person .mw {
-  font-size: 0.85rem;
-}
-
 .person .chev {
   color: var(--muted);
   font-size: 1.4rem;
