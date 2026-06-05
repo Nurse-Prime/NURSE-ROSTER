@@ -3,6 +3,13 @@
 {% block content %}
   <h1>{{ facility.name }}</h1>
 
+  <a
+    class="btn btn-primary"
+    href="{{ url_for('pages.generate', name=facility.name) }}"
+  >
+    <span aria-hidden="true">➕</span> Generate next week
+  </a>
+
   <section>
     <h2>Team &mdash; {{ facility.nurses | length }} staff</h2>
     <ul class="team">

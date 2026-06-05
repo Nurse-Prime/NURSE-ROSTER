@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Generate roster{% endblock %}
+{% block content %}
+  <h1>Generate roster</h1>
+  <p class="muted">{{ facility.name }}</p>
+
+  {% if already_exists %}
+    <div class="banner-warn">
+      <span class="ico" aria-hidden="true">📋</span>
+      <span>
+        This week is already done.
+        <a href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}">View the roster</a>.
+      </span>
+    </div>
+  {% endif %}
+  {% if error %}
+    <div class="banner-warn">
+      <span class="ico" aria-hidden="true">⚠️</span>
+      <span>{{ error }}</span>
+    </div>
+  {% endif %}
+
+  <p class="section-head">Which week?</p>
+  <div class="stepper">
+    <a
+      class="step"
+      href="{{ url_for('pages.generate', name=facility.name, week=prev_week.isoformat()) }}"
+      aria-label="Earlier week"
+      >&minus;</a
+    >
+    <div class="week">
+      <div class="range">
+        {{ week.strftime('%a %d') }} &ndash; {{ week_end.strftime('%a %d %b') }}
+      </div>
+      <div class="note">Sunday to Saturday</div>
+    </div>
+    <a
+      class="step"
+      href="{{ url_for('pages.generate', name=facility.name, week=next_week.isoformat()) }}"
+      aria-label="Later week"
+      >+</a
+    >
+  </div>
+
+  <p class="muted">
+    Last week's duty carries over automatically — nobody will be scheduled too
+    many days in a row.
+  </p>
+
+  <form method="post" action="{{ url_for('pages.generate', name=facility.name) }}">
+    <input type="hidden" name="week" value="{{ week.isoformat() }}" />
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">
+        <span aria-hidden="true">✨</span> Generate roster
+      </button>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Couldn't make this week{% endblock %}
+{% block content %}
+  <h1>Couldn't make this week</h1>
+
+  <div class="banner-warn">
+    <span class="ico" aria-hidden="true">⚠️</span>
+    <span>This week can't be staffed legally.</span>
+  </div>
+
+  <p>{{ result.reason }}</p>
+  {% if result.failing_day %}
+    <p class="muted">
+      First problem day: {{ result.failing_day.strftime('%A %d %b %Y') }}
+    </p>
+  {% endif %}
+
+  <p class="muted">Nothing was saved — your team and other weeks are untouched.</p>
+
+  <div class="action-bar">
+    <a
+      class="btn btn-primary"
+      href="{{ url_for('pages.generate', name=facility.name, week=week.isoformat()) }}"
+    >
+      <span aria-hidden="true">←</span> Go back and adjust
+    </a>
+  </div>
+{% endblock %}
