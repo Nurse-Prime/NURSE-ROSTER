@@ -134,13 +134,16 @@ h2 {
 table.roster {
   border-collapse: collapse;
   width: 100%;
+  /* Fixed layout makes the 7 days share the width and fit a phone with no
+   * sideways scroll: day columns shrink, names wrap, tags stay readable. */
+  table-layout: fixed;
 }
 
 table.roster th,
 table.roster td {
   border: 1px solid var(--line);
   text-align: center;
-  padding: 0.35rem;
+  padding: 0.25rem 0.15rem;
   white-space: nowrap;
 }
 
@@ -158,8 +161,17 @@ table.roster thead th {
   background: #fff;
   text-align: left;
   font-weight: 600;
-  min-width: 7.5rem;
+  width: 4.7rem;
+  font-size: 0.82rem;
+  line-height: 1.15;
   box-shadow: 1px 0 0 var(--line);
+}
+
+/* Higher specificity than the table-wide `white-space: nowrap`, so long names
+ * wrap inside the narrow name column instead of forcing the grid wider. */
+table.roster .name-col {
+  white-space: normal;
+  word-break: break-word;
 }
 
 thead .name-col {
@@ -167,6 +179,8 @@ thead .name-col {
 }
 
 .hrs-col {
+  width: 2.6rem;
+  font-size: 0.72rem;
   font-weight: 600;
   color: var(--muted);
 }
@@ -175,17 +189,17 @@ thead .name-col {
  * label, so colour is an accent rather than a full-block flood. Off recedes to
  * quiet text. (This look was designed and approved in the mockups.) */
 .cell {
-  min-width: 3rem;
-  padding: 0.45rem 0.3rem;
+  min-width: 0;
+  padding: 0.35rem 0.12rem;
   background: #fff;
 }
 
 .cell .lab {
   display: inline-block;
-  min-width: 2.7rem;
-  padding: 0.3rem 0.25rem;
-  border-radius: 8px;
-  font-size: 0.78rem;
+  min-width: 0;
+  padding: 0.28rem 0.3rem;
+  border-radius: 7px;
+  font-size: 0.72rem;
   font-weight: 800;
 }
 
