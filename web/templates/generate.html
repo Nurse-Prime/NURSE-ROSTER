@@ -47,12 +47,161 @@
     many days in a row.
   </p>
 
-  <form method="post" action="{{ url_for('pages.generate', name=facility.name) }}">
+  <form
+    id="generateForm"
+    method="post"
+    action="{{ url_for('pages.generate', name=facility.name) }}"
+  >
     <input type="hidden" name="week" value="{{ week.isoformat() }}" />
+
+    <p class="section-head">Anyone off? <span class="muted">(optional)</span></p>
+    <p class="muted tap-help">
+      Tap a day <strong>once</strong> for a requested day off,
+      <strong>twice</strong> for leave. Normal rest days are added for you.
+    </p>
+
+    <div class="grid-scroll">
+      <table class="roster input-grid">
+        <thead>
+          <tr>
+            <th class="name-col">Nurse</th>
+            {% for day in days %}
+              <th><span class="dow">{{ day[0] }}</span><span class="dnum">{{ day[1] }}</span></th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for nurse in nurses %}
+            <tr>
+              <th class="name-col">{{ nurse.name }}</th>
+              {% for day in days %}
+                <td
+                  class="cell io"
+                  data-nurse="{{ nurse.name }}"
+                  data-date="{{ day[2] }}"
+                  data-label="{{ day[0] }} {{ day[1] }}"
+                >&middot;</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
     <div class="action-bar">
       <button type="submit" class="btn btn-primary">
         <span aria-hidden="true">✨</span> Generate roster
       </button>
     </div>
   </form>
+
+  <!-- Leave-type picker: opens when a cell is tapped a second time. -->
+  <div class="sheet-backdrop" id="leaveMenu" hidden>
+    <div class="sheet" role="dialog" aria-modal="true">
+      <div class="sheet-title" id="sheetTitle">What kind of leave?</div>
+      <button class="sheet-opt" type="button" data-type="annual">Annual leave</button>
+      <button class="sheet-opt" type="button" data-type="vacation">Vacation</button>
+      <button class="sheet-opt" type="button" data-type="sick">Sick leave</button>
+      <button class="sheet-opt" type="button" data-type="compassionate">Compassionate</button>
+      <button class="sheet-opt" type="button" data-type="workshop">Workshop</button>
+      <button class="sheet-opt clear" type="button" data-type="">Not off — remove</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const SHORT = {
+        annual: "Annual",
+        vacation: "Vac",
+        sick: "Sick",
+        compassionate: "Comp",
+        workshop: "Course",
+      };
+      const menu = document.getElementById("leaveMenu");
+      const sheetTitle = document.getElementById("sheetTitle");
+      const form = document.getElementById("generateForm");
+      let active = null;
+
+      function render(cell) {
+        const state = cell.dataset.state || "";
+        cell.classList.remove("is-off", "is-leave");
+        if (state === "requested") {
+          cell.classList.add("is-off");
+          cell.innerHTML = '<span class="lab">Off</span>';
+        } else if (state === "leave") {
+          cell.classList.add("is-leave");
+          const short = SHORT[cell.dataset.leave] || "Leave";
+          cell.innerHTML = '<span class="lab">' + short + "</span>";
+        } else {
+          cell.textContent = "·";
+        }
+      }
+
+      function openMenu(cell) {
+        active = cell;
+        sheetTitle.textContent =
+          cell.dataset.nurse + " · " + cell.dataset.label + " — what kind of leave?";
+        menu.hidden = false;
+      }
+
+      function closeMenu() {
+        active = null;
+        menu.hidden = true;
+      }
+
+      document.querySelectorAll("td.io").forEach(function (cell) {
+        render(cell);
+        cell.addEventListener("click", function () {
+          const s = cell.dataset.state || "";
+          if (s === "") {
+            cell.dataset.state = "requested";
+            render(cell);
+          } else if (s === "requested") {
+            cell.dataset.state = "leave";
+            if (!cell.dataset.leave) cell.dataset.leave = "sick";
+            render(cell);
+            openMenu(cell);
+          } else {
+            openMenu(cell);
+          }
+        });
+      });
+
+      menu.querySelectorAll(".sheet-opt").forEach(function (opt) {
+        opt.addEventListener("click", function () {
+          if (!active) return;
+          const type = opt.dataset.type;
+          if (type === "") {
+            active.dataset.state = "";
+            active.dataset.leave = "";
+          } else {
+            active.dataset.state = "leave";
+            active.dataset.leave = type;
+          }
+          render(active);
+          closeMenu();
+        });
+      });
+
+      menu.addEventListener("click", function (e) {
+        if (e.target === menu) closeMenu();
+      });
+
+      // On submit, serialise the marked cells into hidden `off` inputs.
+      form.addEventListener("submit", function () {
+        document.querySelectorAll("td.io").forEach(function (cell) {
+          const s = cell.dataset.state || "";
+          if (!s) return;
+          const kind =
+            s === "leave" ? "leave:" + (cell.dataset.leave || "sick") : "requested";
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = "off";
+          input.value =
+            cell.dataset.nurse + "|" + cell.dataset.date + "|" + kind;
+          form.appendChild(input);
+        });
+      });
+    })();
+  </script>
 {% endblock %}
