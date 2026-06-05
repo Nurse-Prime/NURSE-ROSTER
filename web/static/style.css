@@ -171,48 +171,71 @@ thead .name-col {
   color: var(--muted);
 }
 
-/* Each shift cell: a stacked icon + short label, big enough to tap. */
+/* Shift cells are plain white; the shift shows as a small tinted "tag" on the
+ * label, so colour is an accent rather than a full-block flood. Off recedes to
+ * quiet text. (This look was designed and approved in the mockups.) */
 .cell {
-  min-width: 3.2rem;
-}
-
-.cell .icon {
-  display: block;
-  font-size: 1.15rem;
-  line-height: 1.1;
+  min-width: 3rem;
+  padding: 0.45rem 0.3rem;
+  background: #fff;
 }
 
 .cell .lab {
-  display: block;
-  font-size: 0.75rem;
-  font-weight: 600;
+  display: inline-block;
+  min-width: 2.7rem;
+  padding: 0.3rem 0.25rem;
+  border-radius: 8px;
+  font-size: 0.78rem;
+  font-weight: 800;
 }
 
-.cell-am {
-  background: var(--am);
+.cell-full .lab {
+  background: #d9f0e2;
+  color: #1c8a4c;
 }
-.cell-pm {
-  background: var(--pm);
+.cell-am .lab {
+  background: #ffedbf;
+  color: #946400;
 }
-.cell-full {
-  background: var(--full);
+.cell-pm .lab {
+  background: #dbe7ff;
+  color: #2b5fc4;
 }
-.cell-office {
-  background: var(--office);
+.cell-office .lab {
+  background: #e6eaf0;
+  color: #4a5a6b;
 }
-.cell-rest {
-  background: var(--rest);
+.cell-leave .lab {
+  background: #efe1fb;
+  color: #7b3fc4;
+}
+
+/* Rest recedes to quiet text; a nurse-requested rest is the same, faintly
+ * outlined so it still reads as "she asked for this one". */
+.cell-rest .lab,
+.cell-rest-req .lab {
+  background: none;
+  color: #9aa1a9;
+  font-weight: 600;
+}
+.cell-rest-req .lab {
+  outline: 1.5px dashed #cfd4da;
+  outline-offset: -2px;
+}
+
+/* Day headers show the date number under the day name (calendar style). */
+.roster thead th .dow {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
   color: var(--muted);
+  line-height: 1.15;
 }
-/* A nurse-requested day off: same grey, dashed outline marks it as requested. */
-.cell-rest-req {
-  background: var(--rest);
-  color: var(--muted);
-  outline: 2px dashed #9aa3ad;
-  outline-offset: -4px;
-}
-.cell-leave {
-  background: var(--leave);
+.roster thead th .dnum {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 800;
+  line-height: 1.2;
 }
 
 /* --- Legend -------------------------------------------------------------- */
@@ -239,5 +262,25 @@ thead .name-col {
   height: 2.2rem;
   border: 1px solid var(--line);
   border-radius: 8px;
-  font-size: 1.1rem;
+}
+
+/* The legend swatch shows each shift's tag colour. */
+.legend .swatch.cell-full {
+  background: #d9f0e2;
+}
+.legend .swatch.cell-am {
+  background: #ffedbf;
+}
+.legend .swatch.cell-pm {
+  background: #dbe7ff;
+}
+.legend .swatch.cell-office {
+  background: #e6eaf0;
+}
+.legend .swatch.cell-leave {
+  background: #efe1fb;
+}
+.legend .swatch.cell-rest,
+.legend .swatch.cell-rest-req {
+  background: #edeff2;
 }

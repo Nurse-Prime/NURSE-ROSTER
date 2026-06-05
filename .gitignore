@@ -38,3 +38,6 @@ media/
 
 # Generated printable roster sheets — output, regenerated on demand
 *-roster.md
+
+# Generated mockup preview images — regenerate with design/render-mockups.sh
+design/previews/

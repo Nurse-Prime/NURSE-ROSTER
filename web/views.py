@@ -50,7 +50,10 @@ def roster(name: str, week: str) -> str:
         "roster.html",
         facility=fac,
         roster=stored,
-        day_names=_DAY_NAMES,
+        days=[
+            (name, (week_start + datetime.timedelta(days=i)).day)
+            for i, name in enumerate(_DAY_NAMES)
+        ],
         rows=roster_rows(stored.grid, stored.weekly_hours),
         legend=legend(),
     )

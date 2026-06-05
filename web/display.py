@@ -1,8 +1,8 @@
 """How a shift looks in the web roster grid — the single source of truth.
 
 The visual analogue of :mod:`engine.render`'s text renderer: it turns engine
-``ShiftState`` values into display facts (a CSS class for colour, a short label,
-and an icon that carries the meaning without relying on the reader's literacy).
+``ShiftState`` values into display facts (a CSS class for its colour tag and a
+short label).
 Templates and CSS read from here, so the shift→appearance mapping lives in exactly
 one place. Pure presentation: state in, display facts out, no logic.
 """
@@ -16,9 +16,8 @@ from engine import ShiftState
 class CellStyle:
     """How one shift cell should appear in the grid."""
 
-    css_class: str  # keys the cell's colour in static/style.css (.cell-<css_class>)
-    label: str  # short text inside the cell
-    icon: str  # an emoji conveying the shift at a glance (literacy aid)
+    css_class: str  # keys the cell's colour tag in static/style.css (.cell-<css_class>)
+    label: str  # short text inside the cell tag
     title: str  # full description, shown on hover / read by screen readers
 
 
@@ -27,21 +26,13 @@ class CellStyle:
 # (engine-chosen vs nurse-requested — deliberately distinguished), and leave each
 # get their own colour so the grid reads the way the paper register does.
 _STYLES: dict[ShiftState, CellStyle] = {
-    ShiftState.AM: CellStyle("am", "AM", "\N{SUNRISE}", "Morning shift (07:00–13:00)"),
-    ShiftState.PM: CellStyle(
-        "pm", "PM", "\N{SUNSET OVER BUILDINGS}", "Afternoon shift (13:00–19:00)"
-    ),
-    ShiftState.FULL: CellStyle(
-        "full", "Full", "\N{BLACK SUN WITH RAYS}", "Full day (07:00–19:00)"
-    ),
-    ShiftState.FOUR_SEVEN: CellStyle(
-        "office", "4–7", "\N{OFFICE BUILDING}", "Office hours (07:00–16:00)"
-    ),
-    ShiftState.REST: CellStyle("rest", "Off", "\N{SLEEPING SYMBOL}", "Rest day"),
-    ShiftState.REST_REQUESTED: CellStyle(
-        "rest-req", "Off", "\N{PERSON WITH FOLDED HANDS}", "Requested rest day"
-    ),
-    ShiftState.LEAVE: CellStyle("leave", "Leave", "\N{AIRPLANE}", "On leave"),
+    ShiftState.AM: CellStyle("am", "AM", "Morning shift (07:00–13:00)"),
+    ShiftState.PM: CellStyle("pm", "PM", "Afternoon shift (13:00–19:00)"),
+    ShiftState.FULL: CellStyle("full", "Full", "Full day (07:00–19:00)"),
+    ShiftState.FOUR_SEVEN: CellStyle("office", "4–7", "Office hours (07:00–16:00)"),
+    ShiftState.REST: CellStyle("rest", "Off", "Rest day"),
+    ShiftState.REST_REQUESTED: CellStyle("rest-req", "Off", "Requested rest day"),
+    ShiftState.LEAVE: CellStyle("leave", "Leave", "On leave"),
 }
 
 

@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Leave &amp; days off</title>
+    <!-- MOCKUP variant A (interactive): tap once = requested off, twice = leave.
+         A double-tap opens a sheet to pick the kind of leave. -->
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="mockups.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="appbar">
+        <a class="back" href="generate-week.html" aria-label="Back">←</a>
+        <span class="title">Leave &amp; days off</span>
+      </header>
+
+      <div class="screen">
+        <div class="hint">
+          <span>📋</span>
+          <span>
+            Add only <strong>formal leave</strong> and <strong>requested days
+            off</strong>. Normal rest days are added for you.
+          </span>
+        </div>
+
+        <p class="muted tap-help">
+          👆 Tap a day <strong>once</strong> for a requested day off,
+          <strong>twice</strong> for leave.
+        </p>
+
+        <div class="legend-inline">
+          <span><span class="sw cell-rest"></span> Requested off</span>
+          <span><span class="sw cell-leave"></span> On leave</span>
+          <span><span class="sw cell-empty" style="border-style: dashed"></span> Left to roster</span>
+        </div>
+
+        <div class="grid-scroll">
+          <table class="roster input-grid">
+            <thead>
+              <tr>
+                <th class="name-col">Nurse</th>
+                <th><span class="dow">Sun</span><span class="dnum">7</span></th>
+                <th><span class="dow">Mon</span><span class="dnum">8</span></th>
+                <th><span class="dow">Tue</span><span class="dnum">9</span></th>
+                <th><span class="dow">Wed</span><span class="dnum">10</span></th>
+                <th><span class="dow">Thu</span><span class="dnum">11</span></th>
+                <th><span class="dow">Fri</span><span class="dnum">12</span></th>
+                <th><span class="dow">Sat</span><span class="dnum">13</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th class="name-col">A.M. Uukongo</th>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td>
+              </tr>
+              <tr>
+                <th class="name-col">J.P. Fillipus</th>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td>
+              </tr>
+              <tr>
+                <th class="name-col">P. Shetuyenga</th>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td>
+              </tr>
+              <tr>
+                <th class="name-col">C.C. Saul</th>
+                <td class="cell" data-state="requested"></td>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+              </tr>
+              <tr>
+                <th class="name-col">A. Martin</th>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell" data-state="leave" data-leave="Vacation"></td>
+                <td class="cell" data-state="leave" data-leave="Vacation"></td>
+                <td class="cell"></td><td class="cell"></td>
+              </tr>
+              <tr>
+                <th class="name-col">R. Nambadi</th>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td><td class="cell"></td><td class="cell"></td>
+                <td class="cell"></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="action-bar">
+        <a class="btn btn-primary" href="result.html">
+          <span class="ico">✨</span> Generate roster
+        </a>
+      </div>
+    </div>
+
+    <!-- Leave-type picker: opens when a cell becomes leave (a second tap). -->
+    <div class="sheet-backdrop" id="leaveMenu" hidden>
+      <div class="sheet" role="dialog" aria-modal="true">
+        <div class="sheet-title" id="sheetTitle">What kind of leave?</div>
+        <button class="sheet-opt" data-type="Annual"><span class="ico">📅</span> Annual leave</button>
+        <button class="sheet-opt" data-type="Vacation"><span class="ico">🏖️</span> Vacation</button>
+        <button class="sheet-opt" data-type="Sick"><span class="ico">🤒</span> Sick leave</button>
+        <button class="sheet-opt" data-type="Compassionate"><span class="ico">🕯️</span> Compassionate</button>
+        <button class="sheet-opt" data-type="Workshop"><span class="ico">📚</span> Workshop</button>
+        <button class="sheet-opt clear" data-type=""><span class="ico">✕</span> Not off — remove</button>
+      </div>
+    </div>
+
+    <script>
+      (function () {
+        const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+        const DATES = [7, 8, 9, 10, 11, 12, 13]; // the week being rostered
+        // Short cell labels for each leave type (the full word is in the sheet).
+        const LEAVE_LABEL = {
+          Annual: "Annual",
+          Vacation: "Vac",
+          Sick: "Sick",
+          Compassionate: "Comp",
+          Workshop: "Course",
+        };
+        const menu = document.getElementById("leaveMenu");
+        const sheetTitle = document.getElementById("sheetTitle");
+        let active = null; // the cell whose leave type is being chosen
+
+        function render(cell) {
+          const state = cell.dataset.state || "";
+          cell.classList.remove("cell-empty", "cell-rest", "cell-leave");
+          if (state === "requested") {
+            cell.classList.add("cell-rest");
+            cell.innerHTML =
+              '<span class="icon">🙏</span><span class="lab">Asked</span>';
+          } else if (state === "leave") {
+            cell.classList.add("cell-leave");
+            const lab = LEAVE_LABEL[cell.dataset.leave] || "Leave";
+            cell.innerHTML =
+              '<span class="icon">✈️</span><span class="lab">' + lab + "</span>";
+          } else {
+            cell.classList.add("cell-empty");
+            cell.textContent = "·";
+          }
+        }
+
+        function openMenu(cell) {
+          active = cell;
+          const row = cell.closest("tr");
+          const name = row.querySelector(".name-col").textContent.trim();
+          const cells = Array.prototype.slice.call(row.querySelectorAll("td.cell"));
+          const i = cells.indexOf(cell);
+          sheetTitle.textContent =
+            name + " · " + DAYS[i] + " " + DATES[i] + " — what kind of leave?";
+          menu.hidden = false;
+        }
+
+        function closeMenu() {
+          active = null;
+          menu.hidden = true;
+        }
+
+        document.querySelectorAll("td.cell").forEach(function (cell) {
+          render(cell); // draw initial state from the markup
+          cell.addEventListener("click", function () {
+            const s = cell.dataset.state || "";
+            if (s === "") {
+              cell.dataset.state = "requested";
+              render(cell);
+            } else if (s === "requested") {
+              cell.dataset.state = "leave";
+              if (!cell.dataset.leave) cell.dataset.leave = "Sick";
+              render(cell);
+              openMenu(cell); // pick the kind of leave
+            } else {
+              openMenu(cell); // already leave — change the type or remove
+            }
+          });
+        });
+
+        menu.querySelectorAll(".sheet-opt").forEach(function (opt) {
+          opt.addEventListener("click", function () {
+            if (!active) return;
+            const type = opt.dataset.type;
+            if (type === "") {
+              active.dataset.state = "";
+              active.dataset.leave = "";
+            } else {
+              active.dataset.state = "leave";
+              active.dataset.leave = type;
+            }
+            render(active);
+            closeMenu();
+          });
+        });
+
+        // Tap the dimmed backdrop to dismiss.
+        menu.addEventListener("click", function (e) {
+          if (e.target === menu) closeMenu();
+        });
+
+        // For the static preview: open the sheet when the URL ends in #menu.
+        if (location.hash === "#menu") {
+          const sample = document.querySelector('td[data-leave]');
+          if (sample) openMenu(sample);
+        }
+      })();
+    </script>
+  </body>
+</html>
