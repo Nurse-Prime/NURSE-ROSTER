@@ -23,7 +23,14 @@ from flask import (
 from flask.typing import ResponseReturnValue
 
 from app import service, store
-from engine import InvalidRosterInput, RosterOutput, SolverTimedOut
+from engine import (
+    DayOffRequest,
+    InvalidRosterInput,
+    LeaveEntry,
+    LeaveType,
+    RosterOutput,
+    SolverTimedOut,
+)
 from web.db import get_connection
 from web.display import legend, roster_rows
 
@@ -86,8 +93,9 @@ def generate(name: str) -> ResponseReturnValue:
 
     if request.method == "POST":
         week = _parse_week_or_404(request.form.get("week", ""))
+        requests, leave = _parse_off_entries(request.form.getlist("off"))
         try:
-            result = service.generate_week(conn, fac.id, week)
+            result = service.generate_week(conn, fac.id, week, requests, leave)
         except ValueError:  # a roster for this week already exists
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
@@ -130,15 +138,62 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
 def _generate_context(
     facility: store.StoredFacility, week: datetime.date, **extra: object
 ) -> dict[str, object]:
-    """Context for the generate form: the week plus its stepper neighbours."""
+    """Context for the generate form: the week, its stepper neighbours, and the
+    team × dated-days grid the "who's off" input is built from."""
+    days = [
+        (
+            _DAY_NAMES[i],
+            (week + datetime.timedelta(days=i)).day,
+            (week + datetime.timedelta(days=i)).isoformat(),
+        )
+        for i in range(len(_DAY_NAMES))
+    ]
     return {
         "facility": facility,
         "week": week,
         "week_end": week + datetime.timedelta(days=6),
         "prev_week": week - datetime.timedelta(days=7),
         "next_week": week + datetime.timedelta(days=7),
+        "days": days,
+        "nurses": facility.nurses,
         **extra,
     }
+
+
+def _parse_off_entries(
+    values: list[str],
+) -> tuple[list[DayOffRequest], list[LeaveEntry]]:
+    """Turn the form's ``off`` values into engine pins.
+
+    Each value is ``name|YYYY-MM-DD|kind`` where ``kind`` is ``requested`` (a
+    ``D(r)`` day off) or ``leave:<type>`` (formal leave). The values come from the
+    page's own grid, so a malformed one is tampering → a clean 400, never a crash.
+    A leave day becomes a single-day ``LeaveEntry`` (start == end).
+    """
+    requests: list[DayOffRequest] = []
+    leave: list[LeaveEntry] = []
+    for value in values:
+        parts = value.split("|")
+        if len(parts) != 3:
+            abort(400, "malformed day-off selection")
+        name, iso, kind = parts
+        try:
+            day = datetime.date.fromisoformat(iso)
+        except ValueError:
+            abort(400, "malformed day-off date")
+        if kind == "requested":
+            requests.append(DayOffRequest(nurse_name=name, date=day))
+        elif kind.startswith("leave:"):
+            try:
+                leave_type = LeaveType(kind.split(":", 1)[1])
+            except ValueError:
+                abort(400, "unknown leave type")
+            leave.append(
+                LeaveEntry(nurse_name=name, start=day, end=day, leave_type=leave_type)
+            )
+        else:
+            abort(400, "unknown day-off kind")
+    return requests, leave
 
 
 def _load_facility_or_404(name: str) -> store.StoredFacility:

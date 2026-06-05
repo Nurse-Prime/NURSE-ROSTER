@@ -429,18 +429,25 @@ All merged to `main` via the per-step PR pattern:
   Workshop, matching the engine/spec); confirm her facility's real categories when W2b is built.
 - **W2a** (PR #8) — **generate a week from the browser**: a *Generate next week* button → a week
   stepper (defaults to the next free Sunday) → `service.generate_week` → redirect to the saved
-  roster, the honest infeasible screen, or a friendly "already done" note. **132 tests green.**
+  roster, the honest infeasible screen, or a friendly "already done" note.
+- **W2b** (PR #10) — the **"who's off" input**: an interactive tap-grid in the generate form (tap
+  once = requested day off, twice = leave → a type sheet); the page serialises the marked cells into
+  the POST, which `web/views.py` parses into `DayOffRequest`/`LeaveEntry` (a leave day → a single-day
+  `LeaveEntry`) and passes to the same `generate_week`. Malformed input → a clean 400. **134 green.**
 
-**Design decision recorded:** the two "who's off" mockups (tap-grid vs wizard) were a *validation
-device*, not a shipped feature — the product ships **one** input. Chosen: **Variant B (the wizard)**;
-A's mockup is kept only as a fallback to show the nurse-in-charge.
+**Design decision recorded (updated):** the two "who's off" mockups (tap-grid A vs wizard B) were a
+*validation device*, not two shipped features — the product ships **one**. We initially leaned **B**
+(wizard) for tap-accuracy, but **flipped to A (the tap-grid)** for the real build: A's interactive
+mockup was already built, it mirrors the paper register, and it is the fastest way to put a working
+version in the nurse-in-charge's hands (which is how A-vs-B is ultimately settled). B's mockup is kept
+as a one-swap fallback.
 
 ## Next (as of 2026-06-05)
 
-**Immediate next action:** **W2b** — the "who's off" wizard input (Variant B): per nurse, mark
-requested days off and/or leave (with a type), build `DayOffRequest`/`LeaveEntry`, and pass them into
-the same `generate_week` call already wired in W2a. Then **W3** (team-management UI) and **W4**
-(real-phone access / PWA). Validate the live generate flow with the nurse-in-charge along the way.
+**Immediate next action:** **W3** — the team-management UI (add facility, add/remove/update nurse,
+wrapping the existing `store` functions), then **W4** (real-phone access / PWA "add to home screen").
+Put the live generate flow in front of the nurse-in-charge to validate W2 and to confirm her real
+leave categories (we kept all five engine types).
 
 **Still open (her earlier call may reopen it):** total over-staffing (Saturday 16/16 — balanced but
 high) remains the deferred **over-target** lever; revisit only if she later wants surplus staff rested

@@ -6,10 +6,13 @@ page renders the right data, and that bad input (unknown facility, unsaved week,
 malformed date) is a clean 404 rather than a stack trace.
 """
 
+import datetime
+
 import pytest
 from flask.testing import FlaskClient
 
-from app import cli
+from app import cli, store
+from engine import ShiftState
 from web import create_app
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
@@ -129,3 +132,32 @@ def test_generate_seam_holds_across_two_weeks(client: FlaskClient) -> None:
     second = client.post("/facility/Aranos/generate", data={"week": "2026-06-14"})
     assert second.status_code == 302
     assert "/facility/Aranos/week/2026-06-14" in second.headers["Location"]
+
+
+# --- W2b: the "who's off" input (requests + leave) ------------------------
+
+
+def test_generate_honours_a_requested_day_off(db: str, client: FlaskClient) -> None:
+    week = "2026-06-07"  # the next free Sunday (day index 0 = that Sunday)
+    resp = client.post(
+        "/facility/Aranos/generate",
+        data={"week": week, "off": f"RN1|{week}|requested"},
+    )
+    assert resp.status_code == 302
+    conn = store.connect(db)
+    roster = store.load_roster(conn, 1, datetime.date.fromisoformat(week))
+    conn.close()
+    assert roster.grid["RN1"][0] == ShiftState.REST_REQUESTED
+
+
+def test_generate_honours_leave(db: str, client: FlaskClient) -> None:
+    week = "2026-06-07"
+    resp = client.post(
+        "/facility/Aranos/generate",
+        data={"week": week, "off": f"RN1|{week}|leave:sick"},
+    )
+    assert resp.status_code == 302
+    conn = store.connect(db)
+    roster = store.load_roster(conn, 1, datetime.date.fromisoformat(week))
+    conn.close()
+    assert roster.grid["RN1"][0] == ShiftState.LEAVE
