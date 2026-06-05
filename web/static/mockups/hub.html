@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Aranos HC</title>
+    <!-- MOCKUP: static, no engine wiring. Reuses the W1 design vocabulary. -->
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="mockups.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="appbar">
+        <span class="title">🏥 Aranos HC</span>
+      </header>
+
+      <div class="screen">
+        <!-- This week, at a glance: reassurance that the posted week is fine. -->
+        <div class="card-lg">
+          <p class="eyebrow">This week</p>
+          <strong>Sun 31 May – Sat 6 Jun</strong>
+          <div class="coverage" aria-label="Coverage each day">
+            <div class="day"><span class="mark">✓</span>Sun 31</div>
+            <div class="day"><span class="mark">✓</span>Mon 1</div>
+            <div class="day"><span class="mark">✓</span>Tue 2</div>
+            <div class="day"><span class="mark">✓</span>Wed 3</div>
+            <div class="day"><span class="mark">✓</span>Thu 4</div>
+            <div class="day"><span class="mark">✓</span>Fri 5</div>
+            <div class="day"><span class="mark">✓</span>Sat 6</div>
+          </div>
+          <a class="btn btn-secondary" href="result.html">View roster</a>
+        </div>
+
+        <!-- The one job this screen exists for. -->
+        <a class="btn btn-primary" href="generate-week.html">
+          <span class="ico">➕</span>
+          <span>
+            Generate next week
+            <span class="sub">Week of Sun 7 Jun</span>
+          </span>
+        </a>
+
+        <div class="tiles">
+          <a class="tile" href="team.html">
+            <span class="ico">👥</span>
+            <span class="label">Team</span>
+            <span class="meta">18 staff</span>
+          </a>
+          <a class="tile" href="#">
+            <span class="ico">🗓️</span>
+            <span class="label">Past weeks</span>
+            <span class="meta">5 saved</span>
+          </a>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

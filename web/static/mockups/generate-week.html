@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Generate roster</title>
+    <!-- MOCKUP: static. Step 1 of the generate flow — confirm the week. -->
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="mockups.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="appbar">
+        <a class="back" href="hub.html" aria-label="Back">←</a>
+        <span class="title">Generate roster</span>
+      </header>
+
+      <div class="screen">
+        <p class="section-head">Which week?</p>
+
+        <!-- Defaults to the next un-rostered Sunday; she usually just confirms.
+             Changing it is an earlier/later tap — never a typed date. -->
+        <div class="stepper">
+          <button type="button" aria-label="Earlier week">−</button>
+          <div class="week">
+            <div class="range">Sun 7 – Sat 13 Jun</div>
+            <div class="note">Next week to roster</div>
+          </div>
+          <button type="button" aria-label="Later week">+</button>
+        </div>
+
+        <p class="muted">
+          Last week's duty carries over automatically — nobody will be scheduled
+          too many days in a row.
+        </p>
+      </div>
+
+      <!-- Primary action sits in thumb reach. Marking who's off comes next slice;
+           the happy path here goes straight to a generated week. -->
+      <div class="action-bar">
+        <a class="btn btn-secondary" href="generate-off-wizard.html" style="margin-bottom: 0.6rem">
+          <span class="ico">✈️</span> Leave &amp; day-off requests
+        </a>
+        <a class="btn btn-primary" href="result.html">
+          <span class="ico">✨</span> Generate roster
+        </a>
+      </div>
+    </div>
+  </body>
+</html>
