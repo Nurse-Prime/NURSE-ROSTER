@@ -445,12 +445,18 @@ All merged to `main` via the per-step PR pattern:
   rosters — B2 note). A test asserts removing a nurse leaves a *prior* saved week intact (the name is
   a snapshot). Two commits (add · edit/remove); 13 new web tests (**147 green**); black/ruff/mypy
   (`engine/ app/ web/`) clean; engine untouched.
-  - **Bulk midwife convenience** (extra commit, user-requested): a one-tap *Mark all as midwives* /
-    *Clear all* under the team list, for teams where the whole staff practises midwifery. New
-    `store.set_all_midwife` (one atomic `UPDATE`, returns the count; `KeyError` on unknown facility,
-    0 on an empty team) wrapped by `POST /facility/<name>/team/midwife` (`apply=all|none`). The flag
-    is still **inert in the engine** (the midwife floor is deferred) — this is correct labelling, not
-    a scheduling change. 4 store + 2 web tests (**153 green**).
+  - **Bulk "mark all as midwives" — built, then removed (2026-06-05).** A one-tap bulk action +
+    per-nurse 🤱 marker were added, then the nurse-in-charge flagged a real correctness bug:
+    **"midwife" is a female title** — a male practising midwifery is an **accoucheur** — so labelling
+    *everyone* (incl. men) "midwife" is wrong, and we don't collect gender yet to tell them apart. Per
+    her call ("drop the marker/title for now"), the bulk button, the `team_midwife` route, the
+    `store.set_all_midwife` helper, and the gendered team-list marker were all **removed**. What stays
+    is the **gender-neutral data**: the *"Practises midwifery"* checkbox on the add/edit forms (the
+    `is_midwife` boolean), which no view renders as a title. The proper **gendered-title feature
+    (midwife/accoucheur)** stays deferred to its own **spec-first** milestone — it needs a `gender`
+    field on the nurse + an `engine-spec.md` update + a derived `midwifery_title()` helper (see the
+    "midwife vs accoucheur" Out-of-scope note). Another [[nurse-in-charge-validation]] loop: real
+    feedback → corrected immediately. Net after removal: **147 green**; engine untouched.
 
 **Design decision recorded (updated):** the two "who's off" mockups (tap-grid A vs wizard B) were a
 *validation device*, not two shipped features — the product ships **one**. We initially leaned **B**

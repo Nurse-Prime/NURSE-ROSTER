@@ -571,10 +571,6 @@ thead .name-col {
   font-weight: 600;
 }
 
-.person-link .mw {
-  font-size: 1.1rem;
-}
-
 .person-link .chev {
   color: var(--muted);
   font-size: 1.3rem;
@@ -588,33 +584,4 @@ thead .name-col {
 
 .danger-form {
   margin-top: 0.8rem;
-}
-
-/* Bulk team actions (e.g. "mark all as midwives"): a compact button + a quiet
- * undo link, sitting between the team list and the add-nurse link. */
-.bulk-row {
-  display: flex;
-  align-items: center;
-  gap: 0.8rem;
-  margin-top: 0.7rem;
-}
-
-.bulk-row form {
-  margin: 0;
-}
-
-.bulk-row .btn {
-  width: auto;
-  min-height: 44px;
-  padding: 0.5rem 0.9rem;
-}
-
-.link-btn {
-  background: none;
-  border: none;
-  font: inherit;
-  color: var(--muted);
-  text-decoration: underline;
-  padding: 0.5rem 0.2rem;
-  cursor: pointer;
 }

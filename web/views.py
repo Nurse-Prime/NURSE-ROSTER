@@ -229,20 +229,6 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     return redirect(url_for("pages.facility", name=name))
 
 
-@bp.route("/facility/<name>/team/midwife", methods=["POST"])
-def team_midwife(name: str) -> ResponseReturnValue:
-    """Mark every nurse as practising midwifery (``apply=all``) or clear it for all.
-
-    A one-tap convenience for maternity-heavy teams. The flag is data/labelling
-    today — no scheduling rule reads it yet (the midwife floor is deferred) — so
-    this changes how the team reads, not the rosters the engine produces.
-    """
-    fac = _load_facility_or_404(name)
-    is_midwife = request.form.get("apply") == "all"
-    store.set_all_midwife(get_connection(), fac.id, is_midwife)
-    return redirect(url_for("pages.facility", name=name))
-
-
 def _find_nurse_or_404(facility: store.StoredFacility, name: str) -> Nurse:
     """Return the named nurse from a loaded facility, or abort with a 404."""
     for nurse in facility.nurses:
