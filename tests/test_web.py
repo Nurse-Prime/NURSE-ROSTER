@@ -161,3 +161,69 @@ def test_parse_off_entries_rejects_malformed_input() -> None:
     # clean 400 (HTTPException), never a crash.
     with pytest.raises(HTTPException):
         _parse_off_entries(["not-a-valid-entry"])
+
+
+# --- W3: team management (create facility, add nurse) ----------------------
+
+
+def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new", data={"name": "Outapi", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code == 302
+    assert "/facility/Outapi" in resp.headers["Location"]
+    # The new (empty) facility shows on its page and on the home list.
+    page = client.get("/facility/Outapi")
+    assert page.status_code == 200
+    assert "No nurses yet" in page.get_data(as_text=True)
+    assert b"Outapi" in client.get("/").data
+
+
+def test_create_facility_duplicate_name_is_friendly(client: FlaskClient) -> None:
+    # "Aranos" already exists (the fixture) — a plain message, no 500/stack trace.
+    resp = client.post(
+        "/facility/new", data={"name": "Aranos", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code == 200
+    assert b"already exists" in resp.data
+
+
+def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new", data={"name": "  ", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code == 200
+    assert b"enter a facility name" in resp.data.lower()
+
+
+def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/add",
+        data={"nurse_name": "New Nurse", "rank": "EN", "midwife": "on"},
+    )
+    assert resp.status_code == 302
+    assert "/facility/Aranos" in resp.headers["Location"]
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "New Nurse" in body
+    assert "7 staff" in body  # the seeded six plus this one
+
+
+def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
+    # "SRN1" is already on the team — friendly message, no crash.
+    resp = client.post(
+        "/facility/Aranos/team/add", data={"nurse_name": "SRN1", "rank": "EN"}
+    )
+    assert resp.status_code == 200
+    assert b"already has a nurse" in resp.data
+
+
+def test_add_nurse_without_rank_is_rejected(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/add", data={"nurse_name": "No Rank", "rank": ""}
+    )
+    assert resp.status_code == 200
+    assert b"choose a rank" in resp.data
+
+
+def test_add_nurse_to_unknown_facility_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Nope/team/add").status_code == 404

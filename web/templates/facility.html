@@ -12,14 +12,21 @@
 
   <section>
     <h2>Team &mdash; {{ facility.nurses | length }} staff</h2>
-    <ul class="team">
-      {% for nurse in facility.nurses %}
-        <li>
-          <span class="rank">{{ nurse.rank.value }}</span>
-          {{ nurse.name }}
-        </li>
-      {% endfor %}
-    </ul>
+    {% if facility.nurses %}
+      <ul class="team">
+        {% for nurse in facility.nurses %}
+          <li>
+            <span class="rank">{{ nurse.rank.value }}</span>
+            {{ nurse.name }}
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="empty">No nurses yet.</p>
+    {% endif %}
+    <a class="add-link" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
+      <span aria-hidden="true">＋</span> Add nurse
+    </a>
   </section>
 
   <section>

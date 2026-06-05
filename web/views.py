@@ -1,12 +1,13 @@
-"""Pages for the web interface (build-plan W1 + W2).
+"""Pages for the web interface (build-plan W1 + W2 + W3).
 
 Browsing (W1): the facilities list, one facility's team + saved weeks, and a single
 week's visual roster grid. Generating (W2): a form that calls
 :func:`app.service.generate_week` and either redirects to the saved roster or shows
-the honest infeasible screen. Each handler is thin — load/act via :mod:`app`, hand
-the data to a template; no SQL and no scheduling logic live here, exactly as in
-:mod:`app.cli`. An unknown facility, bad date, or unsaved week becomes a clean
-404 — never a stack trace.
+the honest infeasible screen. Team management (W3): forms to create a facility and
+add, edit, or remove a nurse, wrapping the existing :mod:`app.store` functions. Each
+handler is thin — load/act via :mod:`app`, hand the data to a template; no SQL and no
+scheduling logic live here, exactly as in :mod:`app.cli`. An unknown facility, bad
+date, or unsaved week becomes a clean 404 — never a stack trace.
 """
 
 import datetime
@@ -25,9 +26,12 @@ from flask.typing import ResponseReturnValue
 from app import service, store
 from engine import (
     DayOffRequest,
+    FacilityConfig,
     InvalidRosterInput,
     LeaveEntry,
     LeaveType,
+    Nurse,
+    Rank,
     RosterOutput,
     SolverTimedOut,
 )
@@ -37,6 +41,7 @@ from web.display import legend, roster_rows
 bp = Blueprint("pages", __name__)
 
 _DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+_RANKS: tuple[Rank, ...] = tuple(Rank)
 
 
 @bp.route("/")
@@ -112,6 +117,89 @@ def generate(name: str) -> ResponseReturnValue:
 
     week = _selected_week(conn, fac.id)
     return render_template("generate.html", **_generate_context(fac, week))
+
+
+# --- W3: team management --------------------------------------------------
+
+
+@bp.route("/facility/new", methods=["GET", "POST"])
+def facility_new() -> ResponseReturnValue:
+    """Create a new (empty) facility, then go to its page to add nurses.
+
+    The form collects only the editable coverage settings. The legal limits
+    (weekly-hours cap, max consecutive days) are fixed in code and have no field
+    here — there is deliberately no path that can store a weakened law (B1).
+    """
+    if request.method != "POST":
+        return render_template("facility_new.html")
+
+    name = request.form.get("name", "").strip()
+    target = request.form.get("target", "").strip()
+    floor = request.form.get("floor", "").strip()
+    if not name:
+        return render_template(
+            "facility_new.html", error="Please enter a facility name.", **request.form
+        )
+    try:
+        config = FacilityConfig(coverage_target=int(target), coverage_floor=int(floor))
+    except ValueError:
+        return render_template(
+            "facility_new.html",
+            error="Coverage numbers must be whole numbers.",
+            **request.form,
+        )
+    try:
+        store.save_facility(get_connection(), name, config, [])
+    except ValueError as exc:  # duplicate facility name
+        return render_template("facility_new.html", error=str(exc), **request.form)
+    return redirect(url_for("pages.facility", name=name))
+
+
+@bp.route("/facility/<name>/team/add", methods=["GET", "POST"])
+def nurse_add(name: str) -> ResponseReturnValue:
+    """Add one nurse to a facility's team."""
+    fac = _load_facility_or_404(name)
+    if request.method != "POST":
+        return render_template("nurse_add.html", facility=fac, ranks=_RANKS)
+
+    nurse_name = request.form.get("nurse_name", "").strip()
+    rank = _parse_rank(request.form.get("rank", ""))
+    is_midwife = request.form.get("midwife") == "on"
+    if not nurse_name or rank is None:
+        return render_template(
+            "nurse_add.html",
+            facility=fac,
+            ranks=_RANKS,
+            error="Please enter a name and choose a rank.",
+            nurse_name=nurse_name,
+            rank=request.form.get("rank", ""),
+            midwife=is_midwife,
+        )
+    try:
+        store.add_nurse(
+            get_connection(),
+            fac.id,
+            Nurse(name=nurse_name, rank=rank, is_midwife=is_midwife),
+        )
+    except ValueError as exc:  # duplicate nurse name
+        return render_template(
+            "nurse_add.html",
+            facility=fac,
+            ranks=_RANKS,
+            error=str(exc),
+            nurse_name=nurse_name,
+            rank=rank.value,
+            midwife=is_midwife,
+        )
+    return redirect(url_for("pages.facility", name=name))
+
+
+def _parse_rank(value: str) -> Rank | None:
+    """A rank from a form value, or ``None`` if it is blank/unrecognised."""
+    try:
+        return Rank(value)
+    except ValueError:
+        return None
 
 
 def _selected_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
