@@ -41,9 +41,9 @@ def generate_week(
 
     Returns the engine's result unchanged: a ``RosterOutput`` (which is
     persisted) or an ``InfeasibleResult`` (which is not — there is no legal week
-    to store). Raises ``KeyError`` if the facility is unknown, and ``ValueError``
-    if a roster for this week already exists (an approved week is never silently
-    overwritten).
+    to store). Raises ``KeyError`` if the facility is unknown, and
+    ``store.RosterExistsError`` if a roster for this week already exists (an
+    approved week is never silently overwritten).
     """
     facility = store.load_facility(conn, facility_id)  # KeyError if unknown
     _ensure_week_free(conn, facility_id, week_start)
@@ -93,7 +93,7 @@ def _ensure_week_free(
         store.load_roster(conn, facility_id, week_start)
     except KeyError:
         return  # no roster yet — good to proceed
-    raise ValueError(
+    raise store.RosterExistsError(
         f"a roster for the week of {week_start.isoformat()} already exists "
         f"for facility {facility_id}"
     )

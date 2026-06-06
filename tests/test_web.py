@@ -15,8 +15,8 @@ from flask.testing import FlaskClient
 from werkzeug.exceptions import HTTPException
 
 import web
-from app import cli
-from engine import DayOffRequest, LeaveType
+from app import cli, store
+from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
 from web import create_app
 from web.views import _parse_off_entries
 
@@ -359,3 +359,56 @@ def test_icon_assets_exist() -> None:
     icons = _STATIC / "icons"
     for name in ("icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"):
         assert (icons / name).is_file(), f"missing icon asset: {name}"
+
+
+# --- Form correctness: validation errors, the floor guard, no 500 on splat ---
+
+
+def test_generate_shows_real_validation_error_not_already_done(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A genuine validation error must surface, not be masked as 'already done'.
+
+    Regression: InvalidRosterInput is a ValueError, and the duplicate-week handler
+    (`except ValueError`) used to catch it first, telling the nurse the week was
+    already generated when really her facility config was invalid.
+    """
+    db = str(tmp_path / "bad.db")
+    conn = store.connect(db)
+    # floor > target is invalid; FacilityConfig has no construction guard, so this
+    # only fails at solve time as InvalidRosterInput.
+    store.save_facility(
+        conn,
+        "Bad",
+        FacilityConfig(coverage_target=2, coverage_floor=5),
+        [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN), Nurse("EN2", Rank.EN)],
+    )
+    conn.close()
+    client = create_app(db).test_client()
+
+    resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
+    body = resp.get_data(as_text=True)
+    assert "already done" not in body
+    assert "coverage_floor" in body  # the actual validation message reached the user
+
+
+def test_facility_new_rejects_floor_above_target(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new", data={"name": "TooHigh", "target": "2", "floor": "5"}
+    )
+    assert resp.status_code == 200  # form re-shown, not a redirect
+    assert "can&#39;t be higher" in resp.get_data(as_text=True)
+    # The facility was not created.
+    assert client.get("/facility/TooHigh").status_code == 404
+
+
+def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None:
+    """A form field named like a template kwarg must not 500 the handler.
+
+    Regression: render_template(..., error=..., **request.form) raised TypeError
+    ('multiple values for keyword') when the POST carried a field named 'error'.
+    """
+    resp = client.post(
+        "/facility/new",
+        data={"name": "SplatTest", "target": "4", "floor": "3", "error": "boom"},
+    )
+    assert resp.status_code != 500
+    assert client.get("/facility/SplatTest").status_code == 200  # created cleanly

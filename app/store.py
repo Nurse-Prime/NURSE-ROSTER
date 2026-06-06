@@ -19,6 +19,17 @@ from dataclasses import dataclass
 from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 
+
+class RosterExistsError(ValueError):
+    """Raised when saving a week a facility already has — never overwrite silently.
+
+    A subclass of ``ValueError`` so existing ``except ValueError`` callers still
+    catch it, but a distinct type so a caller (e.g. the web layer) can tell "this
+    week is already saved" apart from a malformed-input ``ValueError`` and show the
+    right message instead of conflating the two.
+    """
+
+
 # ---------------------------------------------------------------------------
 # Schema
 # ---------------------------------------------------------------------------
@@ -245,11 +256,11 @@ def save_roster(
 ) -> int:
     """Persist a generated week for a facility; return the new roster id.
 
-    Raises ``KeyError`` if the facility is unknown, or ``ValueError`` if a roster
-    for that week already exists — we never silently overwrite an approved week.
-    The grid drives the write; ``weekly_hours`` and ``ending_streak`` are looked
-    up per nurse, so any key mismatch surfaces immediately rather than persisting
-    a half-populated week.
+    Raises ``KeyError`` if the facility is unknown, or ``RosterExistsError`` if a
+    roster for that week already exists — we never silently overwrite an approved
+    week. The grid drives the write; ``weekly_hours`` and ``ending_streak`` are
+    looked up per nurse, so any key mismatch surfaces immediately rather than
+    persisting a half-populated week.
     """
     _require_facility(conn, facility_id)
     try:
@@ -283,7 +294,7 @@ def save_roster(
                 ],
             )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(
+        raise RosterExistsError(
             f"a roster for the week of {output.week_start.isoformat()} "
             f"already exists for facility {facility_id}"
         ) from exc

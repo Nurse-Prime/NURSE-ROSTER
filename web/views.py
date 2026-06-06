@@ -136,11 +136,14 @@ def generate(name: str) -> ResponseReturnValue:
         requests, leave = _parse_off_entries(request.form.getlist("off"))
         try:
             result = service.generate_week(conn, fac.id, week, requests, leave)
-        except ValueError:  # a roster for this week already exists
+        except store.RosterExistsError:  # this week is already generated
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
             )
         except (InvalidRosterInput, SolverTimedOut) as exc:
+            # InvalidRosterInput is a ValueError too, so it MUST be caught here and
+            # not above — otherwise a real validation error (e.g. a bad config) is
+            # mis-shown to the nurse as "this week is already done".
             return render_template(
                 "generate.html", **_generate_context(fac, week, error=str(exc))
             )
@@ -171,22 +174,33 @@ def facility_new() -> ResponseReturnValue:
     name = request.form.get("name", "").strip()
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
+
+    def reshow(error: str) -> str:
+        """Re-render the form with an error and the values the user typed.
+
+        Fields are passed explicitly (never ``**request.form``): a form key that
+        collides with a keyword like ``error`` would otherwise crash the handler.
+        """
+        return render_template(
+            "facility_new.html", error=error, name=name, target=target, floor=floor
+        )
+
     if not name:
-        return render_template(
-            "facility_new.html", error="Please enter a facility name.", **request.form
-        )
+        return reshow("Please enter a facility name.")
     try:
-        config = FacilityConfig(coverage_target=int(target), coverage_floor=int(floor))
+        target_n, floor_n = int(target), int(floor)
     except ValueError:
-        return render_template(
-            "facility_new.html",
-            error="Coverage numbers must be whole numbers.",
-            **request.form,
-        )
+        return reshow("Coverage numbers must be whole numbers.")
+    if floor_n < 1:
+        return reshow("The minimum staff per shift must be at least 1.")
+    if floor_n > target_n:
+        return reshow("The minimum can't be higher than the target.")
+
+    config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
     try:
         store.save_facility(get_connection(), name, config, [])
     except ValueError as exc:  # duplicate facility name
-        return render_template("facility_new.html", error=str(exc), **request.form)
+        return reshow(str(exc))
     return redirect(url_for("pages.facility", name=name))
 
 
