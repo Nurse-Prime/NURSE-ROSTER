@@ -29,10 +29,10 @@ process · **P2** security / data-integrity / architecture · **P3** tests / pol
 | # | Finding | File(s) | Status |
 |---|---------|---------|--------|
 | 7 | No WAL journal mode — web layer hits "database is locked" under concurrency | `app/store.py` | **[fixed]** |
-| 8 | No CSRF / security headers — risky once tunnelled (delete-nurse via cross-origin POST) | `web/__init__.py` | **[fixed]** headers + Origin check on POSTs (token framework still a milestone) |
+| 8 | No CSRF / security headers — risky once tunnelled (delete-nurse via cross-origin POST) | `web/__init__.py` | **[fixed]** security headers + Origin check + a stateless double-submit CSRF token on every mutating form |
 | 9 | No schema migration (`CREATE TABLE IF NOT EXISTS`, no `user_version`) — a future column silently breaks existing DBs | `app/store.py` | **[fixed]** `user_version` + migration scaffold |
 | 10 | `/sw.js` served without `Cache-Control: no-cache` — stale shell behind a proxy | `web/views.py` | **[fixed]** |
-| 11 | Objective is a single weighted sum, not lexicographic — spec's "≫" priority only approximate; bites at large pool sizes; validated only on the 18-nurse Aranos week | `engine/objective.py` | **[milestone]** documented now; hierarchical optimization is its own milestone |
+| 11 | Objective is a single weighted sum, not lexicographic — spec's "≫" priority only approximate; bites at large pool sizes; validated only on the 18-nurse Aranos week | `engine/objective.py` | **[milestone]** investigated: strict-lexicographic weights scale ~N⁴ (10¹⁰⁺ coefficients) and multi-solve is ~7× slower — both risk the validated engine for a problem that can't occur at real facility sizes. Documented in code; proper fix (hierarchical solve) scheduled, not rushed |
 
 ## P3 — tests
 
@@ -50,5 +50,5 @@ process · **P2** security / data-integrity / architecture · **P3** tests / pol
   language(s) and content — a real milestone, not a code-only fix. **[milestone]**
 - **Clinical-SRN model + SRN `0` paid-hours display.** Already in build-plan as
   spec-first deferrals. **[milestone]**
-- **Lexicographic objective** (see #11). **[milestone]**
-- **Full CSRF token framework** (beyond the Origin check shipped here). **[milestone]**
+- **Lexicographic objective** (see #11) — investigated and deliberately not rushed;
+  proper fix is a hierarchical solve, scheduled for if/when a facility size needs it. **[milestone]**

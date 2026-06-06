@@ -125,8 +125,10 @@ python -m app add-nurse "Aranos HC" "C.C. Saul"     --rank EN
 python -m app list-facilities
 python -m app team "Aranos HC"
 
-# Keep the team current: fix a mistyped rank, or remove someone who has left.
+# Keep the team current: fix a mistyped rank, rename, or remove someone who has left.
 python -m app update-nurse "Aranos HC" "C.C. Saul" --rank RN
+# Rename migrates the name across stored rosters, so the carry-over streak is kept.
+python -m app rename-nurse "Aranos HC" "C.C. Saul" "C.C. Shaanika"
 python -m app remove-nurse "Aranos HC" "C.C. Saul"
 
 # 3. Generate a week (must start on a Sunday). Optional: pinned days off and leave.

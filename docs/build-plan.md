@@ -504,10 +504,19 @@ fixed the well-scoped P0–P2 items, each its own small commit with tests:
   next week's Sunday rest through the real engine), an engine timeout test, an H6 check with teeth,
   and the always-green zombie test removed.
 
-**Deliberately deferred (milestones, recorded in review-findings.md):** a safe `rename_nurse` (the
-correct fix for the carry-over footgun, but it un-defers the documented B2 deferral and adds CLI+web
-surface — left for the user's go-ahead); a lexicographic objective (#11); a full CSRF token scheme;
-and i18n.
+**Then completed on the user's explicit "complete the work" go-ahead:**
+- **Safe `rename_nurse`** (review #3) — `store.rename_nurse` migrates the name across `nurse` +
+  `roster_nurse` + `roster_cell` atomically, so the carry-over seam survives a rename (a remove +
+  re-add would silently zero the streak). Exposed via CLI `rename-nurse` and the team edit form. This
+  un-defers the B2 rename deferral, now that it is done correctly (with stored-roster migration).
+- **Full CSRF** (review #8) — a stateless double-submit token on every mutating form, layered over
+  the Origin check.
+
+**Still deferred (milestones, recorded in review-findings.md):**
+- **Lexicographic objective (#11)** — investigated, deliberately not rushed: strict weights scale ~N⁴
+  and multi-solve is ~7× slower, both risking the validated engine for a problem that can't occur at
+  real facility sizes. Proper fix (hierarchical solve) scheduled for if/when a facility needs it.
+- **i18n** — needs the user's language(s) and translated content (see Next).
 
 ---
 
@@ -530,9 +539,10 @@ decides what ships next; the [[nurse-in-charge-validation]] loop is authoritativ
   `engine-spec.md` update + a derived `midwifery_title()` helper).
 - **Hosting / accounts / payments** — still deferred per the v1 guardrails; needed before any
   unsupervised real-world use beyond a LAN/tunnel demo.
-- **From the review (see review-findings.md):** a safe `rename_nurse` (closes the carry-over footgun
-  properly), a lexicographic objective (#11), a full CSRF token scheme, and **i18n** — the brief's
-  users "read little English", yet all UI text is English-only with no translation path.
+- **From the review (see review-findings.md):** the lexicographic objective (#11, investigated and
+  deferred), and **i18n** — the brief's users "read little English", yet all UI text is English-only
+  with no translation path. i18n is the one item genuinely blocked on the user: it needs the target
+  language(s) and who supplies the translated strings.
 
 See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
 
