@@ -61,22 +61,26 @@ def service_worker() -> ResponseReturnValue:
     """Serve the service worker from the root scope.
 
     A service worker only controls URLs beneath its own path, so it must live at
-    ``/sw.js`` (not Flask's ``/static/…``) to control the whole app.
+    ``/sw.js`` (not Flask's ``/static/…``) to control the whole app. Served
+    ``no-cache`` so a deployed worker update is revalidated and reaches browsers
+    promptly rather than being pinned by an intermediary cache.
     """
-    assert current_app.static_folder is not None
-    return send_from_directory(
-        current_app.static_folder, "sw.js", mimetype="text/javascript"
-    )
+    static = current_app.static_folder
+    if static is None:  # never None for a normal app; a plain abort beats an assert
+        abort(500)  # (asserts are stripped under `python -O`, leaving a TypeError)
+    resp = send_from_directory(static, "sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @bp.route("/manifest.webmanifest")
 def manifest() -> ResponseReturnValue:
     """Serve the web app manifest with its correct media type."""
-    assert current_app.static_folder is not None
+    static = current_app.static_folder
+    if static is None:
+        abort(500)
     return send_from_directory(
-        current_app.static_folder,
-        "manifest.webmanifest",
-        mimetype="application/manifest+json",
+        static, "manifest.webmanifest", mimetype="application/manifest+json"
     )
 
 

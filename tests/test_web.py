@@ -339,6 +339,13 @@ def test_service_worker_served_at_root_scope(bare_client: FlaskClient) -> None:
     assert "fetch" in body
 
 
+def test_service_worker_is_served_no_cache(bare_client: FlaskClient) -> None:
+    # A pinned (cached) worker would stop shell updates reaching the browser.
+    resp = bare_client.get("/sw.js")
+    assert resp.status_code == 200
+    assert "no-cache" in resp.headers.get("Cache-Control", "")
+
+
 def test_offline_page_renders(bare_client: FlaskClient) -> None:
     resp = bare_client.get("/offline")
     assert resp.status_code == 200
