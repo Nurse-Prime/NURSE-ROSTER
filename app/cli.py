@@ -16,8 +16,10 @@ Commands::
                                         [--leave "NAME:START:END[:TYPE]" ...]
     show FACILITY --week YYYY-MM-DD
 
-A facility is referred to by name. Exit code: 0 on success, 1 when a week is
-infeasible (a valid answer, but no roster produced), 2 on a usage/data error.
+A facility is referred to by name. Exit codes: 0 success; 1 the week is infeasible
+(a valid answer, no roster produced); 2 a usage/data error the user can fix; 3 the
+solver timed out (the week may still be solvable — retry); 4 an unexpected internal
+or database error. A nurse never sees a Python traceback.
 """
 
 import argparse
@@ -44,20 +46,44 @@ _CELL: int = 5
 
 # Exit codes
 _OK = 0
-_INFEASIBLE = 1
-_USER_ERROR = 2
+_INFEASIBLE = 1  # a valid answer: the week cannot be staffed legally
+_USER_ERROR = 2  # bad usage or data the user can fix
+_TIMEOUT = 3  # the solver ran out of time (the week may still be solvable)
+_INTERNAL = 4  # an unexpected internal/database error — never a stack trace
 
 
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments, run one command, and return a process exit code."""
     args = _build_parser().parse_args(argv)
-    conn = store.connect(args.db)
+    try:
+        conn = store.connect(args.db)
+    except sqlite3.OperationalError as exc:
+        print(f"Error: could not open the database ({exc}).", file=sys.stderr)
+        return _INTERNAL
     try:
         return _dispatch(conn, args)
-    except (KeyError, ValueError, InvalidRosterInput, SolverTimedOut) as exc:
-        # A nurse must never see a stack trace — surface the cause in plain text.
+    except (KeyError, ValueError, InvalidRosterInput) as exc:
+        # Bad input or unknown data — the user's to fix. Never a stack trace.
         print(f"Error: {_message(exc)}", file=sys.stderr)
         return _USER_ERROR
+    except SolverTimedOut as exc:
+        # Distinct from a user error: the week may be solvable; the solver simply ran
+        # out of time, so a caller/script can retry rather than treat it as bad input.
+        print(f"Error: {exc}", file=sys.stderr)
+        return _TIMEOUT
+    except sqlite3.OperationalError as exc:
+        # e.g. "database is locked" — another process holds the file. Plain hint,
+        # not a traceback.
+        print(
+            f"Error: could not access the database ({exc}). "
+            "Is it open in another window? Wait a moment and retry.",
+            file=sys.stderr,
+        )
+        return _INTERNAL
+    except Exception as exc:
+        # Last-resort guard so a nurse never sees a Python traceback.
+        print(f"Error: unexpected internal error: {exc}", file=sys.stderr)
+        return _INTERNAL
     finally:
         conn.close()
 

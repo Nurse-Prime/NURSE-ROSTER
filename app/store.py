@@ -138,6 +138,10 @@ def connect(db_path: str) -> sqlite3.Connection:
     """
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON")
+    # WAL lets one writer and many readers share the file without blocking. The web
+    # layer runs several requests against one DB; DELETE-mode journaling (the default)
+    # would throw "database is locked" under that. No-op for an in-memory DB.
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(_SCHEMA)
     conn.commit()
     return conn
