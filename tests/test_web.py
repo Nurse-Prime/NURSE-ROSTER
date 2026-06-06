@@ -407,6 +407,31 @@ def test_facility_new_rejects_floor_above_target(client: FlaskClient) -> None:
     assert client.get("/facility/TooHigh").status_code == 404
 
 
+def test_security_headers_on_every_response(bare_client: FlaskClient) -> None:
+    resp = bare_client.get("/")
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "SAMEORIGIN"
+    assert "default-src 'self'" in resp.headers.get("Content-Security-Policy", "")
+
+
+def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new",
+        data={"name": "Evil", "target": "4", "floor": "3"},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert resp.status_code == 403
+    assert client.get("/facility/Evil").status_code == 404  # not created
+
+
+def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
+    # The test client sends no Origin header — treated as same-origin, so allowed.
+    resp = client.post(
+        "/facility/new", data={"name": "OkFac", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code in (200, 302)
+
+
 def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None:
     """A form field named like a template kwarg must not 500 the handler.
 
