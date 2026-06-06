@@ -45,9 +45,11 @@ process · **P2** security / data-integrity / architecture · **P3** tests / pol
 
 ## Product-level — deferred milestones (not faked)
 
-- **i18n / English-only UI.** The brief says users "read little English," yet all
-  errors/labels/confirms are English with no translation path. Needs her actual
-  language(s) and content — a real milestone, not a code-only fix. **[milestone]**
+- **i18n / multilingual UI.** **[done]** Dependency-free catalog (`web/i18n.py`) + a
+  `t()` helper + a per-device **English / Afrikaans** toggle; every UI surface
+  translated. The **Afrikaans is a first draft for the nurse-in-charge to correct**
+  (terms flagged `# review` in the catalog). Remaining English (follow-ups): deep
+  store/engine exception text and `strftime` date abbreviations.
 - **Clinical-SRN model + SRN `0` paid-hours display.** Already in build-plan as
   spec-first deferrals. **[milestone]**
 - **Lexicographic objective** (see #11) — investigated and deliberately not rushed;

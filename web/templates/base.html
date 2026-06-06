@@ -31,8 +31,17 @@
   <body>
     <header class="topbar">
       <a class="home-link" href="{{ url_for('pages.facilities') }}">
-        <span aria-hidden="true">🏥</span> Rosters
+        <span aria-hidden="true">🏥</span> {{ t('nav.brand') }}
       </a>
+      <nav class="lang-switch" aria-label="{{ t('lang.label') }}">
+        {% for code, label in languages.items() %}
+          {%- if code == current_lang -%}
+            <span class="lang-current" aria-current="true">{{ label }}</span>
+          {%- else -%}
+            <a href="{{ url_for('pages.set_language', code=code) }}">{{ label }}</a>
+          {%- endif -%}
+        {% endfor %}
+      </nav>
     </header>
     <main>{% block content %}{% endblock %}</main>
   </body>

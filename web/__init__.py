@@ -15,8 +15,11 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, request
 
+from web import i18n
 from web.db import close_connection
 from web.views import bp
+
+_LANG_COOKIE = "lang"
 
 _DEFAULT_DB = "roster.db"
 _CSRF_COOKIE = "csrf_token"
@@ -60,6 +63,7 @@ def create_app(db_path: str | None = None) -> Flask:
         token the server also set as a cookie; an attacker can neither read the
         victim's cookie nor forge a matching field. No server session needed.
         """
+        g.lang = i18n.normalise_lang(request.cookies.get(_LANG_COOKIE))
         g.csrf_token = request.cookies.get(_CSRF_COOKIE) or secrets.token_urlsafe(32)
         if request.method not in _WRITE_METHODS:
             return
@@ -85,8 +89,14 @@ def create_app(db_path: str | None = None) -> Flask:
         return response
 
     @app.context_processor
-    def _inject_csrf_token() -> dict[str, object]:
-        """Expose ``csrf_token()`` to templates so forms can embed the token."""
-        return {"csrf_token": lambda: getattr(g, "csrf_token", "")}
+    def _inject_template_globals() -> dict[str, object]:
+        """Expose the CSRF token and the i18n helpers to every template."""
+        lang = getattr(g, "lang", i18n.DEFAULT_LANG)
+        return {
+            "csrf_token": lambda: getattr(g, "csrf_token", ""),
+            "t": lambda key: i18n.translate(key, lang),
+            "current_lang": lang,
+            "languages": i18n.LANGUAGES,
+        }
 
     return app

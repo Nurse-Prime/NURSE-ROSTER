@@ -12,11 +12,13 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 
 import datetime
 import sqlite3
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
     abort,
     current_app,
+    g,
     redirect,
     render_template,
     request,
@@ -37,13 +39,14 @@ from engine import (
     RosterOutput,
     SolverTimedOut,
 )
+from web import i18n
 from web.db import get_connection
 from web.display import legend, roster_rows
 
 bp = Blueprint("pages", __name__)
 
-_DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 _RANKS: tuple[Rank, ...] = tuple(Rank)
+_LANG_COOKIE = "lang"
 
 
 @bp.route("/")
@@ -90,6 +93,29 @@ def offline() -> str:
     return render_template("offline.html")
 
 
+@bp.route("/language/<code>")
+def set_language(code: str) -> ResponseReturnValue:
+    """Set the UI language (a cookie) and return to the page the user came from.
+
+    Only a supported code is stored. The redirect target is restricted to this
+    host (never an off-site Referer) to avoid an open redirect.
+    """
+    ref = request.referrer
+    if ref and urlsplit(ref).netloc == request.host:
+        target = ref
+    else:
+        target = url_for("pages.facilities")
+    response = redirect(target)
+    response.set_cookie(
+        _LANG_COOKIE,
+        i18n.normalise_lang(code),
+        max_age=31_536_000,  # remember the choice for a year
+        samesite="Lax",
+        httponly=True,
+    )
+    return response
+
+
 @bp.route("/facility/<name>")
 def facility(name: str) -> str:
     """One facility: its team and the weeks it has saved rosters for."""
@@ -115,7 +141,7 @@ def roster(name: str, week: str) -> str:
         roster=stored,
         days=[
             (name, (week_start + datetime.timedelta(days=i)).day)
-            for i, name in enumerate(_DAY_NAMES)
+            for i, name in enumerate(i18n.day_names(g.lang))
         ],
         rows=roster_rows(stored.grid, stored.weekly_hours),
         legend=legend(),
@@ -190,15 +216,15 @@ def facility_new() -> ResponseReturnValue:
         )
 
     if not name:
-        return reshow("Please enter a facility name.")
+        return reshow(i18n.translate("error.enter_name", g.lang))
     try:
         target_n, floor_n = int(target), int(floor)
     except ValueError:
-        return reshow("Coverage numbers must be whole numbers.")
+        return reshow(i18n.translate("error.numbers_whole", g.lang))
     if floor_n < 1:
-        return reshow("The minimum staff per shift must be at least 1.")
+        return reshow(i18n.translate("error.floor_min", g.lang))
     if floor_n > target_n:
-        return reshow("The minimum can't be higher than the target.")
+        return reshow(i18n.translate("error.floor_gt_target", g.lang))
 
     config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
     try:
@@ -223,7 +249,7 @@ def nurse_add(name: str) -> ResponseReturnValue:
             "nurse_add.html",
             facility=fac,
             ranks=_RANKS,
-            error="Please enter a name and choose a rank.",
+            error=i18n.translate("error.name_and_rank", g.lang),
             nurse_name=nurse_name,
             rank=request.form.get("rank", ""),
             midwife=is_midwife,
@@ -271,15 +297,16 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
 
     rank = _parse_rank(request.form.get("rank", ""))
     is_midwife = request.form.get("midwife") == "on"
-    new_name = request.form.get("nurse_name", "").strip()
+    # An empty name field means "keep the current name" (a rank-only edit).
+    new_name = request.form.get("nurse_name", "").strip() or nurse
 
     def reshow(error: str) -> str:
         return render_template(
             "nurse_edit.html", facility=fac, nurse=current, ranks=_RANKS, error=error
         )
 
-    if rank is None or not new_name:
-        return reshow("Please enter a name and choose a rank.")
+    if rank is None:
+        return reshow(i18n.translate("error.choose_rank", g.lang))
 
     target = nurse
     if new_name != nurse:
@@ -335,13 +362,14 @@ def _generate_context(
 ) -> dict[str, object]:
     """Context for the generate form: the week, its stepper neighbours, and the
     team × dated-days grid the "who's off" input is built from."""
+    day_names = i18n.day_names(g.lang)
     days = [
         (
-            _DAY_NAMES[i],
+            day_names[i],
             (week + datetime.timedelta(days=i)).day,
             (week + datetime.timedelta(days=i)).isoformat(),
         )
-        for i in range(len(_DAY_NAMES))
+        for i in range(len(day_names))
     ]
     return {
         "facility": facility,

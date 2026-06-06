@@ -7,11 +7,11 @@
     class="btn btn-primary"
     href="{{ url_for('pages.generate', name=facility.name) }}"
   >
-    <span aria-hidden="true">➕</span> Generate next week
+    <span aria-hidden="true">➕</span> {{ t('action.generate_next') }}
   </a>
 
   <section>
-    <h2>Team &mdash; {{ facility.nurses | length }} staff</h2>
+    <h2>{{ t('team.heading') }} &mdash; {{ facility.nurses | length }} {{ t('team.staff') }}</h2>
     {% if facility.nurses %}
       <ul class="team">
         {% for nurse in facility.nurses %}
@@ -28,16 +28,16 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="empty">No nurses yet.</p>
+      <p class="empty">{{ t('team.empty') }}</p>
     {% endif %}
 
     <a class="add-link" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
-      <span aria-hidden="true">＋</span> Add nurse
+      <span aria-hidden="true">＋</span> {{ t('action.add_nurse') }}
     </a>
   </section>
 
   <section>
-    <h2>Saved weeks</h2>
+    <h2>{{ t('saved_weeks.heading') }}</h2>
     {% if weeks %}
       <ul class="cards">
         {% for week in weeks %}
@@ -45,13 +45,13 @@
             <a
               href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}"
             >
-              Week of {{ week.strftime('%a %d %b %Y') }}
+              {{ t('week.of') }} {{ week.strftime('%a %d %b %Y') }}
             </a>
           </li>
         {% endfor %}
       </ul>
     {% else %}
-      <p class="empty">No rosters saved yet.</p>
+      <p class="empty">{{ t('saved_weeks.empty') }}</p>
     {% endif %}
   </section>
 {% endblock %}

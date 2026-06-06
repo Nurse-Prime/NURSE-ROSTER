@@ -511,12 +511,17 @@ fixed the well-scoped P0–P2 items, each its own small commit with tests:
   un-defers the B2 rename deferral, now that it is done correctly (with stored-roster migration).
 - **Full CSRF** (review #8) — a stateless double-submit token on every mutating form, layered over
   the Origin check.
+- **i18n / multilingual UI** (review product gap) — a dependency-free catalog (`web/i18n.py`) + a
+  `t()` helper + a per-device **English / Afrikaans** language toggle; every UI surface translated
+  (buttons, labels, messages, day names, shift tags). Language chosen: **Afrikaans** (southern-Namibia
+  lingua franca); the Afrikaans is a **first draft for the nurse-in-charge to correct** — terms most
+  worth a second look are flagged `# review` in the catalog. Remaining English (documented follow-ups):
+  deep store/engine exception text and `strftime` date abbreviations.
 
 **Still deferred (milestones, recorded in review-findings.md):**
 - **Lexicographic objective (#11)** — investigated, deliberately not rushed: strict weights scale ~N⁴
   and multi-solve is ~7× slower, both risking the validated engine for a problem that can't occur at
   real facility sizes. Proper fix (hierarchical solve) scheduled for if/when a facility needs it.
-- **i18n** — needs the user's language(s) and translated content (see Next).
 
 ---
 
@@ -539,10 +544,12 @@ decides what ships next; the [[nurse-in-charge-validation]] loop is authoritativ
   `engine-spec.md` update + a derived `midwifery_title()` helper).
 - **Hosting / accounts / payments** — still deferred per the v1 guardrails; needed before any
   unsupervised real-world use beyond a LAN/tunnel demo.
-- **From the review (see review-findings.md):** the lexicographic objective (#11, investigated and
-  deferred), and **i18n** — the brief's users "read little English", yet all UI text is English-only
-  with no translation path. i18n is the one item genuinely blocked on the user: it needs the target
-  language(s) and who supplies the translated strings.
+- **i18n — review the Afrikaans.** The English/Afrikaans toggle ships; the Afrikaans is my draft, so
+  the next step is the nurse-in-charge correcting it (especially the `# review`-flagged leave terms,
+  e.g. "compassionate"), and telling us any other language her staff need. Adding a language = one
+  more column in `web/i18n.py`.
+- **From the review (see review-findings.md):** the lexicographic objective (#11) remains investigated
+  and deferred.
 
 See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
 

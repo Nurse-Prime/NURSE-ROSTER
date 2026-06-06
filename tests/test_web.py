@@ -476,6 +476,32 @@ def test_csrf_accepts_a_post_with_the_issued_token(tmp_path) -> None:  # type: i
     assert resp.status_code in (200, 302)
 
 
+# --- i18n (the brief: nurses "read little English") -----------------------
+
+
+def test_default_language_is_english(bare_client: FlaskClient) -> None:
+    assert "Facilities" in bare_client.get("/").get_data(as_text=True)
+
+
+def test_language_toggle_switches_to_afrikaans(bare_client: FlaskClient) -> None:
+    bare_client.get("/language/af")  # sets the cookie (a 302 we don't need to follow)
+    body = bare_client.get("/").get_data(as_text=True)
+    assert "Fasiliteite" in body  # "Facilities", translated
+    assert "Facilities" not in body
+
+
+def test_unknown_language_code_falls_back_to_english(bare_client: FlaskClient) -> None:
+    bare_client.get("/language/zz")
+    assert "Facilities" in bare_client.get("/").get_data(as_text=True)
+
+
+def test_roster_grid_headers_localise(client: FlaskClient) -> None:
+    client.get("/language/af")
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "Verpleegkundige" in body  # the "Nurse" column header, translated
+    assert "Sleutel" in body  # the legend "Key" heading, translated
+
+
 def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None:
     """A form field named like a template kwarg must not 500 the handler.
 

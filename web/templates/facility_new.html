@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}New facility{% endblock %}
+{% block title %}{{ t('new_facility.title') }}{% endblock %}
 {% block content %}
-  <h1>New facility</h1>
+  <h1>{{ t('new_facility.title') }}</h1>
 
   {% if error %}
     <div class="banner-warn">
@@ -13,17 +13,14 @@
   <form class="form" method="post" action="{{ url_for('pages.facility_new') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
-      <span class="field-label">Facility name</span>
+      <span class="field-label">{{ t('field.facility_name') }}</span>
       <input type="text" name="name" value="{{ name or '' }}" autofocus required />
     </label>
 
-    <p class="section-head">Staff per shift</p>
-    <p class="muted">
-      The legal limits (most hours and most days in a row) are fixed and can't be
-      changed here.
-    </p>
+    <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
+    <p class="muted">{{ t('new_facility.legal_note') }}</p>
     <label class="field">
-      <span class="field-label">Aim for</span>
+      <span class="field-label">{{ t('field.aim_for') }}</span>
       <input
         type="number"
         name="target"
@@ -33,7 +30,7 @@
       />
     </label>
     <label class="field">
-      <span class="field-label">At least</span>
+      <span class="field-label">{{ t('field.at_least') }}</span>
       <input
         type="number"
         name="floor"
@@ -44,7 +41,7 @@
     </label>
 
     <div class="action-bar">
-      <button type="submit" class="btn btn-primary">Create facility</button>
+      <button type="submit" class="btn btn-primary">{{ t('action.create_facility') }}</button>
     </div>
   </form>
 {% endblock %}

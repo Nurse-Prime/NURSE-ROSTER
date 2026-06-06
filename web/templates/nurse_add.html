@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Add nurse{% endblock %}
+{% block title %}{{ t('action.add_nurse') }}{% endblock %}
 {% block content %}
-  <h1>Add nurse</h1>
+  <h1>{{ t('action.add_nurse') }}</h1>
   <p class="muted">{{ facility.name }}</p>
 
   {% if error %}
@@ -18,7 +18,7 @@
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
-      <span class="field-label">Name</span>
+      <span class="field-label">{{ t('field.name') }}</span>
       <input
         type="text"
         name="nurse_name"
@@ -29,10 +29,10 @@
     </label>
 
     <label class="field">
-      <span class="field-label">Rank</span>
+      <span class="field-label">{{ t('field.rank') }}</span>
       <select name="rank">
         <option value="" disabled {% if not rank %}selected{% endif %}>
-          Choose…
+          {{ t('field.choose') }}
         </option>
         {% for r in ranks %}
           <option value="{{ r.value }}" {% if rank == r.value %}selected{% endif %}>
@@ -44,11 +44,11 @@
 
     <label class="check">
       <input type="checkbox" name="midwife" {% if midwife %}checked{% endif %} />
-      <span>Practises midwifery</span>
+      <span>{{ t('field.midwife') }}</span>
     </label>
 
     <div class="action-bar">
-      <button type="submit" class="btn btn-primary">Add nurse</button>
+      <button type="submit" class="btn btn-primary">{{ t('action.add_nurse') }}</button>
     </div>
   </form>
 {% endblock %}

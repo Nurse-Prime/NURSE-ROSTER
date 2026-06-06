@@ -41,3 +41,6 @@ media/
 
 # Generated mockup preview images — regenerate with design/render-mockups.sh
 design/previews/
+
+# Local Claude Code harness state (scheduling locks etc.) — never part of the repo
+.claude/
