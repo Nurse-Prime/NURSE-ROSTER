@@ -19,6 +19,17 @@ from dataclasses import dataclass
 from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 
+
+class RosterExistsError(ValueError):
+    """Raised when saving a week a facility already has — never overwrite silently.
+
+    A subclass of ``ValueError`` so existing ``except ValueError`` callers still
+    catch it, but a distinct type so a caller (e.g. the web layer) can tell "this
+    week is already saved" apart from a malformed-input ``ValueError`` and show the
+    right message instead of conflating the two.
+    """
+
+
 # ---------------------------------------------------------------------------
 # Schema
 # ---------------------------------------------------------------------------
@@ -76,6 +87,10 @@ CREATE TABLE IF NOT EXISTS roster_cell (
 );
 """
 
+# Bumped whenever the schema above changes in a way an existing DB file must be
+# migrated to match. Stored in the DB's `PRAGMA user_version`; see _migrate().
+_SCHEMA_VERSION = 1
+
 
 # ---------------------------------------------------------------------------
 # Aggregate returned to callers
@@ -127,9 +142,42 @@ def connect(db_path: str) -> sqlite3.Connection:
     """
     conn = sqlite3.connect(db_path)
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.executescript(_SCHEMA)
+    # WAL lets one writer and many readers share the file without blocking. The web
+    # layer runs several requests against one DB; DELETE-mode journaling (the default)
+    # would throw "database is locked" under that. No-op for an in-memory DB.
+    conn.execute("PRAGMA journal_mode = WAL")
+    conn.executescript(_SCHEMA)  # CREATE TABLE IF NOT EXISTS — safe on an existing DB
+    _migrate(conn)
     conn.commit()
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring the DB's schema up to the version this code understands.
+
+    The version lives in SQLite's ``PRAGMA user_version`` (0 for a brand-new DB and
+    for any DB created before versioning existed — both are the v1 schema, so we
+    simply stamp v1). A DB stamped *higher* than this build understands is refused
+    rather than risked: opening a future schema with old code could corrupt it.
+
+    A future schema change adds one step here, e.g.::
+
+        if version < 2:
+            conn.executescript("ALTER TABLE ...")
+            version = 2
+    """
+    row = conn.execute("PRAGMA user_version").fetchone()
+    version = int(row[0]) if row is not None else 0
+
+    if version > _SCHEMA_VERSION:
+        raise RuntimeError(
+            f"this database was written by a newer version of the tool (schema "
+            f"v{version}); this build understands up to v{_SCHEMA_VERSION} — update "
+            "the tool to open it"
+        )
+    if version < _SCHEMA_VERSION:
+        # No intermediate migrations exist yet (v1 is the first stamped version).
+        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
 
 # ---------------------------------------------------------------------------
@@ -240,16 +288,72 @@ def update_nurse(
             raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
 
 
+def rename_nurse(
+    conn: sqlite3.Connection, facility_id: int, old_name: str, new_name: str
+) -> None:
+    """Rename a nurse, migrating the name across all of this facility's stored rosters.
+
+    The week seam matches nurses by name and historical roster rows store the name as
+    a snapshot, so a rename must update the team row AND every stored ``roster_nurse``
+    / ``roster_cell`` row in one transaction — otherwise the renamed nurse's
+    carry-over streak would silently reset to 0 (the >6-consecutive-day bug this
+    product exists to prevent). This is why a rename is a dedicated operation, not a
+    field update (build-plan B2).
+
+    Raises ``ValueError`` if ``new_name`` is blank or already used by another nurse in
+    the facility, and ``KeyError`` if the facility or ``old_name`` is unknown.
+    """
+    new_name = new_name.strip()
+    if not new_name:
+        raise ValueError("the new name cannot be blank")
+    _require_facility(conn, facility_id)
+
+    if new_name == old_name:  # no-op, but still confirm the nurse exists
+        if (
+            conn.execute(
+                "SELECT 1 FROM nurse WHERE facility_id = ? AND name = ?",
+                (facility_id, old_name),
+            ).fetchone()
+            is None
+        ):
+            raise KeyError(f"facility {facility_id} has no nurse named {old_name!r}")
+        return
+
+    try:
+        with conn:
+            cursor = conn.execute(
+                "UPDATE nurse SET name = ? WHERE facility_id = ? AND name = ?",
+                (new_name, facility_id, old_name),
+            )
+            if cursor.rowcount == 0:
+                raise KeyError(
+                    f"facility {facility_id} has no nurse named {old_name!r}"
+                )
+            # Carry the name across stored rosters so the seam still matches and the
+            # historical record stays accurate. Table names are fixed literals.
+            for table in ("roster_nurse", "roster_cell"):
+                conn.execute(
+                    f"UPDATE {table} SET nurse_name = ? "
+                    "WHERE nurse_name = ? AND roster_id IN "
+                    "(SELECT id FROM roster WHERE facility_id = ?)",
+                    (new_name, old_name, facility_id),
+                )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(
+            f"facility {facility_id} already has a nurse named {new_name!r}"
+        ) from exc
+
+
 def save_roster(
     conn: sqlite3.Connection, facility_id: int, output: RosterOutput
 ) -> int:
     """Persist a generated week for a facility; return the new roster id.
 
-    Raises ``KeyError`` if the facility is unknown, or ``ValueError`` if a roster
-    for that week already exists — we never silently overwrite an approved week.
-    The grid drives the write; ``weekly_hours`` and ``ending_streak`` are looked
-    up per nurse, so any key mismatch surfaces immediately rather than persisting
-    a half-populated week.
+    Raises ``KeyError`` if the facility is unknown, or ``RosterExistsError`` if a
+    roster for that week already exists — we never silently overwrite an approved
+    week. The grid drives the write; ``weekly_hours`` and ``ending_streak`` are
+    looked up per nurse, so any key mismatch surfaces immediately rather than
+    persisting a half-populated week.
     """
     _require_facility(conn, facility_id)
     try:
@@ -283,7 +387,7 @@ def save_roster(
                 ],
             )
     except sqlite3.IntegrityError as exc:
-        raise ValueError(
+        raise RosterExistsError(
             f"a roster for the week of {output.week_start.isoformat()} "
             f"already exists for facility {facility_id}"
         ) from exc

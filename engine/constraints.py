@@ -1,7 +1,7 @@
 """Hard constraint implementations (H1–H7) for the CP-SAT model.
 
 One function per constraint. Each mutates the model in place; all return None.
-Constraint IDs reference engine-spec.md §3 — the authoritative rule source.
+Constraint IDs reference docs/nurse-roster-engine-v1-spec_2.md §3 — the rule source.
 """
 
 import datetime

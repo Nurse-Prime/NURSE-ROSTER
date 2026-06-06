@@ -12,11 +12,13 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 
 import datetime
 import sqlite3
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
     abort,
     current_app,
+    g,
     redirect,
     render_template,
     request,
@@ -37,13 +39,14 @@ from engine import (
     RosterOutput,
     SolverTimedOut,
 )
+from web import i18n
 from web.db import get_connection
 from web.display import legend, roster_rows
 
 bp = Blueprint("pages", __name__)
 
-_DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 _RANKS: tuple[Rank, ...] = tuple(Rank)
+_LANG_COOKIE = "lang"
 
 
 @bp.route("/")
@@ -61,22 +64,26 @@ def service_worker() -> ResponseReturnValue:
     """Serve the service worker from the root scope.
 
     A service worker only controls URLs beneath its own path, so it must live at
-    ``/sw.js`` (not Flask's ``/static/…``) to control the whole app.
+    ``/sw.js`` (not Flask's ``/static/…``) to control the whole app. Served
+    ``no-cache`` so a deployed worker update is revalidated and reaches browsers
+    promptly rather than being pinned by an intermediary cache.
     """
-    assert current_app.static_folder is not None
-    return send_from_directory(
-        current_app.static_folder, "sw.js", mimetype="text/javascript"
-    )
+    static = current_app.static_folder
+    if static is None:  # never None for a normal app; a plain abort beats an assert
+        abort(500)  # (asserts are stripped under `python -O`, leaving a TypeError)
+    resp = send_from_directory(static, "sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
 
 
 @bp.route("/manifest.webmanifest")
 def manifest() -> ResponseReturnValue:
     """Serve the web app manifest with its correct media type."""
-    assert current_app.static_folder is not None
+    static = current_app.static_folder
+    if static is None:
+        abort(500)
     return send_from_directory(
-        current_app.static_folder,
-        "manifest.webmanifest",
-        mimetype="application/manifest+json",
+        static, "manifest.webmanifest", mimetype="application/manifest+json"
     )
 
 
@@ -84,6 +91,29 @@ def manifest() -> ResponseReturnValue:
 def offline() -> str:
     """The fallback page the service worker shows when there is no network."""
     return render_template("offline.html")
+
+
+@bp.route("/language/<code>")
+def set_language(code: str) -> ResponseReturnValue:
+    """Set the UI language (a cookie) and return to the page the user came from.
+
+    Only a supported code is stored. The redirect target is restricted to this
+    host (never an off-site Referer) to avoid an open redirect.
+    """
+    ref = request.referrer
+    if ref and urlsplit(ref).netloc == request.host:
+        target = ref
+    else:
+        target = url_for("pages.facilities")
+    response = redirect(target)
+    response.set_cookie(
+        _LANG_COOKIE,
+        i18n.normalise_lang(code),
+        max_age=31_536_000,  # remember the choice for a year
+        samesite="Lax",
+        httponly=True,
+    )
+    return response
 
 
 @bp.route("/facility/<name>")
@@ -111,7 +141,7 @@ def roster(name: str, week: str) -> str:
         roster=stored,
         days=[
             (name, (week_start + datetime.timedelta(days=i)).day)
-            for i, name in enumerate(_DAY_NAMES)
+            for i, name in enumerate(i18n.day_names(g.lang))
         ],
         rows=roster_rows(stored.grid, stored.weekly_hours),
         legend=legend(),
@@ -136,11 +166,14 @@ def generate(name: str) -> ResponseReturnValue:
         requests, leave = _parse_off_entries(request.form.getlist("off"))
         try:
             result = service.generate_week(conn, fac.id, week, requests, leave)
-        except ValueError:  # a roster for this week already exists
+        except store.RosterExistsError:  # this week is already generated
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
             )
         except (InvalidRosterInput, SolverTimedOut) as exc:
+            # InvalidRosterInput is a ValueError too, so it MUST be caught here and
+            # not above — otherwise a real validation error (e.g. a bad config) is
+            # mis-shown to the nurse as "this week is already done".
             return render_template(
                 "generate.html", **_generate_context(fac, week, error=str(exc))
             )
@@ -171,22 +204,33 @@ def facility_new() -> ResponseReturnValue:
     name = request.form.get("name", "").strip()
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
+
+    def reshow(error: str) -> str:
+        """Re-render the form with an error and the values the user typed.
+
+        Fields are passed explicitly (never ``**request.form``): a form key that
+        collides with a keyword like ``error`` would otherwise crash the handler.
+        """
+        return render_template(
+            "facility_new.html", error=error, name=name, target=target, floor=floor
+        )
+
     if not name:
-        return render_template(
-            "facility_new.html", error="Please enter a facility name.", **request.form
-        )
+        return reshow(i18n.translate("error.enter_name", g.lang))
     try:
-        config = FacilityConfig(coverage_target=int(target), coverage_floor=int(floor))
+        target_n, floor_n = int(target), int(floor)
     except ValueError:
-        return render_template(
-            "facility_new.html",
-            error="Coverage numbers must be whole numbers.",
-            **request.form,
-        )
+        return reshow(i18n.translate("error.numbers_whole", g.lang))
+    if floor_n < 1:
+        return reshow(i18n.translate("error.floor_min", g.lang))
+    if floor_n > target_n:
+        return reshow(i18n.translate("error.floor_gt_target", g.lang))
+
+    config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
     try:
         store.save_facility(get_connection(), name, config, [])
     except ValueError as exc:  # duplicate facility name
-        return render_template("facility_new.html", error=str(exc), **request.form)
+        return reshow(str(exc))
     return redirect(url_for("pages.facility", name=name))
 
 
@@ -205,7 +249,7 @@ def nurse_add(name: str) -> ResponseReturnValue:
             "nurse_add.html",
             facility=fac,
             ranks=_RANKS,
-            error="Please enter a name and choose a rank.",
+            error=i18n.translate("error.name_and_rank", g.lang),
             nurse_name=nurse_name,
             rank=request.form.get("rank", ""),
             midwife=is_midwife,
@@ -231,12 +275,13 @@ def nurse_add(name: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>/team/<nurse>/edit", methods=["GET", "POST"])
 def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
-    """Change a nurse's rank/midwife flag, or remove them from the team.
+    """Rename a nurse, change their rank/midwife flag, or remove them.
 
-    The name is the identity key and is *not* editable here: a rename must also
-    migrate stored rosters (the week seam matches nurses by name), so it is a
-    separate, deferred operation (build-plan B2 note). Removing a nurse leaves
-    past rosters intact — those rows store the name as a snapshot.
+    Renaming goes through :func:`store.rename_nurse`, which migrates the name
+    across stored rosters so the week seam (matched by name) and the carry-over
+    streak survive — a remove + re-add would silently reset the streak to 0.
+    Removing a nurse leaves past rosters intact (those rows store the name as a
+    snapshot).
     """
     fac = _load_facility_or_404(name)
     current = _find_nurse_or_404(fac, nurse)
@@ -252,15 +297,26 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
 
     rank = _parse_rank(request.form.get("rank", ""))
     is_midwife = request.form.get("midwife") == "on"
-    if rank is None:
+    # An empty name field means "keep the current name" (a rank-only edit).
+    new_name = request.form.get("nurse_name", "").strip() or nurse
+
+    def reshow(error: str) -> str:
         return render_template(
-            "nurse_edit.html",
-            facility=fac,
-            nurse=current,
-            ranks=_RANKS,
-            error="Please choose a rank.",
+            "nurse_edit.html", facility=fac, nurse=current, ranks=_RANKS, error=error
         )
-    store.update_nurse(conn, fac.id, nurse, rank=rank, is_midwife=is_midwife)
+
+    if rank is None:
+        return reshow(i18n.translate("error.choose_rank", g.lang))
+
+    target = nurse
+    if new_name != nurse:
+        try:
+            store.rename_nurse(conn, fac.id, nurse, new_name)
+        except ValueError as exc:  # blank or duplicate name
+            return reshow(str(exc))
+        target = new_name
+
+    store.update_nurse(conn, fac.id, target, rank=rank, is_midwife=is_midwife)
     return redirect(url_for("pages.facility", name=name))
 
 
@@ -306,13 +362,14 @@ def _generate_context(
 ) -> dict[str, object]:
     """Context for the generate form: the week, its stepper neighbours, and the
     team × dated-days grid the "who's off" input is built from."""
+    day_names = i18n.day_names(g.lang)
     days = [
         (
-            _DAY_NAMES[i],
+            day_names[i],
             (week + datetime.timedelta(days=i)).day,
             (week + datetime.timedelta(days=i)).isoformat(),
         )
-        for i in range(len(_DAY_NAMES))
+        for i in range(len(day_names))
     ]
     return {
         "facility": facility,

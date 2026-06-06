@@ -125,8 +125,10 @@ python -m app add-nurse "Aranos HC" "C.C. Saul"     --rank EN
 python -m app list-facilities
 python -m app team "Aranos HC"
 
-# Keep the team current: fix a mistyped rank, or remove someone who has left.
+# Keep the team current: fix a mistyped rank, rename, or remove someone who has left.
 python -m app update-nurse "Aranos HC" "C.C. Saul" --rank RN
+# Rename migrates the name across stored rosters, so the carry-over streak is kept.
+python -m app rename-nurse "Aranos HC" "C.C. Saul" "C.C. Shaanika"
 python -m app remove-nurse "Aranos HC" "C.C. Saul"
 
 # 3. Generate a week (must start on a Sunday). Optional: pinned days off and leave.
@@ -149,8 +151,11 @@ legally, and here is why") and saves a legal result. Exit codes: `0` success,
 The web interface is a mobile-first view of the same data the CLI uses, rendered
 as a colour-coded roster grid a nurse can read at a glance. From a phone browser
 you can now do the whole job with no terminal (build-plan W1–W3): browse
-facilities, build a team (add / edit / remove nurses), generate a week (marking
-who is off), and open any saved week as the grid.
+facilities, build a team (add / edit / remove / rename nurses), generate a week
+(marking who is off), and open any saved week as the grid. A language toggle in
+the top bar switches the interface between **English and Afrikaans** (the
+Afrikaans is a first-draft translation pending review); more languages are one
+catalog column in `web/i18n.py`.
 
 ```bash
 # Serves the same database the CLI uses (default roster.db; override via ROSTER_DB).

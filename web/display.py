@@ -14,11 +14,16 @@ from engine import ShiftState
 
 @dataclass(frozen=True)
 class CellStyle:
-    """How one shift cell should appear in the grid."""
+    """How one shift cell should appear in the grid.
+
+    The label and title are i18n *keys* (resolved by the template's ``t()``), so
+    this module stays pure presentation and the words live in one place
+    (:mod:`web.i18n`).
+    """
 
     css_class: str  # keys the cell's colour tag in static/style.css (.cell-<css_class>)
-    label: str  # short text inside the cell tag
-    title: str  # full description, shown on hover / read by screen readers
+    label_key: str  # i18n key for the short text inside the cell tag
+    title_key: str  # i18n key for the full description (hover / screen-reader)
 
 
 # Every ShiftState has exactly one entry. Morning and afternoon are the two busy
@@ -26,13 +31,17 @@ class CellStyle:
 # (engine-chosen vs nurse-requested — deliberately distinguished), and leave each
 # get their own colour so the grid reads the way the paper register does.
 _STYLES: dict[ShiftState, CellStyle] = {
-    ShiftState.AM: CellStyle("am", "AM", "Morning shift (07:00–13:00)"),
-    ShiftState.PM: CellStyle("pm", "PM", "Afternoon shift (13:00–19:00)"),
-    ShiftState.FULL: CellStyle("full", "Full", "Full day (07:00–19:00)"),
-    ShiftState.FOUR_SEVEN: CellStyle("office", "4–7", "Office hours (07:00–16:00)"),
-    ShiftState.REST: CellStyle("rest", "Off", "Rest day"),
-    ShiftState.REST_REQUESTED: CellStyle("rest-req", "Off", "Requested rest day"),
-    ShiftState.LEAVE: CellStyle("leave", "Leave", "On leave"),
+    ShiftState.AM: CellStyle("am", "shift.am.label", "shift.am.title"),
+    ShiftState.PM: CellStyle("pm", "shift.pm.label", "shift.pm.title"),
+    ShiftState.FULL: CellStyle("full", "shift.full.label", "shift.full.title"),
+    ShiftState.FOUR_SEVEN: CellStyle(
+        "office", "shift.office.label", "shift.office.title"
+    ),
+    ShiftState.REST: CellStyle("rest", "shift.rest.label", "shift.rest.title"),
+    ShiftState.REST_REQUESTED: CellStyle(
+        "rest-req", "shift.rest_req.label", "shift.rest_req.title"
+    ),
+    ShiftState.LEAVE: CellStyle("leave", "shift.leave.label", "shift.leave.title"),
 }
 
 

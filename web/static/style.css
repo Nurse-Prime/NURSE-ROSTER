@@ -39,6 +39,10 @@ body {
 .topbar {
   background: var(--accent);
   padding: 0.9rem 1rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
 .home-link {
@@ -46,6 +50,24 @@ body {
   font-size: 1.2rem;
   font-weight: 700;
   text-decoration: none;
+}
+
+/* Language toggle: the language's own name, current one highlighted. */
+.lang-switch {
+  display: flex;
+  gap: 0.5rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.lang-switch a {
+  color: #cfe0f3;
+  text-decoration: none;
+}
+
+.lang-switch .lang-current {
+  color: #fff;
+  text-decoration: underline;
 }
 
 main {

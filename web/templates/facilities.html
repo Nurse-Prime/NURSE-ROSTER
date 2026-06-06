@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Facilities{% endblock %}
+{% block title %}{{ t('facilities.title') }}{% endblock %}
 {% block content %}
-  <h1>Facilities</h1>
+  <h1>{{ t('facilities.title') }}</h1>
   {% if facilities %}
     <ul class="cards">
       {% for id, name in facilities %}
@@ -11,10 +11,10 @@
       {% endfor %}
     </ul>
   {% else %}
-    <p class="empty">No facilities yet.</p>
+    <p class="empty">{{ t('facilities.empty') }}</p>
   {% endif %}
 
   <a class="add-link" href="{{ url_for('pages.facility_new') }}">
-    <span aria-hidden="true">＋</span> Add facility
+    <span aria-hidden="true">＋</span> {{ t('action.add_facility') }}
   </a>
 {% endblock %}

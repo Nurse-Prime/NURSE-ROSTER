@@ -16,8 +16,14 @@
     method="post"
     action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
   >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
-      <span class="field-label">Rank</span>
+      <span class="field-label">{{ t('field.name') }}</span>
+      <input type="text" name="nurse_name" value="{{ nurse.name }}" required />
+    </label>
+
+    <label class="field">
+      <span class="field-label">{{ t('field.rank') }}</span>
       <select name="rank">
         {% for r in ranks %}
           <option value="{{ r.value }}" {% if nurse.rank == r %}selected{% endif %}>
@@ -33,11 +39,11 @@
         name="midwife"
         {% if nurse.is_midwife %}checked{% endif %}
       />
-      <span>Practises midwifery</span>
+      <span>{{ t('field.midwife') }}</span>
     </label>
 
     <div class="action-bar">
-      <button type="submit" class="btn btn-primary">Save changes</button>
+      <button type="submit" class="btn btn-primary">{{ t('action.save') }}</button>
     </div>
   </form>
 
@@ -45,9 +51,10 @@
     class="danger-form"
     method="post"
     action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
-    onsubmit="return confirm('Remove this nurse from the team?');"
+    onsubmit="return confirm('{{ t('confirm.remove_nurse') }}');"
   >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <input type="hidden" name="action" value="remove" />
-    <button type="submit" class="btn btn-secondary danger">Remove from team</button>
+    <button type="submit" class="btn btn-secondary danger">{{ t('action.remove_from_team') }}</button>
   </form>
 {% endblock %}

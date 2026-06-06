@@ -1,15 +1,15 @@
 {% extends "base.html" %}
-{% block title %}Generate roster{% endblock %}
+{% block title %}{{ t('generate.title') }}{% endblock %}
 {% block content %}
-  <h1>Generate roster</h1>
+  <h1>{{ t('generate.title') }}</h1>
   <p class="muted">{{ facility.name }}</p>
 
   {% if already_exists %}
     <div class="banner-warn">
       <span class="ico" aria-hidden="true">📋</span>
       <span>
-        This week is already done.
-        <a href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}">View the roster</a>.
+        {{ t('generate.already_done') }}
+        <a href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}">{{ t('action.view_roster') }}</a>.
       </span>
     </div>
   {% endif %}
@@ -20,7 +20,7 @@
     </div>
   {% endif %}
 
-  <p class="section-head">Which week?</p>
+  <p class="section-head">{{ t('generate.which_week') }}</p>
   <div class="stepper">
     <a
       class="step"
@@ -32,7 +32,7 @@
       <div class="range">
         {{ week.strftime('%a %d') }} &ndash; {{ week_end.strftime('%a %d %b') }}
       </div>
-      <div class="note">Sunday to Saturday</div>
+      <div class="note">{{ t('generate.sun_to_sat') }}</div>
     </div>
     <a
       class="step"
@@ -42,10 +42,7 @@
     >
   </div>
 
-  <p class="muted">
-    Last week's duty carries over automatically — nobody will be scheduled too
-    many days in a row.
-  </p>
+  <p class="muted">{{ t('generate.carryover_note') }}</p>
 
   <form
     id="generateForm"
@@ -53,12 +50,10 @@
     action="{{ url_for('pages.generate', name=facility.name) }}"
   >
     <input type="hidden" name="week" value="{{ week.isoformat() }}" />
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
 
-    <p class="section-head">Anyone off? <span class="muted">(optional)</span></p>
-    <p class="muted tap-help">
-      Tap a day <strong>once</strong> for a requested day off,
-      <strong>twice</strong> for leave. Normal rest days are added for you.
-    </p>
+    <p class="section-head">{{ t('generate.anyone_off') }} <span class="muted">{{ t('generate.optional') }}</span></p>
+    <p class="muted tap-help">{{ t('generate.tap_help') }}</p>
 
     <div class="grid-scroll">
       <table class="roster input-grid">
@@ -90,7 +85,7 @@
 
     <div class="action-bar">
       <button type="submit" class="btn btn-primary">
-        <span aria-hidden="true">✨</span> Generate roster
+        <span aria-hidden="true">✨</span> {{ t('generate.title') }}
       </button>
     </div>
   </form>
@@ -98,24 +93,29 @@
   <!-- Leave-type picker: opens when a cell is tapped a second time. -->
   <div class="sheet-backdrop" id="leaveMenu" hidden>
     <div class="sheet" role="dialog" aria-modal="true">
-      <div class="sheet-title" id="sheetTitle">What kind of leave?</div>
-      <button class="sheet-opt" type="button" data-type="annual">Annual leave</button>
-      <button class="sheet-opt" type="button" data-type="vacation">Vacation</button>
-      <button class="sheet-opt" type="button" data-type="sick">Sick leave</button>
-      <button class="sheet-opt" type="button" data-type="compassionate">Compassionate</button>
-      <button class="sheet-opt" type="button" data-type="workshop">Workshop</button>
-      <button class="sheet-opt clear" type="button" data-type="">Not off — remove</button>
+      <div class="sheet-title" id="sheetTitle">{{ t('leave.prompt') }}</div>
+      <button class="sheet-opt" type="button" data-type="annual">{{ t('leave.annual') }}</button>
+      <button class="sheet-opt" type="button" data-type="vacation">{{ t('leave.vacation') }}</button>
+      <button class="sheet-opt" type="button" data-type="sick">{{ t('leave.sick') }}</button>
+      <button class="sheet-opt" type="button" data-type="compassionate">{{ t('leave.compassionate') }}</button>
+      <button class="sheet-opt" type="button" data-type="workshop">{{ t('leave.workshop') }}</button>
+      <button class="sheet-opt clear" type="button" data-type="">{{ t('leave.remove') }}</button>
     </div>
   </div>
 
   <script>
     (function () {
-      const SHORT = {
-        annual: "Annual",
-        vacation: "Vac",
-        sick: "Sick",
-        compassionate: "Comp",
-        workshop: "Course",
+      const I18N = {
+        off: {{ t('off.short') | tojson }},
+        leave: {{ t('shift.leave.label') | tojson }},
+        whatLeave: {{ t('leave.prompt') | tojson }},
+        short: {
+          annual: {{ t('leave.short.annual') | tojson }},
+          vacation: {{ t('leave.short.vacation') | tojson }},
+          sick: {{ t('leave.short.sick') | tojson }},
+          compassionate: {{ t('leave.short.compassionate') | tojson }},
+          workshop: {{ t('leave.short.workshop') | tojson }},
+        },
       };
       const menu = document.getElementById("leaveMenu");
       const sheetTitle = document.getElementById("sheetTitle");
@@ -127,10 +127,10 @@
         cell.classList.remove("is-off", "is-leave");
         if (state === "requested") {
           cell.classList.add("is-off");
-          cell.innerHTML = '<span class="lab">Off</span>';
+          cell.innerHTML = '<span class="lab">' + I18N.off + "</span>";
         } else if (state === "leave") {
           cell.classList.add("is-leave");
-          const short = SHORT[cell.dataset.leave] || "Leave";
+          const short = I18N.short[cell.dataset.leave] || I18N.leave;
           cell.innerHTML = '<span class="lab">' + short + "</span>";
         } else {
           cell.textContent = "·";
@@ -140,7 +140,7 @@
       function openMenu(cell) {
         active = cell;
         sheetTitle.textContent =
-          cell.dataset.nurse + " · " + cell.dataset.label + " — what kind of leave?";
+          cell.dataset.nurse + " · " + cell.dataset.label + " — " + I18N.whatLeave;
         menu.hidden = false;
       }
 

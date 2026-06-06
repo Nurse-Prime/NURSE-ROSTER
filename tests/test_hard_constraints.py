@@ -71,6 +71,44 @@ def test_h2_leave_day_appears_in_grid(base_nurses: list[Nurse]) -> None:
     assert result.grid["EN_1"][0] == ShiftState.LEAVE
 
 
+def test_h2_srn_leave_overrides_her_fixed_schedule(base_nurses: list[Nurse]) -> None:
+    """The SRN's own leave overrides her fixed 4-7 — H2 applies to every nurse.
+
+    Regression: the SRN used to be hard-pinned to 4-7 Mon–Fri, silently ignoring
+    her own leave/D(r), so the roster showed her at work on a day she was off.
+    """
+    monday = TEST_WEEK_START + datetime.timedelta(days=1)
+    roster_input = make_input(
+        base_nurses,
+        leave=[
+            LeaveEntry(
+                nurse_name="SRN_1",
+                start=monday,
+                end=monday,
+                leave_type=LeaveType.ANNUAL,
+            )
+        ],
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["SRN_1"][1] == ShiftState.LEAVE  # Monday: on leave, not 4-7
+    assert result.grid["SRN_1"][2] == ShiftState.FOUR_SEVEN  # Tuesday: still 4-7
+
+
+def test_h2_srn_requested_day_off_overrides_her_fixed_schedule(
+    base_nurses: list[Nurse],
+) -> None:
+    """An SRN D(r) request overrides her fixed 4-7 schedule."""
+    tuesday = TEST_WEEK_START + datetime.timedelta(days=2)
+    roster_input = make_input(
+        base_nurses,
+        requests=[DayOffRequest(nurse_name="SRN_1", date=tuesday)],
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["SRN_1"][2] == ShiftState.REST_REQUESTED
+
+
 # ---------------------------------------------------------------------------
 # H3 — RN floor
 # ---------------------------------------------------------------------------
@@ -177,9 +215,23 @@ def test_h6_day_shift_automatically_satisfies_rest_gap(
     """In day-shift-only, the 12h gap is structural — no adjacent shifts can overlap."""
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
-    # The latest end is 19:00 and the earliest next start is 07:00 = 12h.
-    # This is satisfied by construction; we just assert a valid roster is produced.
-    assert len(result.grid) > 0
+    # H6 holds by construction in day-shift, but assert it with teeth rather than
+    # "a roster exists": for every adjacent pair of working days, the gap from one
+    # day's end to the next day's start must be >= 12h. This would fail loudly if a
+    # state outside the day-shift envelope (a v2 night shift) ever slipped in.
+    hours = {  # (start, end) on a 24h clock
+        ShiftState.AM: (7, 13),
+        ShiftState.PM: (13, 19),
+        ShiftState.FULL: (7, 19),
+        ShiftState.FOUR_SEVEN: (7, 16),
+    }
+    for name, schedule in result.grid.items():
+        for d in range(len(schedule) - 1):
+            today, tomorrow = schedule[d], schedule[d + 1]
+            if today in hours and tomorrow in hours:
+                end_today = hours[today][1]
+                start_tomorrow = hours[tomorrow][0] + 24  # the next calendar day
+                assert start_tomorrow - end_today >= 12, f"{name} day {d}: <12h gap"
 
 
 # ---------------------------------------------------------------------------

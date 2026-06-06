@@ -9,6 +9,7 @@ Commands::
     add-facility NAME [--target --floor]
     add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
     remove-nurse FACILITY NAME
+    rename-nurse FACILITY OLD_NAME NEW_NAME
     update-nurse FACILITY NAME [--rank {SRN,RN,EN}] [--midwife | --no-midwife]
     list-facilities
     team FACILITY
@@ -16,8 +17,10 @@ Commands::
                                         [--leave "NAME:START:END[:TYPE]" ...]
     show FACILITY --week YYYY-MM-DD
 
-A facility is referred to by name. Exit code: 0 on success, 1 when a week is
-infeasible (a valid answer, but no roster produced), 2 on a usage/data error.
+A facility is referred to by name. Exit codes: 0 success; 1 the week is infeasible
+(a valid answer, no roster produced); 2 a usage/data error the user can fix; 3 the
+solver timed out (the week may still be solvable — retry); 4 an unexpected internal
+or database error. A nurse never sees a Python traceback.
 """
 
 import argparse
@@ -44,20 +47,47 @@ _CELL: int = 5
 
 # Exit codes
 _OK = 0
-_INFEASIBLE = 1
-_USER_ERROR = 2
+_INFEASIBLE = 1  # a valid answer: the week cannot be staffed legally
+_USER_ERROR = 2  # bad usage or data the user can fix
+_TIMEOUT = 3  # the solver ran out of time (the week may still be solvable)
+_INTERNAL = 4  # an unexpected internal/database error — never a stack trace
 
 
 def main(argv: list[str] | None = None) -> int:
     """Parse arguments, run one command, and return a process exit code."""
     args = _build_parser().parse_args(argv)
-    conn = store.connect(args.db)
+    try:
+        conn = store.connect(args.db)
+    except (sqlite3.OperationalError, RuntimeError) as exc:
+        # OperationalError: can't open/lock the file. RuntimeError: the DB is from a
+        # newer schema version than this build (store._migrate). Both are clean, not
+        # tracebacks.
+        print(f"Error: could not open the database ({exc}).", file=sys.stderr)
+        return _INTERNAL
     try:
         return _dispatch(conn, args)
-    except (KeyError, ValueError, InvalidRosterInput, SolverTimedOut) as exc:
-        # A nurse must never see a stack trace — surface the cause in plain text.
+    except (KeyError, ValueError, InvalidRosterInput) as exc:
+        # Bad input or unknown data — the user's to fix. Never a stack trace.
         print(f"Error: {_message(exc)}", file=sys.stderr)
         return _USER_ERROR
+    except SolverTimedOut as exc:
+        # Distinct from a user error: the week may be solvable; the solver simply ran
+        # out of time, so a caller/script can retry rather than treat it as bad input.
+        print(f"Error: {exc}", file=sys.stderr)
+        return _TIMEOUT
+    except sqlite3.OperationalError as exc:
+        # e.g. "database is locked" — another process holds the file. Plain hint,
+        # not a traceback.
+        print(
+            f"Error: could not access the database ({exc}). "
+            "Is it open in another window? Wait a moment and retry.",
+            file=sys.stderr,
+        )
+        return _INTERNAL
+    except Exception as exc:
+        # Last-resort guard so a nurse never sees a Python traceback.
+        print(f"Error: unexpected internal error: {exc}", file=sys.stderr)
+        return _INTERNAL
     finally:
         conn.close()
 
@@ -70,6 +100,8 @@ def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         return _cmd_add_nurse(conn, args)
     if command == "remove-nurse":
         return _cmd_remove_nurse(conn, args)
+    if command == "rename-nurse":
+        return _cmd_rename_nurse(conn, args)
     if command == "update-nurse":
         return _cmd_update_nurse(conn, args)
     if command == "list-facilities":
@@ -118,6 +150,16 @@ def _cmd_remove_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int
     facility = store.load_facility_by_name(conn, args.facility)
     store.remove_nurse(conn, facility.id, args.name)
     print(f"Removed {args.name} from {facility.name!r}.")
+    return _OK
+
+
+def _cmd_rename_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    store.rename_nurse(conn, facility.id, args.old_name, args.new_name)
+    print(
+        f"Renamed {args.old_name} to {args.new_name} in {facility.name!r} "
+        "(carry-over and past rosters migrated)."
+    )
     return _OK
 
 
@@ -294,6 +336,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_remove = sub.add_parser("remove-nurse", help="remove a nurse from a facility")
     p_remove.add_argument("facility")
     p_remove.add_argument("name")
+
+    p_rename = sub.add_parser(
+        "rename-nurse", help="rename a nurse (migrates carry-over and past rosters)"
+    )
+    p_rename.add_argument("facility")
+    p_rename.add_argument("old_name")
+    p_rename.add_argument("new_name")
 
     p_update = sub.add_parser(
         "update-nurse", help="change a nurse's rank and/or midwife flag"

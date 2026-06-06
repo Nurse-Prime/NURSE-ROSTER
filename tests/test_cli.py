@@ -5,9 +5,12 @@ exit code out, text captured) to prove each command runs and the full
 build-a-team -> generate -> show flow works end to end on a real database file.
 """
 
+import sqlite3
+
 import pytest
 
 from app import cli
+from engine import SolverTimedOut
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
 
@@ -159,5 +162,57 @@ def test_remove_unknown_nurse_is_a_clean_error(
     assert "Error:" in capsys.readouterr().err
 
 
+_OK_CODE = 0
 _INFEASIBLE_CODE = 1
 _USER_ERROR_CODE = 2
+_TIMEOUT_CODE = 3
+_INTERNAL_CODE = 4
+
+
+def test_rename_nurse_updates_the_team(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert _run(db, "rename-nurse", "Aranos", "EN1", "EN1 New") == _OK_CODE
+    assert _run(db, "team", "Aranos") == _OK_CODE
+    assert "EN1 New" in capsys.readouterr().out
+
+
+def test_solver_timeout_has_its_own_exit_code(
+    db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timeout is not a usage error — a script can tell it apart and retry."""
+
+    def _timeout(*_args: object, **_kwargs: object) -> int:
+        raise SolverTimedOut("ran out of time")
+
+    monkeypatch.setattr(cli, "_dispatch", _timeout)
+    assert _run(db, "list-facilities") == _TIMEOUT_CODE
+
+
+def test_database_locked_is_a_clean_internal_error_not_a_traceback(
+    db: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def _locked(*_args: object, **_kwargs: object) -> int:
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(cli, "_dispatch", _locked)
+    code = _run(db, "list-facilities")
+    err = capsys.readouterr().err
+    assert code == _INTERNAL_CODE
+    assert "database" in err.lower()
+    assert "Traceback" not in err
+
+
+def test_unexpected_error_is_caught_not_raised(
+    db: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The last-resort guard turns any stray exception into a clean message."""
+
+    def _boom(*_args: object, **_kwargs: object) -> int:
+        raise RuntimeError("something unexpected")
+
+    monkeypatch.setattr(cli, "_dispatch", _boom)
+    assert _run(db, "list-facilities") == _INTERNAL_CODE
+    assert "Traceback" not in capsys.readouterr().err

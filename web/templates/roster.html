@@ -5,16 +5,16 @@
 {% block content %}
   <h1>{{ facility.name }}</h1>
   <p class="subtitle">
-    Week of {{ roster.week_start.strftime('%a %d %b %Y') }}
+    {{ t('week.of') }} {{ roster.week_start.strftime('%a %d %b %Y') }}
   </p>
 
   <div class="grid-scroll">
     <table class="roster">
       <thead>
         <tr>
-          <th class="name-col">Nurse</th>
+          <th class="name-col">{{ t('col.nurse') }}</th>
           {% for name, date in days %}<th><span class="dow">{{ name }}</span><span class="dnum">{{ date }}</span></th>{% endfor %}
-          <th class="hrs-col">Hrs</th>
+          <th class="hrs-col">{{ t('col.hrs') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -22,11 +22,11 @@
           <tr>
             <th class="name-col">{{ row.name }}</th>
             {% for cell in row.cells %}
-              <td class="cell cell-{{ cell.css_class }}" title="{{ cell.title }}">
-                <span class="lab">{{ cell.label }}</span>
+              <td class="cell cell-{{ cell.css_class }}" title="{{ t(cell.title_key) }}">
+                <span class="lab">{{ t(cell.label_key) }}</span>
               </td>
             {% endfor %}
-            <td class="hrs-col">{{ row.hours_label }}</td>
+            <td class="hrs-col">{{ t('hours.office') if row.hours_label == 'office' else row.hours_label }}</td>
           </tr>
         {% endfor %}
       </tbody>
@@ -34,12 +34,12 @@
   </div>
 
   <section class="legend">
-    <h2>Key</h2>
+    <h2>{{ t('legend.heading') }}</h2>
     <ul>
       {% for style in legend %}
         <li>
           <span class="swatch cell-{{ style.css_class }}" aria-hidden="true"></span>
-          {{ style.title }}
+          {{ t(style.title_key) }}
         </li>
       {% endfor %}
     </ul>

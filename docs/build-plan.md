@@ -482,6 +482,49 @@ mockup was already built, it mirrors the paper register, and it is the fastest w
 version in the nurse-in-charge's hands (which is how A-vs-B is ultimately settled). B's mockup is kept
 as a one-swap fallback.
 
+## Whole-app review & hardening — `fix/review-findings` (2026-06-06)
+
+A senior-level review of the full project (engine, app, web, tests, docs) produced
+**`docs/review-findings.md`** — a severity-tagged punch-list. Branch `fix/review-findings` then
+fixed the well-scoped P0–P2 items, each its own small commit with tests:
+
+- **Correctness (P0):** the SRN's own leave/D(r) is now honoured (she was silently pinned to `4-7`
+  regardless — a wrong cell); the web no longer masks validation errors as "this week is already done"
+  (dedicated `store.RosterExistsError`, so `InvalidRosterInput` reaches its own handler).
+- **Robustness (P1):** the CLI never shows a traceback — locked-DB / timeout / unexpected errors map to
+  clean exit codes (2/3/4); the new-facility form is de-splatted (no 500 on a colliding field) with a
+  floor ≤ target guard; the W4 PWA routes `abort(500)` instead of an `-O`-stripped `assert` and serve
+  `/sw.js` `no-cache`.
+- **Data-integrity / security (P2):** WAL journal mode (the web layer's concurrent reads/writes);
+  schema versioning (`PRAGMA user_version` + a migration scaffold that refuses a future-version DB);
+  baseline security headers + a cross-origin write guard (the LAN/tunnel threat).
+- **Process:** the CLAUDE.md `@`-imports pointed at non-existent files, so the "authoritative"
+  spec/brief/checklist never auto-loaded — paths fixed.
+- **Tests:** +16 net (**171 green**) — a seam test that *binds* (a stored 6-day streak forces the
+  next week's Sunday rest through the real engine), an engine timeout test, an H6 check with teeth,
+  and the always-green zombie test removed.
+
+**Then completed on the user's explicit "complete the work" go-ahead:**
+- **Safe `rename_nurse`** (review #3) — `store.rename_nurse` migrates the name across `nurse` +
+  `roster_nurse` + `roster_cell` atomically, so the carry-over seam survives a rename (a remove +
+  re-add would silently zero the streak). Exposed via CLI `rename-nurse` and the team edit form. This
+  un-defers the B2 rename deferral, now that it is done correctly (with stored-roster migration).
+- **Full CSRF** (review #8) — a stateless double-submit token on every mutating form, layered over
+  the Origin check.
+- **i18n / multilingual UI** (review product gap) — a dependency-free catalog (`web/i18n.py`) + a
+  `t()` helper + a per-device **English / Afrikaans** language toggle; every UI surface translated
+  (buttons, labels, messages, day names, shift tags). Language chosen: **Afrikaans** (southern-Namibia
+  lingua franca); the Afrikaans is a **first draft for the nurse-in-charge to correct** — terms most
+  worth a second look are flagged `# review` in the catalog. Remaining English (documented follow-ups):
+  deep store/engine exception text and `strftime` date abbreviations.
+
+**Still deferred (milestones, recorded in review-findings.md):**
+- **Lexicographic objective (#11)** — investigated, deliberately not rushed: strict weights scale ~N⁴
+  and multi-solve is ~7× slower, both risking the validated engine for a problem that can't occur at
+  real facility sizes. Proper fix (hierarchical solve) scheduled for if/when a facility needs it.
+
+---
+
 ## Next (as of 2026-06-06)
 
 **The web roadmap (W1–W4) is complete** — the app installs to a phone home screen and runs the whole
@@ -501,6 +544,12 @@ decides what ships next; the [[nurse-in-charge-validation]] loop is authoritativ
   `engine-spec.md` update + a derived `midwifery_title()` helper).
 - **Hosting / accounts / payments** — still deferred per the v1 guardrails; needed before any
   unsupervised real-world use beyond a LAN/tunnel demo.
+- **i18n — review the Afrikaans.** The English/Afrikaans toggle ships; the Afrikaans is my draft, so
+  the next step is the nurse-in-charge correcting it (especially the `# review`-flagged leave terms,
+  e.g. "compassionate"), and telling us any other language her staff need. Adding a language = one
+  more column in `web/i18n.py`.
+- **From the review (see review-findings.md):** the lexicographic objective (#11) remains investigated
+  and deferred.
 
 See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
 

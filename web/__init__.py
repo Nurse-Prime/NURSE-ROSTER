@@ -10,13 +10,29 @@ Run it for development with ``python -m web`` (see :mod:`web.__main__`).
 """
 
 import os
+import secrets
+from urllib.parse import urlsplit
 
-from flask import Flask
+from flask import Flask, Response, abort, g, request
 
+from web import i18n
 from web.db import close_connection
 from web.views import bp
 
+_LANG_COOKIE = "lang"
+
 _DEFAULT_DB = "roster.db"
+_CSRF_COOKIE = "csrf_token"
+
+# Sent on every response. script/style allow 'unsafe-inline' because the base
+# template registers the service worker inline and pages carry small inline
+# scripts; tightening that (external files + nonces) is a follow-up milestone.
+_CSP = (
+    "default-src 'self'; img-src 'self' data:; "
+    "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+)
+_WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def create_app(db_path: str | None = None) -> Flask:
@@ -30,6 +46,57 @@ def create_app(db_path: str | None = None) -> Flask:
     """
     app = Flask(__name__)
     app.config["DB_PATH"] = db_path or os.environ.get("ROSTER_DB") or _DEFAULT_DB
+    # CSRF token enforcement (below). On by default; a test client sets it False to
+    # POST without first fetching a token.
+    app.config.setdefault("CSRF_PROTECT", True)
     app.teardown_appcontext(close_connection)
     app.register_blueprint(bp)
+
+    @app.before_request
+    def _origin_and_csrf_guard() -> None:
+        """Two layered defenses on state-changing requests (review #8).
+
+        (1) Origin check: a write whose ``Origin`` host isn't ours is a cross-site
+        submission (e.g. a malicious page deleting a nurse). Same-origin posts match
+        the host or omit ``Origin``. Host-only compare so a TLS-terminating tunnel
+        doesn't 403 its own forms. (2) Double-submit CSRF token: the form carries a
+        token the server also set as a cookie; an attacker can neither read the
+        victim's cookie nor forge a matching field. No server session needed.
+        """
+        g.lang = i18n.normalise_lang(request.cookies.get(_LANG_COOKIE))
+        g.csrf_token = request.cookies.get(_CSRF_COOKIE) or secrets.token_urlsafe(32)
+        if request.method not in _WRITE_METHODS:
+            return
+        origin = request.headers.get("Origin")
+        if origin and urlsplit(origin).netloc != request.host:
+            abort(403)
+        if app.config["CSRF_PROTECT"]:
+            cookie = request.cookies.get(_CSRF_COOKIE)
+            sent = request.form.get("csrf_token") or request.headers.get("X-CSRF-Token")
+            if not cookie or not sent or not secrets.compare_digest(cookie, sent):
+                abort(403)
+
+    @app.after_request
+    def _security_headers(response: Response) -> Response:
+        """Set the CSRF cookie (once) and baseline hardening headers (review #8)."""
+        token = getattr(g, "csrf_token", None)
+        if token and request.cookies.get(_CSRF_COOKIE) != token:
+            response.set_cookie(_CSRF_COOKIE, token, samesite="Strict", httponly=True)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+        response.headers.setdefault("Referrer-Policy", "same-origin")
+        response.headers.setdefault("Content-Security-Policy", _CSP)
+        return response
+
+    @app.context_processor
+    def _inject_template_globals() -> dict[str, object]:
+        """Expose the CSRF token and the i18n helpers to every template."""
+        lang = getattr(g, "lang", i18n.DEFAULT_LANG)
+        return {
+            "csrf_token": lambda: getattr(g, "csrf_token", ""),
+            "t": lambda key: i18n.translate(key, lang),
+            "current_lang": lang,
+            "languages": i18n.LANGUAGES,
+        }
+
     return app

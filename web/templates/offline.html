@@ -1,13 +1,10 @@
 {% extends "base.html" %}
-{% block title %}Offline{% endblock %}
+{% block title %}{{ t('offline.title') }}{% endblock %}
 {% block content %}
-<h1>You're offline</h1>
-<p class="subtitle">
-  This app needs an internet connection to build or open rosters — the schedule
-  is worked out on the server.
-</p>
-<p>Reconnect, then try again.</p>
+<h1>{{ t('offline.title') }}</h1>
+<p class="subtitle">{{ t('offline.body') }}</p>
+<p>{{ t('offline.reconnect') }}</p>
 <div class="action-bar">
-  <a class="btn btn-primary" href="{{ url_for('pages.facilities') }}">Try again</a>
+  <a class="btn btn-primary" href="{{ url_for('pages.facilities') }}">{{ t('action.try_again') }}</a>
 </div>
 {% endblock %}

@@ -8,6 +8,7 @@ malformed date) is a clean 404 rather than a stack trace.
 
 import datetime
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -15,8 +16,8 @@ from flask.testing import FlaskClient
 from werkzeug.exceptions import HTTPException
 
 import web
-from app import cli
-from engine import DayOffRequest, LeaveType
+from app import cli, store
+from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
 from web import create_app
 from web.views import _parse_off_entries
 
@@ -51,8 +52,15 @@ def db(tmp_path) -> str:  # type: ignore[no-untyped-def]
 
 @pytest.fixture
 def client(db: str) -> FlaskClient:
-    """A Flask test client wired to the seeded database."""
-    return create_app(db).test_client()
+    """A Flask test client wired to the seeded database.
+
+    CSRF token enforcement is off here so tests can POST without first fetching a
+    token; the token mechanism has its own dedicated tests. The Origin guard stays
+    on (it does not depend on this flag).
+    """
+    app = create_app(db)
+    app.config["CSRF_PROTECT"] = False
+    return app.test_client()
 
 
 def test_home_lists_facilities(client: FlaskClient) -> None:
@@ -301,11 +309,23 @@ def test_team_list_shows_no_gendered_title(client: FlaskClient) -> None:
     assert "Practises midwifery" in edit
 
 
-def test_mark_all_unknown_facility_is_404(client: FlaskClient) -> None:
-    assert (
-        client.post("/facility/Nope/team/midwife", data={"apply": "all"}).status_code
-        == 404
+def test_edit_can_rename_a_nurse(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/RN1/edit",
+        data={"nurse_name": "RN1 Renamed", "rank": "RN", "midwife": "on"},
     )
+    assert resp.status_code in (200, 302)
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "RN1 Renamed" in body
+
+
+def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
+    # RN2 is already on the seeded team, so renaming RN1 -> RN2 must be refused.
+    resp = client.post(
+        "/facility/Aranos/team/RN1/edit", data={"nurse_name": "RN2", "rank": "RN"}
+    )
+    assert resp.status_code == 200
+    assert "already has a nurse" in resp.get_data(as_text=True)
 
 
 # --- W4: PWA (installable to a phone home screen) -------------------------
@@ -314,7 +334,9 @@ def test_mark_all_unknown_facility_is_404(client: FlaskClient) -> None:
 @pytest.fixture
 def bare_client(tmp_path) -> FlaskClient:  # type: ignore[no-untyped-def]
     """A client with no seeded data — the PWA assets depend on no facility."""
-    return create_app(str(tmp_path / "roster.db")).test_client()
+    app = create_app(str(tmp_path / "roster.db"))
+    app.config["CSRF_PROTECT"] = False
+    return app.test_client()
 
 
 def test_manifest_served_at_root_with_correct_type(bare_client: FlaskClient) -> None:
@@ -339,6 +361,13 @@ def test_service_worker_served_at_root_scope(bare_client: FlaskClient) -> None:
     assert "fetch" in body
 
 
+def test_service_worker_is_served_no_cache(bare_client: FlaskClient) -> None:
+    # A pinned (cached) worker would stop shell updates reaching the browser.
+    resp = bare_client.get("/sw.js")
+    assert resp.status_code == 200
+    assert "no-cache" in resp.headers.get("Cache-Control", "")
+
+
 def test_offline_page_renders(bare_client: FlaskClient) -> None:
     resp = bare_client.get("/offline")
     assert resp.status_code == 200
@@ -359,3 +388,129 @@ def test_icon_assets_exist() -> None:
     icons = _STATIC / "icons"
     for name in ("icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"):
         assert (icons / name).is_file(), f"missing icon asset: {name}"
+
+
+# --- Form correctness: validation errors, the floor guard, no 500 on splat ---
+
+
+def test_generate_shows_real_validation_error_not_already_done(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A genuine validation error must surface, not be masked as 'already done'.
+
+    Regression: InvalidRosterInput is a ValueError, and the duplicate-week handler
+    (`except ValueError`) used to catch it first, telling the nurse the week was
+    already generated when really her facility config was invalid.
+    """
+    db = str(tmp_path / "bad.db")
+    conn = store.connect(db)
+    # floor > target is invalid; FacilityConfig has no construction guard, so this
+    # only fails at solve time as InvalidRosterInput.
+    store.save_facility(
+        conn,
+        "Bad",
+        FacilityConfig(coverage_target=2, coverage_floor=5),
+        [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN), Nurse("EN2", Rank.EN)],
+    )
+    conn.close()
+    app = create_app(db)
+    app.config["CSRF_PROTECT"] = False
+    client = app.test_client()
+
+    resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
+    body = resp.get_data(as_text=True)
+    assert "already done" not in body
+    assert "coverage_floor" in body  # the actual validation message reached the user
+
+
+def test_facility_new_rejects_floor_above_target(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new", data={"name": "TooHigh", "target": "2", "floor": "5"}
+    )
+    assert resp.status_code == 200  # form re-shown, not a redirect
+    assert "can&#39;t be higher" in resp.get_data(as_text=True)
+    # The facility was not created.
+    assert client.get("/facility/TooHigh").status_code == 404
+
+
+def test_security_headers_on_every_response(bare_client: FlaskClient) -> None:
+    resp = bare_client.get("/")
+    assert resp.headers.get("X-Content-Type-Options") == "nosniff"
+    assert resp.headers.get("X-Frame-Options") == "SAMEORIGIN"
+    assert "default-src 'self'" in resp.headers.get("Content-Security-Policy", "")
+
+
+def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new",
+        data={"name": "Evil", "target": "4", "floor": "3"},
+        headers={"Origin": "http://evil.example"},
+    )
+    assert resp.status_code == 403
+    assert client.get("/facility/Evil").status_code == 404  # not created
+
+
+def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
+    # The test client sends no Origin header — treated as same-origin, so allowed.
+    resp = client.post(
+        "/facility/new", data={"name": "OkFac", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code in (200, 302)
+
+
+def test_csrf_rejects_a_post_without_a_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    # CSRF_PROTECT defaults on; a POST with no issued token must be refused.
+    client = create_app(str(tmp_path / "r.db")).test_client()
+    resp = client.post("/facility/new", data={"name": "X", "target": "4", "floor": "3"})
+    assert resp.status_code == 403
+
+
+def test_csrf_accepts_a_post_with_the_issued_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    client = create_app(str(tmp_path / "r.db")).test_client()
+    # The GET issues the cookie and embeds the matching token in the form.
+    html = client.get("/facility/new").get_data(as_text=True)
+    match = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    assert match is not None
+    resp = client.post(
+        "/facility/new",
+        data={"name": "Ok", "target": "4", "floor": "3", "csrf_token": match.group(1)},
+    )
+    assert resp.status_code in (200, 302)
+
+
+# --- i18n (the brief: nurses "read little English") -----------------------
+
+
+def test_default_language_is_english(bare_client: FlaskClient) -> None:
+    assert "Facilities" in bare_client.get("/").get_data(as_text=True)
+
+
+def test_language_toggle_switches_to_afrikaans(bare_client: FlaskClient) -> None:
+    bare_client.get("/language/af")  # sets the cookie (a 302 we don't need to follow)
+    body = bare_client.get("/").get_data(as_text=True)
+    assert "Fasiliteite" in body  # "Facilities", translated
+    assert "Facilities" not in body
+
+
+def test_unknown_language_code_falls_back_to_english(bare_client: FlaskClient) -> None:
+    bare_client.get("/language/zz")
+    assert "Facilities" in bare_client.get("/").get_data(as_text=True)
+
+
+def test_roster_grid_headers_localise(client: FlaskClient) -> None:
+    client.get("/language/af")
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "Verpleegkundige" in body  # the "Nurse" column header, translated
+    assert "Sleutel" in body  # the legend "Key" heading, translated
+
+
+def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None:
+    """A form field named like a template kwarg must not 500 the handler.
+
+    Regression: render_template(..., error=..., **request.form) raised TypeError
+    ('multiple values for keyword') when the POST carried a field named 'error'.
+    """
+    resp = client.post(
+        "/facility/new",
+        data={"name": "SplatTest", "target": "4", "floor": "3", "error": "boom"},
+    )
+    assert resp.status_code != 500
+    assert client.get("/facility/SplatTest").status_code == 200  # created cleanly
