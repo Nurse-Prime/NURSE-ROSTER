@@ -25,6 +25,15 @@ from engine.config import FacilityConfig
 from engine.constraints import ShiftVars
 from engine.model import NUM_DAYS, ShiftState
 
+# LIMITATION (review #11): this is a single weighted sum, not a true lexicographic
+# objective. The weights below are calibrated so the spec's "≫" priority holds at
+# real Aranos scale (~18 nurses) — each tier dominates the realistic magnitude of
+# the tiers beneath it. Because penalty mass grows with pool size, a much larger
+# team could in principle let many small lower-tier penalties outweigh one
+# higher-tier unit and invert the priority. A hierarchical solve (optimise tier 1,
+# fix it, then tier 2, …) would make "≫" exact; that is a deferred milestone (see
+# docs/review-findings.md). The ordering is validated on the Aranos golden week.
+
 # Penalty weights — strongest first (see module docstring / spec §5).
 _W_S1: int = 1000  # per staff deficit below coverage_target, per block per day
 _W_S2: int = 200  # per unit deviation from the 2F/3H/2R weekly count, per nurse

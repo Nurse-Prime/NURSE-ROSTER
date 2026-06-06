@@ -482,6 +482,35 @@ mockup was already built, it mirrors the paper register, and it is the fastest w
 version in the nurse-in-charge's hands (which is how A-vs-B is ultimately settled). B's mockup is kept
 as a one-swap fallback.
 
+## Whole-app review & hardening — `fix/review-findings` (2026-06-06)
+
+A senior-level review of the full project (engine, app, web, tests, docs) produced
+**`docs/review-findings.md`** — a severity-tagged punch-list. Branch `fix/review-findings` then
+fixed the well-scoped P0–P2 items, each its own small commit with tests:
+
+- **Correctness (P0):** the SRN's own leave/D(r) is now honoured (she was silently pinned to `4-7`
+  regardless — a wrong cell); the web no longer masks validation errors as "this week is already done"
+  (dedicated `store.RosterExistsError`, so `InvalidRosterInput` reaches its own handler).
+- **Robustness (P1):** the CLI never shows a traceback — locked-DB / timeout / unexpected errors map to
+  clean exit codes (2/3/4); the new-facility form is de-splatted (no 500 on a colliding field) with a
+  floor ≤ target guard; the W4 PWA routes `abort(500)` instead of an `-O`-stripped `assert` and serve
+  `/sw.js` `no-cache`.
+- **Data-integrity / security (P2):** WAL journal mode (the web layer's concurrent reads/writes);
+  schema versioning (`PRAGMA user_version` + a migration scaffold that refuses a future-version DB);
+  baseline security headers + a cross-origin write guard (the LAN/tunnel threat).
+- **Process:** the CLAUDE.md `@`-imports pointed at non-existent files, so the "authoritative"
+  spec/brief/checklist never auto-loaded — paths fixed.
+- **Tests:** +16 net (**171 green**) — a seam test that *binds* (a stored 6-day streak forces the
+  next week's Sunday rest through the real engine), an engine timeout test, an H6 check with teeth,
+  and the always-green zombie test removed.
+
+**Deliberately deferred (milestones, recorded in review-findings.md):** a safe `rename_nurse` (the
+correct fix for the carry-over footgun, but it un-defers the documented B2 deferral and adds CLI+web
+surface — left for the user's go-ahead); a lexicographic objective (#11); a full CSRF token scheme;
+and i18n.
+
+---
+
 ## Next (as of 2026-06-06)
 
 **The web roadmap (W1–W4) is complete** — the app installs to a phone home screen and runs the whole
@@ -501,6 +530,9 @@ decides what ships next; the [[nurse-in-charge-validation]] loop is authoritativ
   `engine-spec.md` update + a derived `midwifery_title()` helper).
 - **Hosting / accounts / payments** — still deferred per the v1 guardrails; needed before any
   unsupervised real-world use beyond a LAN/tunnel demo.
+- **From the review (see review-findings.md):** a safe `rename_nurse` (closes the carry-over footgun
+  properly), a lexicographic objective (#11), a full CSRF token scheme, and **i18n** — the brief's
+  users "read little English", yet all UI text is English-only with no translation path.
 
 See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
 
