@@ -16,6 +16,7 @@
     method="post"
     action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
   >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
       <span class="field-label">Name</span>
       <input type="text" name="nurse_name" value="{{ nurse.name }}" required />
@@ -52,6 +53,7 @@
     action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
     onsubmit="return confirm('Remove this nurse from the team?');"
   >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <input type="hidden" name="action" value="remove" />
     <button type="submit" class="btn btn-secondary danger">Remove from team</button>
   </form>

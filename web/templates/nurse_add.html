@@ -16,6 +16,7 @@
     method="post"
     action="{{ url_for('pages.nurse_add', name=facility.name) }}"
   >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
       <span class="field-label">Name</span>
       <input

@@ -53,6 +53,7 @@
     action="{{ url_for('pages.generate', name=facility.name) }}"
   >
     <input type="hidden" name="week" value="{{ week.isoformat() }}" />
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
 
     <p class="section-head">Anyone off? <span class="muted">(optional)</span></p>
     <p class="muted tap-help">

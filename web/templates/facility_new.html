@@ -11,6 +11,7 @@
   {% endif %}
 
   <form class="form" method="post" action="{{ url_for('pages.facility_new') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
       <span class="field-label">Facility name</span>
       <input type="text" name="name" value="{{ name or '' }}" autofocus required />

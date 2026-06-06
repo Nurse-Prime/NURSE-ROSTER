@@ -8,6 +8,7 @@ malformed date) is a clean 404 rather than a stack trace.
 
 import datetime
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -51,8 +52,15 @@ def db(tmp_path) -> str:  # type: ignore[no-untyped-def]
 
 @pytest.fixture
 def client(db: str) -> FlaskClient:
-    """A Flask test client wired to the seeded database."""
-    return create_app(db).test_client()
+    """A Flask test client wired to the seeded database.
+
+    CSRF token enforcement is off here so tests can POST without first fetching a
+    token; the token mechanism has its own dedicated tests. The Origin guard stays
+    on (it does not depend on this flag).
+    """
+    app = create_app(db)
+    app.config["CSRF_PROTECT"] = False
+    return app.test_client()
 
 
 def test_home_lists_facilities(client: FlaskClient) -> None:
@@ -326,7 +334,9 @@ def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
 @pytest.fixture
 def bare_client(tmp_path) -> FlaskClient:  # type: ignore[no-untyped-def]
     """A client with no seeded data — the PWA assets depend on no facility."""
-    return create_app(str(tmp_path / "roster.db")).test_client()
+    app = create_app(str(tmp_path / "roster.db"))
+    app.config["CSRF_PROTECT"] = False
+    return app.test_client()
 
 
 def test_manifest_served_at_root_with_correct_type(bare_client: FlaskClient) -> None:
@@ -401,7 +411,9 @@ def test_generate_shows_real_validation_error_not_already_done(tmp_path) -> None
         [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN), Nurse("EN2", Rank.EN)],
     )
     conn.close()
-    client = create_app(db).test_client()
+    app = create_app(db)
+    app.config["CSRF_PROTECT"] = False
+    client = app.test_client()
 
     resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
     body = resp.get_data(as_text=True)
@@ -440,6 +452,26 @@ def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
     # The test client sends no Origin header — treated as same-origin, so allowed.
     resp = client.post(
         "/facility/new", data={"name": "OkFac", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code in (200, 302)
+
+
+def test_csrf_rejects_a_post_without_a_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    # CSRF_PROTECT defaults on; a POST with no issued token must be refused.
+    client = create_app(str(tmp_path / "r.db")).test_client()
+    resp = client.post("/facility/new", data={"name": "X", "target": "4", "floor": "3"})
+    assert resp.status_code == 403
+
+
+def test_csrf_accepts_a_post_with_the_issued_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    client = create_app(str(tmp_path / "r.db")).test_client()
+    # The GET issues the cookie and embeds the matching token in the form.
+    html = client.get("/facility/new").get_data(as_text=True)
+    match = re.search(r'name="csrf_token" value="([^"]+)"', html)
+    assert match is not None
+    resp = client.post(
+        "/facility/new",
+        data={"name": "Ok", "target": "4", "floor": "3", "csrf_token": match.group(1)},
     )
     assert resp.status_code in (200, 302)
 
