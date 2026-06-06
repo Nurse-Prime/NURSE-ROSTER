@@ -71,6 +71,44 @@ def test_h2_leave_day_appears_in_grid(base_nurses: list[Nurse]) -> None:
     assert result.grid["EN_1"][0] == ShiftState.LEAVE
 
 
+def test_h2_srn_leave_overrides_her_fixed_schedule(base_nurses: list[Nurse]) -> None:
+    """The SRN's own leave overrides her fixed 4-7 — H2 applies to every nurse.
+
+    Regression: the SRN used to be hard-pinned to 4-7 Mon–Fri, silently ignoring
+    her own leave/D(r), so the roster showed her at work on a day she was off.
+    """
+    monday = TEST_WEEK_START + datetime.timedelta(days=1)
+    roster_input = make_input(
+        base_nurses,
+        leave=[
+            LeaveEntry(
+                nurse_name="SRN_1",
+                start=monday,
+                end=monday,
+                leave_type=LeaveType.ANNUAL,
+            )
+        ],
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["SRN_1"][1] == ShiftState.LEAVE  # Monday: on leave, not 4-7
+    assert result.grid["SRN_1"][2] == ShiftState.FOUR_SEVEN  # Tuesday: still 4-7
+
+
+def test_h2_srn_requested_day_off_overrides_her_fixed_schedule(
+    base_nurses: list[Nurse],
+) -> None:
+    """An SRN D(r) request overrides her fixed 4-7 schedule."""
+    tuesday = TEST_WEEK_START + datetime.timedelta(days=2)
+    roster_input = make_input(
+        base_nurses,
+        requests=[DayOffRequest(nurse_name="SRN_1", date=tuesday)],
+    )
+    result = solve_week(roster_input)
+    assert isinstance(result, RosterOutput)
+    assert result.grid["SRN_1"][2] == ShiftState.REST_REQUESTED
+
+
 # ---------------------------------------------------------------------------
 # H3 — RN floor
 # ---------------------------------------------------------------------------

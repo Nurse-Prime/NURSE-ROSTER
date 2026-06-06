@@ -271,12 +271,24 @@ def _extract_solution(
         grid[nurse.name] = schedule
         weekly_hours[nurse.name] = hours
 
-    # SRN: fixed 4-7 Mon–Fri, REST on Sun and Sat (not a decision, not in coverage)
+    # SRN: fixed 4-7 Mon–Fri, REST on Sun and Sat (not a decision, not in coverage).
+    # Her own pins still override the fixed schedule — H2 ("no shift on a D(r)/leave
+    # date") applies to every nurse, so a day she requested off or is on leave shows
+    # as that, never as 4-7. (She is outside coverage, so this affects only her row.)
     if srn is not None:
-        srn_schedule = [
-            ShiftState.FOUR_SEVEN if 1 <= d <= 5 else ShiftState.REST
-            for d in range(NUM_DAYS)
-        ]
+        srn_pins = pinned_cells(
+            roster_input.requests, roster_input.leave, [srn], week_start
+        )
+        srn_schedule: list[ShiftState] = []
+        for d in range(NUM_DAYS):
+            if (srn.name, d) in srn_pins.requested:
+                srn_schedule.append(ShiftState.REST_REQUESTED)
+            elif (srn.name, d) in srn_pins.on_leave:
+                srn_schedule.append(ShiftState.LEAVE)
+            elif 1 <= d <= 5:
+                srn_schedule.append(ShiftState.FOUR_SEVEN)
+            else:
+                srn_schedule.append(ShiftState.REST)
         grid[srn.name] = srn_schedule
         weekly_hours[srn.name] = 0  # SRN hours not tracked against clinical caps
 
