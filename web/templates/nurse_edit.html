@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}{{ nurse.name }}{% endblock %}
+{% block content %}
+  <h1>{{ nurse.name }}</h1>
+  <p class="muted">{{ facility.name }}</p>
+
+  {% if error %}
+    <div class="banner-warn">
+      <span class="ico" aria-hidden="true">⚠️</span>
+      <span>{{ error }}</span>
+    </div>
+  {% endif %}
+
+  <form
+    class="form"
+    method="post"
+    action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+  >
+    <label class="field">
+      <span class="field-label">Rank</span>
+      <select name="rank">
+        {% for r in ranks %}
+          <option value="{{ r.value }}" {% if nurse.rank == r %}selected{% endif %}>
+            {{ r.value }}
+          </option>
+        {% endfor %}
+      </select>
+    </label>
+
+    <label class="check">
+      <input
+        type="checkbox"
+        name="midwife"
+        {% if nurse.is_midwife %}checked{% endif %}
+      />
+      <span>Practises midwifery</span>
+    </label>
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">Save changes</button>
+    </div>
+  </form>
+
+  <form
+    class="danger-form"
+    method="post"
+    action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+    onsubmit="return confirm('Remove this nurse from the team?');"
+  >
+    <input type="hidden" name="action" value="remove" />
+    <button type="submit" class="btn btn-secondary danger">Remove from team</button>
+  </form>
+{% endblock %}

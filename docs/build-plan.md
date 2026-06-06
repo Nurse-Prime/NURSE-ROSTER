@@ -434,6 +434,29 @@ All merged to `main` via the per-step PR pattern:
   once = requested day off, twice = leave → a type sheet); the page serialises the marked cells into
   the POST, which `web/views.py` parses into `DayOffRequest`/`LeaveEntry` (a leave day → a single-day
   `LeaveEntry`) and passes to the same `generate_week`. Malformed input → a clean 400. **134 green.**
+- **W3** (branch `feat/w3-team-management`) — the **team-management UI**, the thinnest layer over the
+  existing `store` functions (no engine/store change). Three routes in `web/views.py`: create a
+  facility (`/facility/new` — only coverage settings; the legal limits stay fixed in code, so no field
+  can weaken the law, B1), add a nurse (`/facility/<name>/team/add` — name, rank, midwife flag), and
+  edit/remove a nurse (`/facility/<name>/team/<nurse>/edit` — change rank/midwife via
+  `update_nurse`, or remove via `remove_nurse` behind a confirm). Duplicate names and missing fields
+  re-show the form with a friendly message; unknown facility/nurse → a clean 404 — never a 500.
+  **Rename stays deferred** (the seam matches nurses by name; a correct rename must migrate stored
+  rosters — B2 note). A test asserts removing a nurse leaves a *prior* saved week intact (the name is
+  a snapshot). Two commits (add · edit/remove); 13 new web tests (**147 green**); black/ruff/mypy
+  (`engine/ app/ web/`) clean; engine untouched.
+  - **Bulk "mark all as midwives" — built, then removed (2026-06-05).** A one-tap bulk action +
+    per-nurse 🤱 marker were added, then the nurse-in-charge flagged a real correctness bug:
+    **"midwife" is a female title** — a male practising midwifery is an **accoucheur** — so labelling
+    *everyone* (incl. men) "midwife" is wrong, and we don't collect gender yet to tell them apart. Per
+    her call ("drop the marker/title for now"), the bulk button, the `team_midwife` route, the
+    `store.set_all_midwife` helper, and the gendered team-list marker were all **removed**. What stays
+    is the **gender-neutral data**: the *"Practises midwifery"* checkbox on the add/edit forms (the
+    `is_midwife` boolean), which no view renders as a title. The proper **gendered-title feature
+    (midwife/accoucheur)** stays deferred to its own **spec-first** milestone — it needs a `gender`
+    field on the nurse + an `engine-spec.md` update + a derived `midwifery_title()` helper (see the
+    "midwife vs accoucheur" Out-of-scope note). Another [[nurse-in-charge-validation]] loop: real
+    feedback → corrected immediately. Net after removal: **147 green**; engine untouched.
 
 **Design decision recorded (updated):** the two "who's off" mockups (tap-grid A vs wizard B) were a
 *validation device*, not two shipped features — the product ships **one**. We initially leaned **B**
@@ -444,10 +467,11 @@ as a one-swap fallback.
 
 ## Next (as of 2026-06-05)
 
-**Immediate next action:** **W3** — the team-management UI (add facility, add/remove/update nurse,
-wrapping the existing `store` functions), then **W4** (real-phone access / PWA "add to home screen").
-Put the live generate flow in front of the nurse-in-charge to validate W2 and to confirm her real
-leave categories (we kept all five engine types).
+**Immediate next action:** **W4** — real-phone access (PWA "add to home screen", LAN/tunnel run
+notes); hosting + accounts + payments stay separately deferred per the v1 guardrails. With W3 done,
+the browser app can now build a facility, a team, and a roster end-to-end with no terminal — so the
+priority is to **put the live app in front of the nurse-in-charge** to validate W2/W3 and confirm her
+facility's real leave categories (we kept all five engine types).
 
 **Still open (her earlier call may reopen it):** total over-staffing (Saturday 16/16 — balanced but
 high) remains the deferred **over-target** lever; revisit only if she later wants surplus staff rested

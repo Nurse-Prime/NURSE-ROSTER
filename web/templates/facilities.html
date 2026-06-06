@@ -13,4 +13,8 @@
   {% else %}
     <p class="empty">No facilities yet.</p>
   {% endif %}
+
+  <a class="add-link" href="{{ url_for('pages.facility_new') }}">
+    <span aria-hidden="true">＋</span> Add facility
+  </a>
 {% endblock %}

@@ -161,3 +161,143 @@ def test_parse_off_entries_rejects_malformed_input() -> None:
     # clean 400 (HTTPException), never a crash.
     with pytest.raises(HTTPException):
         _parse_off_entries(["not-a-valid-entry"])
+
+
+# --- W3: team management (create facility, add nurse) ----------------------
+
+
+def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new", data={"name": "Outapi", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code == 302
+    assert "/facility/Outapi" in resp.headers["Location"]
+    # The new (empty) facility shows on its page and on the home list.
+    page = client.get("/facility/Outapi")
+    assert page.status_code == 200
+    assert "No nurses yet" in page.get_data(as_text=True)
+    assert b"Outapi" in client.get("/").data
+
+
+def test_create_facility_duplicate_name_is_friendly(client: FlaskClient) -> None:
+    # "Aranos" already exists (the fixture) — a plain message, no 500/stack trace.
+    resp = client.post(
+        "/facility/new", data={"name": "Aranos", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code == 200
+    assert b"already exists" in resp.data
+
+
+def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/new", data={"name": "  ", "target": "4", "floor": "3"}
+    )
+    assert resp.status_code == 200
+    assert b"enter a facility name" in resp.data.lower()
+
+
+def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/add",
+        data={"nurse_name": "New Nurse", "rank": "EN", "midwife": "on"},
+    )
+    assert resp.status_code == 302
+    assert "/facility/Aranos" in resp.headers["Location"]
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "New Nurse" in body
+    assert "7 staff" in body  # the seeded six plus this one
+
+
+def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
+    # "SRN1" is already on the team — friendly message, no crash.
+    resp = client.post(
+        "/facility/Aranos/team/add", data={"nurse_name": "SRN1", "rank": "EN"}
+    )
+    assert resp.status_code == 200
+    assert b"already has a nurse" in resp.data
+
+
+def test_add_nurse_without_rank_is_rejected(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/add", data={"nurse_name": "No Rank", "rank": ""}
+    )
+    assert resp.status_code == 200
+    assert b"choose a rank" in resp.data
+
+
+def test_add_nurse_to_unknown_facility_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Nope/team/add").status_code == 404
+
+
+# --- W3: team management (edit / remove a nurse) ---------------------------
+
+
+def test_edit_page_shows_current_rank_selected(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/team/RN1/edit")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "RN1" in body
+    # The nurse's current rank (RN) is the pre-selected option.
+    assert 'value="RN" selected' in body
+
+
+def test_update_nurse_rank_persists(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/EN1/edit", data={"rank": "RN", "midwife": "on"}
+    )
+    assert resp.status_code == 302
+    assert "/facility/Aranos" in resp.headers["Location"]
+    # The change shows on EN1's edit page: RN is now the selected rank, and the
+    # "practises midwifery" box is ticked (the team list shows no gendered title).
+    edit = client.get("/facility/Aranos/team/EN1/edit").get_data(as_text=True)
+    assert 'value="RN" selected' in edit
+    assert "checked" in edit
+
+
+def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
+    resp = client.post("/facility/Aranos/team/EN3/edit", data={"action": "remove"})
+    assert resp.status_code == 302
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "EN3" not in body
+    assert "5 staff" in body  # six seeded, one removed
+
+
+def test_remove_nurse_keeps_past_roster_intact(client: FlaskClient) -> None:
+    # The seeded week _SUNDAY was rostered with the full team. Removing a nurse
+    # must not rewrite history — the saved week still records them (B2 property).
+    assert (
+        client.post(
+            "/facility/Aranos/team/SRN1/edit", data={"action": "remove"}
+        ).status_code
+        == 302
+    )
+    week = client.get(f"/facility/Aranos/week/{_SUNDAY}")
+    assert week.status_code == 200
+    assert "SRN1" in week.get_data(as_text=True)
+
+
+def test_edit_unknown_nurse_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Aranos/team/Ghost/edit").status_code == 404
+
+
+def test_edit_unknown_facility_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Nope/team/RN1/edit").status_code == 404
+
+
+def test_team_list_shows_no_gendered_title(client: FlaskClient) -> None:
+    # "Midwife" is a female title (a male is an accoucheur), and we don't collect
+    # gender yet — so the team list shows no gendered marker at all. The flag is
+    # captured neutrally on the add/edit forms only.
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "Midwife" not in body
+    assert "🤱" not in body
+    # The neutral data-entry wording still lives on the edit form.
+    edit = client.get("/facility/Aranos/team/RN1/edit").get_data(as_text=True)
+    assert "Practises midwifery" in edit
+
+
+def test_mark_all_unknown_facility_is_404(client: FlaskClient) -> None:
+    assert (
+        client.post("/facility/Nope/team/midwife", data={"apply": "all"}).status_code
+        == 404
+    )

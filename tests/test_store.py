@@ -209,3 +209,13 @@ def test_update_nurse_with_no_fields_raises(conn: sqlite3.Connection) -> None:
     fid = store.save_facility(conn, "F", FacilityConfig(), _team())
     with pytest.raises(ValueError, match="nothing to update"):
         store.update_nurse(conn, fid, "C.C. Saul")
+
+
+def test_update_nurse_clears_midwife_flag(conn: sqlite3.Connection) -> None:
+    """The midwife flag can be turned back off in place (per nurse)."""
+    nurses = [Nurse(name="C.C. Saul", rank=Rank.EN, is_midwife=True)]
+    fid = store.save_facility(conn, "F", FacilityConfig(), nurses)
+    store.update_nurse(conn, fid, "C.C. Saul", is_midwife=False)
+
+    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    assert by_name["C.C. Saul"].is_midwife is False

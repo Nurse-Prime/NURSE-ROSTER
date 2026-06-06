@@ -481,3 +481,107 @@ thead .name-col {
   border-style: dashed;
   margin-top: 0.3rem;
 }
+
+/* --- Forms & team management (W3) ---------------------------------------- */
+
+/* "+ Add facility / nurse" — a low-key full-width entry point under a list. */
+.add-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  min-height: 52px;
+  margin-top: 0.9rem;
+  border: 1.5px dashed var(--accent);
+  border-radius: 14px;
+  color: var(--accent);
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.add-link:active {
+  background: #eef4fb;
+}
+
+.form {
+  margin-top: 0.5rem;
+}
+
+.field {
+  display: block;
+  margin-bottom: 1rem;
+}
+
+.field-label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.35rem;
+}
+
+.form input[type="text"],
+.form input[type="number"],
+.form select {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font: inherit;
+  background: #fff;
+  color: var(--ink);
+}
+
+.form input:focus,
+.form select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* A big, easy checkbox row for the midwife flag. */
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 52px;
+  font-weight: 600;
+}
+
+.check input[type="checkbox"] {
+  width: 1.5rem;
+  height: 1.5rem;
+}
+
+/* A nurse row that taps through to its edit page. */
+.team li.person-row {
+  padding: 0;
+}
+
+.person-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.7rem 0;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.person-link .person-name {
+  flex: 1;
+  font-weight: 600;
+}
+
+.person-link .chev {
+  color: var(--muted);
+  font-size: 1.3rem;
+}
+
+/* Destructive action (remove from team) — outlined in a warning red. */
+.btn.danger {
+  color: #b42318;
+  border-color: #b42318;
+}
+
+.danger-form {
+  margin-top: 0.8rem;
+}
