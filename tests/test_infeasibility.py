@@ -7,8 +7,17 @@ and never a generic "unknown" for cases that are clearly diagnosable.
 
 import datetime
 
-from engine.model import InfeasibleResult, LeaveEntry, LeaveType, Nurse, Rank
-from engine.solver import solve_week
+import pytest
+
+from engine.model import (
+    InfeasibleResult,
+    LeaveEntry,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterInput,
+)
+from engine.solver import SolverTimedOut, solve_week
 from tests.conftest import TEST_WEEK_START, make_input
 
 
@@ -110,3 +119,20 @@ def test_failing_day_is_within_the_roster_week(base_nurses: list[Nurse]) -> None
     if result.failing_day is not None:
         week_end = TEST_WEEK_START + datetime.timedelta(days=6)
         assert TEST_WEEK_START <= result.failing_day <= week_end
+
+
+def test_solver_timeout_raises_rather_than_reporting_infeasible(
+    valid_input: RosterInput, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timeout (CP-SAT UNKNOWN) must raise SolverTimedOut, never be called infeasible.
+
+    Telling a nurse a solvable week is impossible is the one thing the engine must
+    never do; a run that merely ran out of time is a distinct, honest outcome.
+    """
+    from ortools.sat.python import cp_model
+
+    monkeypatch.setattr(
+        cp_model.CpSolver, "solve", lambda self, model: cp_model.UNKNOWN
+    )
+    with pytest.raises(SolverTimedOut):
+        solve_week(valid_input)

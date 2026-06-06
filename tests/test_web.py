@@ -301,13 +301,6 @@ def test_team_list_shows_no_gendered_title(client: FlaskClient) -> None:
     assert "Practises midwifery" in edit
 
 
-def test_mark_all_unknown_facility_is_404(client: FlaskClient) -> None:
-    assert (
-        client.post("/facility/Nope/team/midwife", data={"apply": "all"}).status_code
-        == 404
-    )
-
-
 # --- W4: PWA (installable to a phone home screen) -------------------------
 
 

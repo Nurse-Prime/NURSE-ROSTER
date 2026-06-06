@@ -200,3 +200,25 @@ def test_removed_nurse_drops_out_of_next_week(
     assert isinstance(week1, RosterOutput)
     assert "EN_3" not in week1.grid  # gone from the new week
     assert "EN_3" in week0.grid  # but still in the historical week
+
+
+def test_carry_over_streak_forces_rest_in_next_generated_week(
+    conn: sqlite3.Connection, base_nurses: list[Nurse]
+) -> None:
+    """The seam BINDS end to end, not just round-trips: a stored 6-day streak makes
+    the real engine rest that nurse on the next week's Sunday (H7), through
+    store -> service -> engine.
+
+    Other tests prove the streak data round-trips; this proves the engine actually
+    *honours* the carried streak — the product's core guarantee.
+    """
+    facility_id = store.save_facility(conn, "Aranos", FacilityConfig(), base_nurses)
+    # Store week 0 with EN_1 ending on a full 6-day run (everyone else rested).
+    ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
+    store.save_roster(conn, facility_id, _output(_week(0), ending))
+
+    week1 = service.generate_week(conn, facility_id, _week(1))
+
+    assert isinstance(week1, RosterOutput)
+    # carry_over=6 leaves no legal working day on Sunday — H7 must force her to rest.
+    assert not week1.grid["EN_1"][0].is_working

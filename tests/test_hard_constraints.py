@@ -215,9 +215,23 @@ def test_h6_day_shift_automatically_satisfies_rest_gap(
     """In day-shift-only, the 12h gap is structural — no adjacent shifts can overlap."""
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
-    # The latest end is 19:00 and the earliest next start is 07:00 = 12h.
-    # This is satisfied by construction; we just assert a valid roster is produced.
-    assert len(result.grid) > 0
+    # H6 holds by construction in day-shift, but assert it with teeth rather than
+    # "a roster exists": for every adjacent pair of working days, the gap from one
+    # day's end to the next day's start must be >= 12h. This would fail loudly if a
+    # state outside the day-shift envelope (a v2 night shift) ever slipped in.
+    hours = {  # (start, end) on a 24h clock
+        ShiftState.AM: (7, 13),
+        ShiftState.PM: (13, 19),
+        ShiftState.FULL: (7, 19),
+        ShiftState.FOUR_SEVEN: (7, 16),
+    }
+    for name, schedule in result.grid.items():
+        for d in range(len(schedule) - 1):
+            today, tomorrow = schedule[d], schedule[d + 1]
+            if today in hours and tomorrow in hours:
+                end_today = hours[today][1]
+                start_tomorrow = hours[tomorrow][0] + 24  # the next calendar day
+                assert start_tomorrow - end_today >= 12, f"{name} day {d}: <12h gap"
 
 
 # ---------------------------------------------------------------------------
