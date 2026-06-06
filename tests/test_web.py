@@ -7,15 +7,20 @@ malformed date) is a clean 404 rather than a stack trace.
 """
 
 import datetime
+import json
+from pathlib import Path
 
 import pytest
 from flask.testing import FlaskClient
 from werkzeug.exceptions import HTTPException
 
+import web
 from app import cli
 from engine import DayOffRequest, LeaveType
 from web import create_app
 from web.views import _parse_off_entries
+
+_STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
 _TEAM = [
@@ -301,3 +306,56 @@ def test_mark_all_unknown_facility_is_404(client: FlaskClient) -> None:
         client.post("/facility/Nope/team/midwife", data={"apply": "all"}).status_code
         == 404
     )
+
+
+# --- W4: PWA (installable to a phone home screen) -------------------------
+
+
+@pytest.fixture
+def bare_client(tmp_path) -> FlaskClient:  # type: ignore[no-untyped-def]
+    """A client with no seeded data — the PWA assets depend on no facility."""
+    return create_app(str(tmp_path / "roster.db")).test_client()
+
+
+def test_manifest_served_at_root_with_correct_type(bare_client: FlaskClient) -> None:
+    resp = bare_client.get("/manifest.webmanifest")
+    assert resp.status_code == 200
+    assert resp.mimetype == "application/manifest+json"
+    data = json.loads(resp.get_data())
+    assert data["name"]
+    assert data["start_url"] == "/"
+    assert data["display"] == "standalone"
+    assert data["icons"]  # at least one icon declared
+
+
+def test_service_worker_served_at_root_scope(bare_client: FlaskClient) -> None:
+    # The worker must be reachable at "/sw.js" (not under /static/) so its scope
+    # covers the whole app; a fetch handler is what makes the app installable.
+    resp = bare_client.get("/sw.js")
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/javascript"
+    body = resp.get_data(as_text=True)
+    assert "addEventListener" in body
+    assert "fetch" in body
+
+
+def test_offline_page_renders(bare_client: FlaskClient) -> None:
+    resp = bare_client.get("/offline")
+    assert resp.status_code == 200
+    assert "offline" in resp.get_data(as_text=True).lower()
+
+
+def test_pages_wire_pwa_in_head(bare_client: FlaskClient) -> None:
+    body = bare_client.get("/").get_data(as_text=True)
+    assert '<link rel="manifest" href="/manifest.webmanifest"' in body
+    assert 'name="theme-color"' in body
+    assert "apple-touch-icon" in body
+    # The service worker is registered from every page (base template).
+    assert "serviceWorker" in body
+    assert "/sw.js" in body
+
+
+def test_icon_assets_exist() -> None:
+    icons = _STATIC / "icons"
+    for name in ("icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+        assert (icons / name).is_file(), f"missing icon asset: {name}"

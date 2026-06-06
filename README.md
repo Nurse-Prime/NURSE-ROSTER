@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to a local SQLite file and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** has begun (build-plan W1): read-only browsing of facilities, teams, and saved rosters in a phone browser, rendered as a colour-coded grid. Auth, payments, and hosting remain deferred. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to a local SQLite file and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** (build-plan W1–W4) now does the whole job in a phone browser — build a team, generate a week (marking who is off), and read the colour-coded grid — and is an installable PWA you can add to a phone home screen. Auth, payments, and hosting remain deferred. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 
@@ -144,13 +144,13 @@ legally, and here is why") and saves a legal result. Exit codes: `0` success,
 
 ---
 
-## Viewing rosters in a browser (web interface)
+## Viewing and using rosters in a browser (web interface)
 
-The web interface shows the same stored data as the CLI, in a phone browser, as a
-colour-coded roster grid a nurse can read at a glance. It is **read-only** for now
-(build-plan W1): browse facilities, open a facility to see its team and saved
-weeks, then open a week to see the grid. Building a team and generating weeks is
-still the CLI's job — web forms for that come in W2.
+The web interface is a mobile-first view of the same data the CLI uses, rendered
+as a colour-coded roster grid a nurse can read at a glance. From a phone browser
+you can now do the whole job with no terminal (build-plan W1–W3): browse
+facilities, build a team (add / edit / remove nurses), generate a week (marking
+who is off), and open any saved week as the grid.
 
 ```bash
 # Serves the same database the CLI uses (default roster.db; override via ROSTER_DB).
@@ -158,8 +158,35 @@ python -m web
 # then open http://127.0.0.1:5000 in a browser
 ```
 
-This is a local development server bound to your own machine. Reaching it from a
-nurse's phone over a network — and any hosting — is a later step (build-plan W4).
+### Using it on a phone (build-plan W4)
+
+The app is an installable PWA: open it in the phone's browser, then **Add to Home
+Screen** to get an app icon that launches full-screen.
+
+**On the same Wi-Fi (a supervised demo).** Bind the dev server to all interfaces
+and open the address it prints on the phone:
+
+```bash
+WEB_HOST=0.0.0.0 python -m web
+# prints, e.g.:  On a phone on the same Wi-Fi, open:  http://192.168.1.20:5000
+```
+
+- iPhone (Safari): Share → **Add to Home Screen**.
+- Android (Chrome): ⋮ menu → **Install app** / **Add to Home screen**.
+
+**Remotely (no shared Wi-Fi).** Put a temporary public URL in front of the local
+server with a tunnel — for example, in a second terminal while the server runs:
+
+```bash
+cloudflared tunnel --url http://localhost:5000      # or:  ngrok http 5000
+```
+
+(Install the tunnel tool yourself — it is not a project dependency.)
+
+> This is a single-process **development** server for putting the app in a real
+> nurse's hands, not production hosting. The interactive debugger is disabled
+> whenever the server is exposed (`WEB_HOST` is not loopback). Real hosting,
+> accounts, and payments stay deferred (v1 guardrails).
 
 ---
 

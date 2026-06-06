@@ -16,9 +16,11 @@ import sqlite3
 from flask import (
     Blueprint,
     abort,
+    current_app,
     redirect,
     render_template,
     request,
+    send_from_directory,
     url_for,
 )
 from flask.typing import ResponseReturnValue
@@ -49,6 +51,39 @@ def facilities() -> str:
     """Home page: every stored facility, as tappable links."""
     conn = get_connection()
     return render_template("facilities.html", facilities=store.list_facilities(conn))
+
+
+# --- W4: PWA assets (served from "/" so the service worker controls the app) ---
+
+
+@bp.route("/sw.js")
+def service_worker() -> ResponseReturnValue:
+    """Serve the service worker from the root scope.
+
+    A service worker only controls URLs beneath its own path, so it must live at
+    ``/sw.js`` (not Flask's ``/static/…``) to control the whole app.
+    """
+    assert current_app.static_folder is not None
+    return send_from_directory(
+        current_app.static_folder, "sw.js", mimetype="text/javascript"
+    )
+
+
+@bp.route("/manifest.webmanifest")
+def manifest() -> ResponseReturnValue:
+    """Serve the web app manifest with its correct media type."""
+    assert current_app.static_folder is not None
+    return send_from_directory(
+        current_app.static_folder,
+        "manifest.webmanifest",
+        mimetype="application/manifest+json",
+    )
+
+
+@bp.route("/offline")
+def offline() -> str:
+    """The fallback page the service worker shows when there is no network."""
+    return render_template("offline.html")
 
 
 @bp.route("/facility/<name>")
