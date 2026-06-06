@@ -12,7 +12,7 @@ import pytest
 
 from app import store
 from engine.config import STATUTORY_LIMITS, FacilityConfig
-from engine.model import Nurse, Rank, RosterInput
+from engine.model import Nurse, Rank, RosterInput, RosterOutput, ShiftState
 
 
 @pytest.fixture
@@ -249,3 +249,48 @@ def test_future_schema_version_is_refused(tmp_path) -> None:  # type: ignore[no-
     conn.close()
     with pytest.raises(RuntimeError, match="newer version"):
         store.connect(path)
+
+
+# --- rename_nurse (review #3): the seam must survive a rename --------------
+
+
+def test_rename_migrates_name_across_stored_rosters(conn: sqlite3.Connection) -> None:
+    """A rename carries the name (and its carry-over streak) into stored rosters."""
+    fid = store.save_facility(conn, "F", FacilityConfig(), [Nurse("Old Name", Rank.RN)])
+    week = datetime.date(2026, 5, 31)
+    store.save_roster(
+        conn,
+        fid,
+        RosterOutput(
+            week_start=week,
+            grid={"Old Name": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+            weekly_hours={"Old Name": 55},
+            ending_streak={"Old Name": 4},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+
+    store.rename_nurse(conn, fid, "Old Name", "New Name")
+
+    assert {n.name for n in store.load_facility(conn, fid).nurses} == {"New Name"}
+    stored = store.load_roster(conn, fid, week)
+    assert stored.ending_streak == {"New Name": 4}  # streak preserved, not reset
+    assert "Old Name" not in stored.grid
+    assert "New Name" in stored.grid
+
+
+def test_rename_to_an_existing_name_is_rejected(conn: sqlite3.Connection) -> None:
+    fid = store.save_facility(
+        conn, "F", FacilityConfig(), [Nurse("A", Rank.RN), Nurse("B", Rank.EN)]
+    )
+    with pytest.raises(ValueError, match="already has a nurse"):
+        store.rename_nurse(conn, fid, "A", "B")
+    # The failed rename changed nothing.
+    assert {n.name for n in store.load_facility(conn, fid).nurses} == {"A", "B"}
+
+
+def test_rename_unknown_nurse_raises_keyerror(conn: sqlite3.Connection) -> None:
+    fid = store.save_facility(conn, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
+    with pytest.raises(KeyError):
+        store.rename_nurse(conn, fid, "Ghost", "X")

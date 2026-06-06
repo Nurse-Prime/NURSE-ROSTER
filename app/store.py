@@ -288,6 +288,62 @@ def update_nurse(
             raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
 
 
+def rename_nurse(
+    conn: sqlite3.Connection, facility_id: int, old_name: str, new_name: str
+) -> None:
+    """Rename a nurse, migrating the name across all of this facility's stored rosters.
+
+    The week seam matches nurses by name and historical roster rows store the name as
+    a snapshot, so a rename must update the team row AND every stored ``roster_nurse``
+    / ``roster_cell`` row in one transaction — otherwise the renamed nurse's
+    carry-over streak would silently reset to 0 (the >6-consecutive-day bug this
+    product exists to prevent). This is why a rename is a dedicated operation, not a
+    field update (build-plan B2).
+
+    Raises ``ValueError`` if ``new_name`` is blank or already used by another nurse in
+    the facility, and ``KeyError`` if the facility or ``old_name`` is unknown.
+    """
+    new_name = new_name.strip()
+    if not new_name:
+        raise ValueError("the new name cannot be blank")
+    _require_facility(conn, facility_id)
+
+    if new_name == old_name:  # no-op, but still confirm the nurse exists
+        if (
+            conn.execute(
+                "SELECT 1 FROM nurse WHERE facility_id = ? AND name = ?",
+                (facility_id, old_name),
+            ).fetchone()
+            is None
+        ):
+            raise KeyError(f"facility {facility_id} has no nurse named {old_name!r}")
+        return
+
+    try:
+        with conn:
+            cursor = conn.execute(
+                "UPDATE nurse SET name = ? WHERE facility_id = ? AND name = ?",
+                (new_name, facility_id, old_name),
+            )
+            if cursor.rowcount == 0:
+                raise KeyError(
+                    f"facility {facility_id} has no nurse named {old_name!r}"
+                )
+            # Carry the name across stored rosters so the seam still matches and the
+            # historical record stays accurate. Table names are fixed literals.
+            for table in ("roster_nurse", "roster_cell"):
+                conn.execute(
+                    f"UPDATE {table} SET nurse_name = ? "
+                    "WHERE nurse_name = ? AND roster_id IN "
+                    "(SELECT id FROM roster WHERE facility_id = ?)",
+                    (new_name, old_name, facility_id),
+                )
+    except sqlite3.IntegrityError as exc:
+        raise ValueError(
+            f"facility {facility_id} already has a nurse named {new_name!r}"
+        ) from exc
+
+
 def save_roster(
     conn: sqlite3.Connection, facility_id: int, output: RosterOutput
 ) -> int:

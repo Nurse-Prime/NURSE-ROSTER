@@ -301,6 +301,25 @@ def test_team_list_shows_no_gendered_title(client: FlaskClient) -> None:
     assert "Practises midwifery" in edit
 
 
+def test_edit_can_rename_a_nurse(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/RN1/edit",
+        data={"nurse_name": "RN1 Renamed", "rank": "RN", "midwife": "on"},
+    )
+    assert resp.status_code in (200, 302)
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "RN1 Renamed" in body
+
+
+def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
+    # RN2 is already on the seeded team, so renaming RN1 -> RN2 must be refused.
+    resp = client.post(
+        "/facility/Aranos/team/RN1/edit", data={"nurse_name": "RN2", "rank": "RN"}
+    )
+    assert resp.status_code == 200
+    assert "already has a nurse" in resp.get_data(as_text=True)
+
+
 # --- W4: PWA (installable to a phone home screen) -------------------------
 
 

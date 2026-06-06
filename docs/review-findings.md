@@ -13,7 +13,7 @@ process · **P2** security / data-integrity / architecture · **P3** tests / pol
 |---|---------|---------|--------|
 | 1 | **SRN's own D(r)/leave silently ignored** — she is hard-pinned to `4-7` Mon–Fri; her pins are dropped by `pinned_cells` and never enforced, and validation accepts them. Roster shows her working on a leave day. | `engine/solver.py`, `engine/pins.py` | **[fixed]** honour SRN pins in extraction (applies H2 to her row) |
 | 2 | **Web masks every validation error as "this week is already done"** — `InvalidRosterInput` is a `ValueError`, caught by the duplicate-week handler first. Trigger: facility with floor>target. | `web/views.py`, `app/service.py`, `engine/config.py` | **[fixed]** dedicated `RosterExistsError` + floor≤target form guard |
-| 3 | **Rename-by-remove+re-add zeroes carry-over** → can recreate the >6-day run the product prevents. | `app/service.py`, `app/store.py` | **[milestone]** a safe `rename_nurse` (migrating stored rosters) is the right fix, but it un-defers the deliberate build-plan B2 deferral and adds CLI+web surface — left for the user's go-ahead, not done unilaterally |
+| 3 | **Rename-by-remove+re-add zeroes carry-over** → can recreate the >6-day run the product prevents. | `app/store.py`, `app/cli.py`, `web/views.py` | **[fixed]** (user-authorized) `store.rename_nurse` migrates the name across `nurse` + `roster_nurse` + `roster_cell` atomically, so the carry-over seam survives a rename; exposed via CLI `rename-nurse` and the team edit form |
 
 ## P1 — robustness / error paths / process
 

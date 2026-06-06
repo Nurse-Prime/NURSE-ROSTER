@@ -17,6 +17,11 @@
     action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
   >
     <label class="field">
+      <span class="field-label">Name</span>
+      <input type="text" name="nurse_name" value="{{ nurse.name }}" required />
+    </label>
+
+    <label class="field">
       <span class="field-label">Rank</span>
       <select name="rank">
         {% for r in ranks %}

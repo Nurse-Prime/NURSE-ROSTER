@@ -162,10 +162,21 @@ def test_remove_unknown_nurse_is_a_clean_error(
     assert "Error:" in capsys.readouterr().err
 
 
+_OK_CODE = 0
 _INFEASIBLE_CODE = 1
 _USER_ERROR_CODE = 2
 _TIMEOUT_CODE = 3
 _INTERNAL_CODE = 4
+
+
+def test_rename_nurse_updates_the_team(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _make_facility(db)
+    capsys.readouterr()
+    assert _run(db, "rename-nurse", "Aranos", "EN1", "EN1 New") == _OK_CODE
+    assert _run(db, "team", "Aranos") == _OK_CODE
+    assert "EN1 New" in capsys.readouterr().out
 
 
 def test_solver_timeout_has_its_own_exit_code(

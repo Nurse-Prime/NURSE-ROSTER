@@ -249,12 +249,13 @@ def nurse_add(name: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>/team/<nurse>/edit", methods=["GET", "POST"])
 def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
-    """Change a nurse's rank/midwife flag, or remove them from the team.
+    """Rename a nurse, change their rank/midwife flag, or remove them.
 
-    The name is the identity key and is *not* editable here: a rename must also
-    migrate stored rosters (the week seam matches nurses by name), so it is a
-    separate, deferred operation (build-plan B2 note). Removing a nurse leaves
-    past rosters intact — those rows store the name as a snapshot.
+    Renaming goes through :func:`store.rename_nurse`, which migrates the name
+    across stored rosters so the week seam (matched by name) and the carry-over
+    streak survive — a remove + re-add would silently reset the streak to 0.
+    Removing a nurse leaves past rosters intact (those rows store the name as a
+    snapshot).
     """
     fac = _load_facility_or_404(name)
     current = _find_nurse_or_404(fac, nurse)
@@ -270,15 +271,25 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
 
     rank = _parse_rank(request.form.get("rank", ""))
     is_midwife = request.form.get("midwife") == "on"
-    if rank is None:
+    new_name = request.form.get("nurse_name", "").strip()
+
+    def reshow(error: str) -> str:
         return render_template(
-            "nurse_edit.html",
-            facility=fac,
-            nurse=current,
-            ranks=_RANKS,
-            error="Please choose a rank.",
+            "nurse_edit.html", facility=fac, nurse=current, ranks=_RANKS, error=error
         )
-    store.update_nurse(conn, fac.id, nurse, rank=rank, is_midwife=is_midwife)
+
+    if rank is None or not new_name:
+        return reshow("Please enter a name and choose a rank.")
+
+    target = nurse
+    if new_name != nurse:
+        try:
+            store.rename_nurse(conn, fac.id, nurse, new_name)
+        except ValueError as exc:  # blank or duplicate name
+            return reshow(str(exc))
+        target = new_name
+
+    store.update_nurse(conn, fac.id, target, rank=rank, is_midwife=is_midwife)
     return redirect(url_for("pages.facility", name=name))
 
 

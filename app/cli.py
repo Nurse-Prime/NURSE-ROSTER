@@ -9,6 +9,7 @@ Commands::
     add-facility NAME [--target --floor]
     add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
     remove-nurse FACILITY NAME
+    rename-nurse FACILITY OLD_NAME NEW_NAME
     update-nurse FACILITY NAME [--rank {SRN,RN,EN}] [--midwife | --no-midwife]
     list-facilities
     team FACILITY
@@ -99,6 +100,8 @@ def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         return _cmd_add_nurse(conn, args)
     if command == "remove-nurse":
         return _cmd_remove_nurse(conn, args)
+    if command == "rename-nurse":
+        return _cmd_rename_nurse(conn, args)
     if command == "update-nurse":
         return _cmd_update_nurse(conn, args)
     if command == "list-facilities":
@@ -147,6 +150,16 @@ def _cmd_remove_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int
     facility = store.load_facility_by_name(conn, args.facility)
     store.remove_nurse(conn, facility.id, args.name)
     print(f"Removed {args.name} from {facility.name!r}.")
+    return _OK
+
+
+def _cmd_rename_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, args.facility)
+    store.rename_nurse(conn, facility.id, args.old_name, args.new_name)
+    print(
+        f"Renamed {args.old_name} to {args.new_name} in {facility.name!r} "
+        "(carry-over and past rosters migrated)."
+    )
     return _OK
 
 
@@ -323,6 +336,13 @@ def _build_parser() -> argparse.ArgumentParser:
     p_remove = sub.add_parser("remove-nurse", help="remove a nurse from a facility")
     p_remove.add_argument("facility")
     p_remove.add_argument("name")
+
+    p_rename = sub.add_parser(
+        "rename-nurse", help="rename a nurse (migrates carry-over and past rosters)"
+    )
+    p_rename.add_argument("facility")
+    p_rename.add_argument("old_name")
+    p_rename.add_argument("new_name")
 
     p_update = sub.add_parser(
         "update-nurse", help="change a nurse's rank and/or midwife flag"
