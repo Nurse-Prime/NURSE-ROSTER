@@ -8,11 +8,11 @@ A subscription tool that generates legal, fair, weekly nurse rosters for a nurse
 
 ## Source-of-truth documents
 
-@docs/project-brief.md — what we're building, for whom, and why
-@docs/engine-spec.md — the exact rules the engine must enforce (authoritative for all scheduling logic)
-@docs/quality-checklist.md — the production quality bar, tiered by when each item applies
+@docs/nurse-roster-project-brief.md — what we're building, for whom, and why
+@docs/nurse-roster-engine-v1-spec_2.md — the exact rules the engine must enforce (authoritative for all scheduling logic)
+@docs/production-quality-checklist.md — the production quality bar, tiered by when each item applies
 
-Treat `engine-spec.md` as authoritative for every scheduling rule. Never invent, guess, or change a rule. If something is unclear or missing, stop and ask me — do not fill the gap yourself.
+Treat `nurse-roster-engine-v1-spec_2.md` as authoritative for every scheduling rule. Never invent, guess, or change a rule. If something is unclear or missing, stop and ask me — do not fill the gap yourself.
 
 ## Tech & environment
 
