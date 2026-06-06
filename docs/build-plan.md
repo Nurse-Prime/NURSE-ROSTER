@@ -457,6 +457,23 @@ All merged to `main` via the per-step PR pattern:
     field on the nurse + an `engine-spec.md` update + a derived `midwifery_title()` helper (see the
     "midwife vs accoucheur" Out-of-scope note). Another [[nurse-in-charge-validation]] loop: real
     feedback → corrected immediately. Net after removal: **147 green**; engine untouched.
+  - W3 merged to `main` as **PR #12** (2026-06-06), closing out two stray `# type: ignore[import]`
+    test edits first (verified unnecessary — mypy doesn't flag the pytest import, and `tests/` is
+    outside the type-checked set).
+
+- **W4** (branch `feat/w4-phone-access`, 2026-06-06) — **installable PWA + phone access**, the thinnest
+  PWA over the existing app (no engine/store change). A `web/static/manifest.webmanifest` (standalone
+  display, brand theme colour, 192/512 icons incl. a maskable) + a minimal `web/static/sw.js` service
+  worker (cache-first static assets, network-first navigations with an `/offline` fallback — honest:
+  **install + app shell only, not offline roster generation**, which needs the server engine) + an
+  on-brand icon set (an SVG master rendered to PNG by `design/render-icons.sh`, reusing the headless
+  Chrome already used for the mockups — **no new dependency**). `base.html` gained the manifest /
+  theme-color / apple-touch wiring + the service-worker registration; three root-scope routes
+  (`/sw.js`, `/manifest.webmanifest`, `/offline`) so the worker's scope covers the whole app. `python
+  -m web` now takes `WEB_HOST`/`WEB_PORT` (default loopback) and prints the phone URL when exposed —
+  with the Werkzeug debugger **off whenever the server is bound off-loopback** (it is an RCE vector).
+  README gained a "Using it on a phone" walkthrough (add-to-home-screen · LAN · tunnel). 5 new web
+  tests (**155 green**); black/ruff/mypy clean; engine untouched. **W4 closes the web roadmap (W1–W4).**
 
 **Design decision recorded (updated):** the two "who's off" mockups (tap-grid A vs wizard B) were a
 *validation device*, not two shipped features — the product ships **one**. We initially leaned **B**
@@ -465,17 +482,25 @@ mockup was already built, it mirrors the paper register, and it is the fastest w
 version in the nurse-in-charge's hands (which is how A-vs-B is ultimately settled). B's mockup is kept
 as a one-swap fallback.
 
-## Next (as of 2026-06-05)
+## Next (as of 2026-06-06)
 
-**Immediate next action:** **W4** — real-phone access (PWA "add to home screen", LAN/tunnel run
-notes); hosting + accounts + payments stay separately deferred per the v1 guardrails. With W3 done,
-the browser app can now build a facility, a team, and a roster end-to-end with no terminal — so the
-priority is to **put the live app in front of the nurse-in-charge** to validate W2/W3 and confirm her
-facility's real leave categories (we kept all five engine types).
+**The web roadmap (W1–W4) is complete** — the app installs to a phone home screen and runs the whole
+job in a browser. The immediate next action is **no longer code:** put the live app on the
+nurse-in-charge's phone (W4 LAN/tunnel) and run a real session — validate W2/W3 in her hands and
+confirm her facility's actual leave categories (we kept all five engine types). That validation
+decides what ships next; the [[nurse-in-charge-validation]] loop is authoritative.
 
-**Still open (her earlier call may reopen it):** total over-staffing (Saturday 16/16 — balanced but
-high) remains the deferred **over-target** lever; revisit only if she later wants surplus staff rested
-instead of all working a full 40h.
+**Deferred work, in rough priority once validation says so:**
+- **Real leave categories** — trim/rename the five leave types to her facility's actual set
+  (data-only, cheap) if she confirms a different list.
+- **Over-staffing / over-target lever** — Saturday runs 16/16 (balanced but high); add an over-target
+  penalty only if she wants surplus staff rested instead of all on a full 40h.
+- **Clinical-SRN support** — a spec-first engine milestone (see the SRN-role Out-of-scope note); the
+  current model only handles the office `4-7` SRN.
+- **Midwife/accoucheur gendered title** — a spec-first milestone (needs a `gender` field + an
+  `engine-spec.md` update + a derived `midwifery_title()` helper).
+- **Hosting / accounts / payments** — still deferred per the v1 guardrails; needed before any
+  unsupervised real-world use beyond a LAN/tunnel demo.
 
 See [[nurse-in-charge-validation]] and [[decisive-recommendations]] in auto-memory.
 
