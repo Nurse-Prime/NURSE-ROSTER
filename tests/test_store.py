@@ -219,3 +219,33 @@ def test_update_nurse_clears_midwife_flag(conn: sqlite3.Connection) -> None:
 
     by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
     assert by_name["C.C. Saul"].is_midwife is False
+
+
+# --- Schema versioning (review #9) ---------------------------------------
+
+
+def test_fresh_db_is_stamped_with_schema_version(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    path = str(tmp_path / "r.db")
+    conn = store.connect(path)
+    row = conn.execute("PRAGMA user_version").fetchone()
+    assert row[0] == store._SCHEMA_VERSION
+    conn.close()
+
+
+def test_reconnecting_keeps_schema_version(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    path = str(tmp_path / "r.db")
+    store.connect(path).close()
+    conn = store.connect(path)  # a second open must not error or change the version
+    assert conn.execute("PRAGMA user_version").fetchone()[0] == store._SCHEMA_VERSION
+    conn.close()
+
+
+def test_future_schema_version_is_refused(tmp_path) -> None:  # type: ignore[no-untyped-def]
+    """A DB from a newer build is refused, not silently opened (and risked)."""
+    path = str(tmp_path / "r.db")
+    conn = store.connect(path)
+    conn.execute(f"PRAGMA user_version = {store._SCHEMA_VERSION + 1}")
+    conn.commit()
+    conn.close()
+    with pytest.raises(RuntimeError, match="newer version"):
+        store.connect(path)

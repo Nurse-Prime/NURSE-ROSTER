@@ -57,7 +57,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         conn = store.connect(args.db)
-    except sqlite3.OperationalError as exc:
+    except (sqlite3.OperationalError, RuntimeError) as exc:
+        # OperationalError: can't open/lock the file. RuntimeError: the DB is from a
+        # newer schema version than this build (store._migrate). Both are clean, not
+        # tracebacks.
         print(f"Error: could not open the database ({exc}).", file=sys.stderr)
         return _INTERNAL
     try:

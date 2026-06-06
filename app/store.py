@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS roster_cell (
 );
 """
 
+# Bumped whenever the schema above changes in a way an existing DB file must be
+# migrated to match. Stored in the DB's `PRAGMA user_version`; see _migrate().
+_SCHEMA_VERSION = 1
+
 
 # ---------------------------------------------------------------------------
 # Aggregate returned to callers
@@ -142,9 +146,38 @@ def connect(db_path: str) -> sqlite3.Connection:
     # layer runs several requests against one DB; DELETE-mode journaling (the default)
     # would throw "database is locked" under that. No-op for an in-memory DB.
     conn.execute("PRAGMA journal_mode = WAL")
-    conn.executescript(_SCHEMA)
+    conn.executescript(_SCHEMA)  # CREATE TABLE IF NOT EXISTS — safe on an existing DB
+    _migrate(conn)
     conn.commit()
     return conn
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    """Bring the DB's schema up to the version this code understands.
+
+    The version lives in SQLite's ``PRAGMA user_version`` (0 for a brand-new DB and
+    for any DB created before versioning existed — both are the v1 schema, so we
+    simply stamp v1). A DB stamped *higher* than this build understands is refused
+    rather than risked: opening a future schema with old code could corrupt it.
+
+    A future schema change adds one step here, e.g.::
+
+        if version < 2:
+            conn.executescript("ALTER TABLE ...")
+            version = 2
+    """
+    row = conn.execute("PRAGMA user_version").fetchone()
+    version = int(row[0]) if row is not None else 0
+
+    if version > _SCHEMA_VERSION:
+        raise RuntimeError(
+            f"this database was written by a newer version of the tool (schema "
+            f"v{version}); this build understands up to v{_SCHEMA_VERSION} — update "
+            "the tool to open it"
+        )
+    if version < _SCHEMA_VERSION:
+        # No intermediate migrations exist yet (v1 is the first stamped version).
+        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
 
 # ---------------------------------------------------------------------------
