@@ -53,7 +53,7 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 |---|---|---|---|
 | **P0** | CLAUDE.md scope updated to T1; this plan recorded | process | ✅ done (2026-06-09) |
 | **P1** | The 5 SQLite tables exist as a Supabase **Postgres migration**; `facility.owner_id` added; **RLS** enabled | §1, §5 (authz foundation) | ✅ done (2026-06-09) — validated on local Supabase (Colima): 5 tables, RLS on all, 5 owner policies |
-| **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ⬜ todo |
+| **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ✅ done (2026-06-10) — see P2 notes |
 | **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ⬜ todo |
 | **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ⬜ todo |
 | **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ⬜ todo |
@@ -61,6 +61,33 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 
 **Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
 mobile app-store packaging, pay calculation.
+
+### P2 notes (store → Postgres, done 2026-06-10)
+
+- `app/store.py` now speaks **psycopg 3** to Supabase Postgres. The store API kept its
+  shape, so `app/service.py` needed only annotation changes and the templates none at all.
+  Mechanics: `%s` placeholders, `INSERT … RETURNING id` (no `lastrowid`), native
+  `boolean`/`date` columns, `autocommit=True` with explicit `conn.transaction()` blocks for
+  the multi-statement writes, and unique-violations mapped **by constraint name**
+  (`facility_owner_id_name_key` etc.) — exact, unlike SQLite's message parsing.
+- **Schema is owned by `supabase/migrations/`**: `store.connect()` *verifies* the five
+  tables exist and refuses an unmigrated database with a clear message; it never creates
+  schema (one source of truth — the store can't drift from the migration).
+- **Owner threading (forced by the P1 schema):** `save_facility` / `load_facility_by_name` /
+  `list_facilities` now take `owner_id` (facility names are unique per owner). Until P3,
+  the CLI and web pass the fixed `store.DEV_OWNER_ID`; the web reads it from app config and
+  funnels every use through one `_owner()` helper — the single place P3 swaps in the real
+  logged-in user. `python -m app init-dev-owner` creates the local dev owner (local-only
+  scaffolding: in production the app role can't write `auth.users`, so misuse fails loudly).
+- **Tests run against the real local Supabase Postgres** (`colima start && supabase start`),
+  truncated per test (`TRUNCATE facility RESTART IDENTITY CASCADE`); an unreachable database
+  exits with a friendly hint instead of 60 cryptic failures. New tests: per-owner isolation
+  (same facility name under two owners; list/lookup can't cross owners), unknown-owner error,
+  unmigrated-database refusal, and the `init-dev-owner` smoke. The old SQLite
+  `PRAGMA user_version` tests retired with the mechanism. **191 tests green.**
+- New runtime dependency: `psycopg[binary]` (recorded in `requirements.txt`).
+- **RLS still does not bite in P2** — the app connects as the local superuser. P3 must
+  connect as an authenticated role carrying the user's JWT (the P1 note stands).
 
 ### P1 notes (schema → Postgres)
 

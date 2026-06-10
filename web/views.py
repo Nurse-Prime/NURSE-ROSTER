@@ -11,7 +11,7 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 """
 
 import datetime
-import sqlite3
+import uuid
 from urllib.parse import urlsplit
 
 from flask import (
@@ -53,7 +53,9 @@ _LANG_COOKIE = "lang"
 def facilities() -> str:
     """Home page: every stored facility, as tappable links."""
     conn = get_connection()
-    return render_template("facilities.html", facilities=store.list_facilities(conn))
+    return render_template(
+        "facilities.html", facilities=store.list_facilities(conn, _owner())
+    )
 
 
 # --- W4: PWA assets (served from "/" so the service worker controls the app) ---
@@ -228,7 +230,7 @@ def facility_new() -> ResponseReturnValue:
 
     config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
     try:
-        store.save_facility(get_connection(), name, config, [])
+        store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
     return redirect(url_for("pages.facility", name=name))
@@ -336,7 +338,7 @@ def _parse_rank(value: str) -> Rank | None:
         return None
 
 
-def _selected_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
+def _selected_week(conn: store.Connection, facility_id: int) -> datetime.date:
     """The week the form should show: an explicit ``?week=`` choice, else default."""
     chosen = request.args.get("week")
     if chosen:
@@ -344,7 +346,7 @@ def _selected_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
     return _default_week(conn, facility_id)
 
 
-def _default_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
+def _default_week(conn: store.Connection, facility_id: int) -> datetime.date:
     """The week after the most recent stored one, else the next upcoming Sunday."""
     weeks = store.list_roster_weeks(conn, facility_id)
     if weeks:
@@ -419,10 +421,21 @@ def _parse_off_entries(
     return requests, leave
 
 
+def _owner() -> uuid.UUID:
+    """The account every query is scoped to.
+
+    Until P3 wires Supabase Auth this is the fixed dev owner from the app config;
+    P3 replaces it with the logged-in user's id, making this helper the single
+    place the swap happens.
+    """
+    owner: uuid.UUID = current_app.config["OWNER_ID"]
+    return owner
+
+
 def _load_facility_or_404(name: str) -> store.StoredFacility:
     """Load a facility by name, or abort with a 404 the user can understand."""
     try:
-        return store.load_facility_by_name(get_connection(), name)
+        return store.load_facility_by_name(get_connection(), _owner(), name)
     except KeyError:
         abort(404, f"No facility named {name!r}.")
 

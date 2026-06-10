@@ -1,4 +1,4 @@
-"""SQLite persistence for facilities and their teams.
+"""PostgreSQL persistence for facilities and their teams (build-plan P2).
 
 This is the lowest layer of the application package: it turns engine domain
 objects (:class:`~engine.model.Nurse`, :class:`~engine.config.FacilityConfig`)
@@ -6,18 +6,49 @@ into rows and back, and knows nothing about *how* a roster is generated. The
 engine never imports this module — dependencies point one way only (data model
 -> engine -> application), so the rules stay testable in isolation.
 
-Storage is the standard-library ``sqlite3``: no extra dependency, works
-offline, and lives in a single file a nurse-in-charge could copy to a USB
-stick. Nurse identity is the name, unique within a facility (the engine already
-keys nurses by name), enforced by a UNIQUE constraint below.
+Storage is **Supabase Postgres** via psycopg. The schema is owned by the SQL
+migrations in ``supabase/migrations/`` — :func:`connect` *verifies* the tables
+exist and refuses an unmigrated database; it never creates schema itself (one
+source of truth for the schema, and the store can't drift from the migration).
+
+Multi-tenancy (P1 schema): every facility belongs to an **owner**
+(``auth.users.id``) and facility names are unique *per owner*, so the
+owner-aware functions take that id explicitly. Until P3 wires Supabase Auth,
+callers pass :data:`DEV_OWNER_ID`. Row-Level Security is enabled in the schema
+but only bites once P3 connects as an authenticated role — a superuser/dev
+connection bypasses it, so app-level scoping here is the working control.
+
+Nurse identity is the name, unique within a facility (the engine already keys
+nurses by name), enforced by a UNIQUE constraint in the migration.
 """
 
 import datetime
-import sqlite3
+import uuid
 from dataclasses import dataclass
+from typing import Any, TypeAlias
+
+import psycopg
 
 from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
+
+# The connection type every layer above annotates with. Aliased here so the
+# service/CLI/web layers depend on the *store's* idea of a connection, not on
+# psycopg directly — if the driver ever changes, this is the only line that
+# names it.
+Connection: TypeAlias = psycopg.Connection[tuple[Any, ...]]
+
+# P2 scaffolding: the single owner all data belongs to until P3 wires real
+# Supabase Auth logins. Local development only — production data must never be
+# created under this id; P3 replaces every use with the logged-in user's id.
+DEV_OWNER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
+
+# The DSN used when no DATABASE_URL is configured: the local Supabase stack
+# (`supabase start`). Production always supplies DATABASE_URL explicitly (P4).
+LOCAL_DSN = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+
+# The tables the migration creates; connect() refuses a database missing any.
+_TABLES = ("facility", "nurse", "roster", "roster_nurse", "roster_cell")
 
 
 class RosterExistsError(ValueError):
@@ -31,69 +62,7 @@ class RosterExistsError(ValueError):
 
 
 # ---------------------------------------------------------------------------
-# Schema
-# ---------------------------------------------------------------------------
-
-# One statement per table. Only the *editable* facility settings (coverage) are
-# stored as plain columns — inspectable with any SQLite tool, mapping one-to-one
-# onto FacilityConfig. The legal envelope (LegalLimits) is deliberately NOT a
-# column: the law is version-controlled code, not per-facility data, so there is
-# no row a user could edit to weaken it (build-plan B1 / brief §5). ON DELETE
-# CASCADE means deleting a facility takes its nurses with it — no orphan rows.
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS facility (
-    id              INTEGER PRIMARY KEY AUTOINCREMENT,
-    name            TEXT    NOT NULL UNIQUE,
-    coverage_target INTEGER NOT NULL,
-    coverage_floor  INTEGER NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS nurse (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    facility_id INTEGER NOT NULL REFERENCES facility(id) ON DELETE CASCADE,
-    name        TEXT    NOT NULL,
-    rank        TEXT    NOT NULL,
-    is_midwife  INTEGER NOT NULL,
-    UNIQUE (facility_id, name)
-);
-
--- One generated week per facility. week_start is an ISO date string
--- (YYYY-MM-DD) so it both sorts and compares correctly as text.
-CREATE TABLE IF NOT EXISTS roster (
-    id          INTEGER PRIMARY KEY AUTOINCREMENT,
-    facility_id INTEGER NOT NULL REFERENCES facility(id) ON DELETE CASCADE,
-    week_start  TEXT    NOT NULL,
-    UNIQUE (facility_id, week_start)
-);
-
--- Per-nurse weekly summary. ending_streak is the value the *next* week reads
--- back as carry_over — the seam this whole layer exists to close — so it is
--- stored as generated, never recomputed on load.
-CREATE TABLE IF NOT EXISTS roster_nurse (
-    roster_id     INTEGER NOT NULL REFERENCES roster(id) ON DELETE CASCADE,
-    nurse_name    TEXT    NOT NULL,
-    weekly_hours  INTEGER NOT NULL,
-    ending_streak INTEGER NOT NULL,
-    PRIMARY KEY (roster_id, nurse_name)
-);
-
--- The grid itself: one row per (nurse, day). shift stores ShiftState.value.
-CREATE TABLE IF NOT EXISTS roster_cell (
-    roster_id  INTEGER NOT NULL REFERENCES roster(id) ON DELETE CASCADE,
-    nurse_name TEXT    NOT NULL,
-    day_index  INTEGER NOT NULL,
-    shift      TEXT    NOT NULL,
-    PRIMARY KEY (roster_id, nurse_name, day_index)
-);
-"""
-
-# Bumped whenever the schema above changes in a way an existing DB file must be
-# migrated to match. Stored in the DB's `PRAGMA user_version`; see _migrate().
-_SCHEMA_VERSION = 1
-
-
-# ---------------------------------------------------------------------------
-# Aggregate returned to callers
+# Aggregates returned to callers
 # ---------------------------------------------------------------------------
 
 
@@ -133,51 +102,53 @@ class StoredRoster:
 # ---------------------------------------------------------------------------
 
 
-def connect(db_path: str) -> sqlite3.Connection:
-    """Open (creating if absent) the database at ``db_path`` and ensure schema.
+def connect(dsn: str) -> Connection:
+    """Open a connection to the Postgres database at ``dsn`` and verify its schema.
 
-    Use ``":memory:"`` for a throwaway in-process database (tests do this).
-    Foreign keys are off by default in SQLite, so we enable them per connection
-    — otherwise the ON DELETE CASCADE above silently does nothing.
+    ``autocommit=True`` means a plain read never holds a transaction open (no
+    idle-in-transaction sessions from the web layer); the multi-statement writes
+    below open explicit ``conn.transaction()`` blocks where atomicity matters.
+
+    Raises ``RuntimeError`` if the database has not been migrated — the schema
+    is owned by ``supabase/migrations/``, never created here.
     """
-    conn = sqlite3.connect(db_path)
-    conn.execute("PRAGMA foreign_keys = ON")
-    # WAL lets one writer and many readers share the file without blocking. The web
-    # layer runs several requests against one DB; DELETE-mode journaling (the default)
-    # would throw "database is locked" under that. No-op for an in-memory DB.
-    conn.execute("PRAGMA journal_mode = WAL")
-    conn.executescript(_SCHEMA)  # CREATE TABLE IF NOT EXISTS — safe on an existing DB
-    _migrate(conn)
-    conn.commit()
+    conn = psycopg.connect(dsn, autocommit=True)
+    try:
+        _verify_schema(conn)
+    except BaseException:
+        conn.close()
+        raise
     return conn
 
 
-def _migrate(conn: sqlite3.Connection) -> None:
-    """Bring the DB's schema up to the version this code understands.
+def ensure_dev_owner(conn: Connection) -> None:
+    """Create the :data:`DEV_OWNER_ID` row in ``auth.users`` if absent.
 
-    The version lives in SQLite's ``PRAGMA user_version`` (0 for a brand-new DB and
-    for any DB created before versioning existed — both are the v1 schema, so we
-    simply stamp v1). A DB stamped *higher* than this build understands is refused
-    rather than risked: opening a future schema with old code could corrupt it.
-
-    A future schema change adds one step here, e.g.::
-
-        if version < 2:
-            conn.executescript("ALTER TABLE ...")
-            version = 2
+    **Local development only** (P2 scaffolding): ``facility.owner_id`` references
+    ``auth.users``, so the dev owner must exist before any facility can be saved.
+    In production the app's role cannot write the ``auth`` schema, so a misuse
+    fails loudly instead of fabricating users. Removed when P3 brings real logins.
     """
-    row = conn.execute("PRAGMA user_version").fetchone()
-    version = int(row[0]) if row is not None else 0
+    conn.execute(
+        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+        (DEV_OWNER_ID,),
+    )
 
-    if version > _SCHEMA_VERSION:
+
+def _verify_schema(conn: Connection) -> None:
+    """Refuse to run against a database the migration never reached."""
+    rows = conn.execute(
+        "SELECT table_name FROM information_schema.tables "
+        "WHERE table_schema = 'public'"
+    ).fetchall()
+    present = {_as_str(r[0]) for r in rows}
+    missing = [t for t in _TABLES if t not in present]
+    if missing:
         raise RuntimeError(
-            f"this database was written by a newer version of the tool (schema "
-            f"v{version}); this build understands up to v{_SCHEMA_VERSION} — update "
-            "the tool to open it"
+            f"this database is missing the tables {missing} — it has not been "
+            "migrated. Apply supabase/migrations/ first (locally: supabase start, "
+            "then supabase db reset)"
         )
-    if version < _SCHEMA_VERSION:
-        # No intermediate migrations exist yet (v1 is the first stamped version).
-        conn.execute(f"PRAGMA user_version = {_SCHEMA_VERSION}")
 
 
 # ---------------------------------------------------------------------------
@@ -186,32 +157,40 @@ def _migrate(conn: sqlite3.Connection) -> None:
 
 
 def save_facility(
-    conn: sqlite3.Connection,
+    conn: Connection,
+    owner_id: uuid.UUID,
     name: str,
     config: FacilityConfig,
     nurses: list[Nurse],
 ) -> int:
     """Insert a new facility and its whole team in one transaction; return its id.
 
-    Raises ``ValueError`` if the facility name already exists, or if two nurses
-    share a name (our per-facility identity rule). The transaction means a
-    duplicate nurse halfway through leaves *no* partial facility behind.
+    The facility belongs to ``owner_id`` (names are unique per owner, not
+    globally — two owners may each run an "Aranos"). Raises ``ValueError`` if
+    this owner already has a facility by that name, if two nurses share a name,
+    or if the owner id is unknown. The transaction means a duplicate nurse
+    halfway through leaves *no* partial facility behind.
     """
     try:
-        with conn:  # commits on success, rolls back on any exception
+        with conn.transaction():
             cursor = conn.execute(
-                "INSERT INTO facility (name, coverage_target, coverage_floor) "
-                "VALUES (?, ?, ?)",
-                (name, config.coverage_target, config.coverage_floor),
+                "INSERT INTO facility (owner_id, name, coverage_target, "
+                "coverage_floor) VALUES (%s, %s, %s, %s) RETURNING id",
+                (owner_id, name, config.coverage_target, config.coverage_floor),
             )
-            facility_id = int(cursor.lastrowid or 0)
+            facility_id = _returned_id(cursor)
             _insert_nurses(conn, facility_id, nurses)
-    except sqlite3.IntegrityError as exc:
-        raise ValueError(_integrity_message(name, exc)) from exc
+    except psycopg.errors.UniqueViolation as exc:
+        raise ValueError(_unique_message(name, exc)) from exc
+    except psycopg.errors.ForeignKeyViolation as exc:
+        raise ValueError(
+            f"owner {owner_id} does not exist in this database — for local "
+            "development create it first:  python -m app init-dev-owner"
+        ) from exc
     return facility_id
 
 
-def add_nurse(conn: sqlite3.Connection, facility_id: int, nurse: Nurse) -> None:
+def add_nurse(conn: Connection, facility_id: int, nurse: Nurse) -> None:
     """Add one nurse to an existing facility (how a team is built incrementally).
 
     Raises ``ValueError`` if the facility does not exist or the name is already
@@ -219,15 +198,15 @@ def add_nurse(conn: sqlite3.Connection, facility_id: int, nurse: Nurse) -> None:
     """
     _require_facility(conn, facility_id)
     try:
-        with conn:
+        with conn.transaction():
             _insert_nurses(conn, facility_id, [nurse])
-    except sqlite3.IntegrityError as exc:
+    except psycopg.errors.UniqueViolation as exc:
         raise ValueError(
             f"facility {facility_id} already has a nurse named {nurse.name!r}"
         ) from exc
 
 
-def remove_nurse(conn: sqlite3.Connection, facility_id: int, name: str) -> None:
+def remove_nurse(conn: Connection, facility_id: int, name: str) -> None:
     """Remove one nurse from a facility's current team.
 
     Raises ``KeyError`` if the facility or the nurse does not exist — never a
@@ -236,17 +215,16 @@ def remove_nurse(conn: sqlite3.Connection, facility_id: int, name: str) -> None:
     stay an accurate record of who was actually scheduled.
     """
     _require_facility(conn, facility_id)
-    with conn:
-        cursor = conn.execute(
-            "DELETE FROM nurse WHERE facility_id = ? AND name = ?",
-            (facility_id, name),
-        )
-        if cursor.rowcount == 0:
-            raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+    cursor = conn.execute(
+        "DELETE FROM nurse WHERE facility_id = %s AND name = %s",
+        (facility_id, name),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
 
 
 def update_nurse(
-    conn: sqlite3.Connection,
+    conn: Connection,
     facility_id: int,
     name: str,
     *,
@@ -269,27 +247,26 @@ def update_nurse(
     assignments: list[str] = []
     values: list[object] = []
     if rank is not None:
-        assignments.append("rank = ?")
+        assignments.append("rank = %s")
         values.append(rank.value)
     if is_midwife is not None:
-        assignments.append("is_midwife = ?")
-        values.append(1 if is_midwife else 0)
+        assignments.append("is_midwife = %s")
+        values.append(is_midwife)
     if not assignments:
         raise ValueError("nothing to update: pass a new rank and/or midwife flag")
 
     values.extend([facility_id, name])
-    with conn:
-        cursor = conn.execute(
-            f"UPDATE nurse SET {', '.join(assignments)} "
-            "WHERE facility_id = ? AND name = ?",
-            values,
-        )
-        if cursor.rowcount == 0:
-            raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+    cursor = conn.execute(
+        f"UPDATE nurse SET {', '.join(assignments)} "  # noqa: S608 — fixed literals
+        "WHERE facility_id = %s AND name = %s",
+        values,
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
 
 
 def rename_nurse(
-    conn: sqlite3.Connection, facility_id: int, old_name: str, new_name: str
+    conn: Connection, facility_id: int, old_name: str, new_name: str
 ) -> None:
     """Rename a nurse, migrating the name across all of this facility's stored rosters.
 
@@ -311,7 +288,7 @@ def rename_nurse(
     if new_name == old_name:  # no-op, but still confirm the nurse exists
         if (
             conn.execute(
-                "SELECT 1 FROM nurse WHERE facility_id = ? AND name = ?",
+                "SELECT 1 FROM nurse WHERE facility_id = %s AND name = %s",
                 (facility_id, old_name),
             ).fetchone()
             is None
@@ -320,9 +297,9 @@ def rename_nurse(
         return
 
     try:
-        with conn:
+        with conn.transaction():
             cursor = conn.execute(
-                "UPDATE nurse SET name = ? WHERE facility_id = ? AND name = ?",
+                "UPDATE nurse SET name = %s WHERE facility_id = %s AND name = %s",
                 (new_name, facility_id, old_name),
             )
             if cursor.rowcount == 0:
@@ -333,20 +310,18 @@ def rename_nurse(
             # historical record stays accurate. Table names are fixed literals.
             for table in ("roster_nurse", "roster_cell"):
                 conn.execute(
-                    f"UPDATE {table} SET nurse_name = ? "
-                    "WHERE nurse_name = ? AND roster_id IN "
-                    "(SELECT id FROM roster WHERE facility_id = ?)",
+                    f"UPDATE {table} SET nurse_name = %s "  # noqa: S608
+                    "WHERE nurse_name = %s AND roster_id IN "
+                    "(SELECT id FROM roster WHERE facility_id = %s)",
                     (new_name, old_name, facility_id),
                 )
-    except sqlite3.IntegrityError as exc:
+    except psycopg.errors.UniqueViolation as exc:
         raise ValueError(
             f"facility {facility_id} already has a nurse named {new_name!r}"
         ) from exc
 
 
-def save_roster(
-    conn: sqlite3.Connection, facility_id: int, output: RosterOutput
-) -> int:
+def save_roster(conn: Connection, facility_id: int, output: RosterOutput) -> int:
     """Persist a generated week for a facility; return the new roster id.
 
     Raises ``KeyError`` if the facility is unknown, or ``RosterExistsError`` if a
@@ -357,36 +332,39 @@ def save_roster(
     """
     _require_facility(conn, facility_id)
     try:
-        with conn:
+        with conn.transaction():
             cursor = conn.execute(
-                "INSERT INTO roster (facility_id, week_start) VALUES (?, ?)",
-                (facility_id, output.week_start.isoformat()),
+                "INSERT INTO roster (facility_id, week_start) "
+                "VALUES (%s, %s) RETURNING id",
+                (facility_id, output.week_start),
             )
-            roster_id = int(cursor.lastrowid or 0)
-            conn.executemany(
-                "INSERT INTO roster_nurse "
-                "(roster_id, nurse_name, weekly_hours, ending_streak) "
-                "VALUES (?, ?, ?, ?)",
-                [
-                    (
-                        roster_id,
-                        name,
-                        output.weekly_hours[name],
-                        output.ending_streak[name],
-                    )
-                    for name in output.grid
-                ],
-            )
-            conn.executemany(
-                "INSERT INTO roster_cell "
-                "(roster_id, nurse_name, day_index, shift) VALUES (?, ?, ?, ?)",
-                [
-                    (roster_id, name, day_index, state.value)
-                    for name, states in output.grid.items()
-                    for day_index, state in enumerate(states)
-                ],
-            )
-    except sqlite3.IntegrityError as exc:
+            roster_id = _returned_id(cursor)
+            with conn.cursor() as cur:
+                cur.executemany(
+                    "INSERT INTO roster_nurse "
+                    "(roster_id, nurse_name, weekly_hours, ending_streak) "
+                    "VALUES (%s, %s, %s, %s)",
+                    [
+                        (
+                            roster_id,
+                            name,
+                            output.weekly_hours[name],
+                            output.ending_streak[name],
+                        )
+                        for name in output.grid
+                    ],
+                )
+                cur.executemany(
+                    "INSERT INTO roster_cell "
+                    "(roster_id, nurse_name, day_index, shift) "
+                    "VALUES (%s, %s, %s, %s)",
+                    [
+                        (roster_id, name, day_index, state.value)
+                        for name, states in output.grid.items()
+                        for day_index, state in enumerate(states)
+                    ],
+                )
+    except psycopg.errors.UniqueViolation as exc:
         raise RosterExistsError(
             f"a roster for the week of {output.week_start.isoformat()} "
             f"already exists for facility {facility_id}"
@@ -399,11 +377,11 @@ def save_roster(
 # ---------------------------------------------------------------------------
 
 
-def load_facility(conn: sqlite3.Connection, facility_id: int) -> StoredFacility:
+def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
     """Load a facility and its team by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
         "SELECT id, name, coverage_target, coverage_floor "
-        "FROM facility WHERE id = ?",
+        "FROM facility WHERE id = %s",
         (facility_id,),
     ).fetchone()
     if row is None:
@@ -411,31 +389,40 @@ def load_facility(conn: sqlite3.Connection, facility_id: int) -> StoredFacility:
     return _row_to_facility(conn, row)
 
 
-def load_facility_by_name(conn: sqlite3.Connection, name: str) -> StoredFacility:
-    """Load a facility and its team by name. Raises ``KeyError`` if not found."""
+def load_facility_by_name(
+    conn: Connection, owner_id: uuid.UUID, name: str
+) -> StoredFacility:
+    """Load one of ``owner_id``'s facilities by name. Raises ``KeyError`` if absent.
+
+    Owner-scoped because names are only unique per owner — another owner's
+    "Aranos" must never be reachable through this lookup.
+    """
     row = conn.execute(
         "SELECT id, name, coverage_target, coverage_floor "
-        "FROM facility WHERE name = ?",
-        (name,),
+        "FROM facility WHERE owner_id = %s AND name = %s",
+        (owner_id, name),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility named {name!r}")
     return _row_to_facility(conn, row)
 
 
-def list_facilities(conn: sqlite3.Connection) -> list[tuple[int, str]]:
-    """Return ``(id, name)`` for every stored facility, ordered by name."""
-    rows = conn.execute("SELECT id, name FROM facility ORDER BY name").fetchall()
-    return [(int(r[0]), str(r[1])) for r in rows]
+def list_facilities(conn: Connection, owner_id: uuid.UUID) -> list[tuple[int, str]]:
+    """Return ``(id, name)`` for every facility ``owner_id`` owns, ordered by name."""
+    rows = conn.execute(
+        "SELECT id, name FROM facility WHERE owner_id = %s ORDER BY name",
+        (owner_id,),
+    ).fetchall()
+    return [(_as_int(r[0]), _as_str(r[1])) for r in rows]
 
 
 def load_roster(
-    conn: sqlite3.Connection, facility_id: int, week_start: datetime.date
+    conn: Connection, facility_id: int, week_start: datetime.date
 ) -> StoredRoster:
     """Load one stored week. Raises ``KeyError`` if that week was never saved."""
     row = conn.execute(
-        "SELECT id FROM roster WHERE facility_id = ? AND week_start = ?",
-        (facility_id, week_start.isoformat()),
+        "SELECT id FROM roster WHERE facility_id = %s AND week_start = %s",
+        (facility_id, week_start),
     ).fetchone()
     if row is None:
         raise KeyError(
@@ -446,7 +433,7 @@ def load_roster(
 
 
 def load_latest_roster_before(
-    conn: sqlite3.Connection, facility_id: int, week_start: datetime.date
+    conn: Connection, facility_id: int, week_start: datetime.date
 ) -> StoredRoster | None:
     """Return the most recent stored week *strictly before* ``week_start``.
 
@@ -456,19 +443,16 @@ def load_latest_roster_before(
     """
     row = conn.execute(
         "SELECT id, week_start FROM roster "
-        "WHERE facility_id = ? AND week_start < ? "
+        "WHERE facility_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT 1",
-        (facility_id, week_start.isoformat()),
+        (facility_id, week_start),
     ).fetchone()
     if row is None:
         return None
-    prior_week = datetime.date.fromisoformat(_as_str(row[1]))
-    return _build_stored_roster(conn, _as_int(row[0]), prior_week)
+    return _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1]))
 
 
-def list_roster_weeks(
-    conn: sqlite3.Connection, facility_id: int
-) -> list[datetime.date]:
+def list_roster_weeks(conn: Connection, facility_id: int) -> list[datetime.date]:
     """Return the start date of every stored week for a facility, newest first.
 
     A read-only listing for "which weeks does this facility have?" — the interface
@@ -477,10 +461,11 @@ def list_roster_weeks(
     an unknown facility likewise simply has none.
     """
     rows = conn.execute(
-        "SELECT week_start FROM roster WHERE facility_id = ? ORDER BY week_start DESC",
+        "SELECT week_start FROM roster "
+        "WHERE facility_id = %s ORDER BY week_start DESC",
         (facility_id,),
     ).fetchall()
-    return [datetime.date.fromisoformat(_as_str(r[0])) for r in rows]
+    return [_as_date(r[0]) for r in rows]
 
 
 # ---------------------------------------------------------------------------
@@ -488,20 +473,19 @@ def list_roster_weeks(
 # ---------------------------------------------------------------------------
 
 
-def _insert_nurses(
-    conn: sqlite3.Connection, facility_id: int, nurses: list[Nurse]
-) -> None:
-    """Insert nurse rows. Booleans become 0/1; the Rank enum stores its value."""
-    conn.executemany(
-        "INSERT INTO nurse (facility_id, name, rank, is_midwife) "
-        "VALUES (?, ?, ?, ?)",
-        [(facility_id, n.name, n.rank.value, 1 if n.is_midwife else 0) for n in nurses],
-    )
+def _insert_nurses(conn: Connection, facility_id: int, nurses: list[Nurse]) -> None:
+    """Insert nurse rows. The Rank enum stores its value; booleans are native."""
+    if not nurses:
+        return
+    with conn.cursor() as cur:
+        cur.executemany(
+            "INSERT INTO nurse (facility_id, name, rank, is_midwife) "
+            "VALUES (%s, %s, %s, %s)",
+            [(facility_id, n.name, n.rank.value, n.is_midwife) for n in nurses],
+        )
 
 
-def _row_to_facility(
-    conn: sqlite3.Connection, row: tuple[object, ...]
-) -> StoredFacility:
+def _row_to_facility(conn: Connection, row: tuple[Any, ...]) -> StoredFacility:
     """Build a StoredFacility from a facility row, fetching its nurses."""
     facility_id = _as_int(row[0])
     config = FacilityConfig(
@@ -516,30 +500,30 @@ def _row_to_facility(
     )
 
 
-def _load_nurses(conn: sqlite3.Connection, facility_id: int) -> list[Nurse]:
+def _load_nurses(conn: Connection, facility_id: int) -> list[Nurse]:
     """Load a facility's nurses, ordered by name for a stable, readable result."""
     rows = conn.execute(
         "SELECT name, rank, is_midwife FROM nurse "
-        "WHERE facility_id = ? ORDER BY name",
+        "WHERE facility_id = %s ORDER BY name",
         (facility_id,),
     ).fetchall()
     return [
         Nurse(
             name=_as_str(r[0]),
             rank=Rank(_as_str(r[1])),
-            is_midwife=bool(_as_int(r[2])),
+            is_midwife=_as_bool(r[2]),
         )
         for r in rows
     ]
 
 
 def _build_stored_roster(
-    conn: sqlite3.Connection, roster_id: int, week_start: datetime.date
+    conn: Connection, roster_id: int, week_start: datetime.date
 ) -> StoredRoster:
     """Reassemble a StoredRoster from its summary and cell rows."""
     summary = conn.execute(
         "SELECT nurse_name, weekly_hours, ending_streak FROM roster_nurse "
-        "WHERE roster_id = ? ORDER BY nurse_name",
+        "WHERE roster_id = %s ORDER BY nurse_name",
         (roster_id,),
     ).fetchall()
     weekly_hours = {_as_str(r[0]): _as_int(r[1]) for r in summary}
@@ -549,7 +533,7 @@ def _build_stored_roster(
     # so appending rebuilds the 7-element grid list without per-cell sorting.
     cells = conn.execute(
         "SELECT nurse_name, day_index, shift FROM roster_cell "
-        "WHERE roster_id = ? ORDER BY nurse_name, day_index",
+        "WHERE roster_id = %s ORDER BY nurse_name, day_index",
         (roster_id,),
     ).fetchall()
     grid: dict[str, list[ShiftState]] = {}
@@ -564,34 +548,60 @@ def _build_stored_roster(
     )
 
 
-def _as_int(value: object) -> int:
-    """Narrow an opaque SQLite cell to int (INTEGER columns come back as int)."""
+def _returned_id(cursor: psycopg.Cursor[tuple[Any, ...]]) -> int:
+    """The id from an ``INSERT ... RETURNING id`` (which always yields one row)."""
+    row = cursor.fetchone()
+    if row is None:  # unreachable for RETURNING; guards the type, not a real path
+        raise RuntimeError("INSERT ... RETURNING produced no row")
+    return _as_int(row[0])
+
+
+def _as_int(value: Any) -> int:
+    """Narrow an opaque database cell to int (integer/bigint columns)."""
     if not isinstance(value, int):
         raise TypeError(f"expected an integer from the database, got {value!r}")
     return value
 
 
-def _as_str(value: object) -> str:
-    """Narrow an opaque SQLite cell to str (TEXT columns come back as str)."""
+def _as_str(value: Any) -> str:
+    """Narrow an opaque database cell to str (text columns)."""
     if not isinstance(value, str):
         raise TypeError(f"expected a string from the database, got {value!r}")
     return value
 
 
-def _require_facility(conn: sqlite3.Connection, facility_id: int) -> None:
+def _as_bool(value: Any) -> bool:
+    """Narrow an opaque database cell to bool (boolean columns)."""
+    if not isinstance(value, bool):
+        raise TypeError(f"expected a boolean from the database, got {value!r}")
+    return value
+
+
+def _as_date(value: Any) -> datetime.date:
+    """Narrow an opaque database cell to a date (date columns)."""
+    if not isinstance(value, datetime.date):
+        raise TypeError(f"expected a date from the database, got {value!r}")
+    return value
+
+
+def _require_facility(conn: Connection, facility_id: int) -> None:
     """Raise ``KeyError`` unless the facility exists (clearer than a FK error)."""
     exists = conn.execute(
-        "SELECT 1 FROM facility WHERE id = ?", (facility_id,)
+        "SELECT 1 FROM facility WHERE id = %s", (facility_id,)
     ).fetchone()
     if exists is None:
         raise KeyError(f"no facility with id {facility_id}")
 
 
-def _integrity_message(name: str, exc: sqlite3.IntegrityError) -> str:
-    """Turn a raw IntegrityError into a message that names the actual problem."""
-    text = str(exc)
-    if "facility.name" in text:
+def _unique_message(name: str, exc: psycopg.errors.UniqueViolation) -> str:
+    """Turn a unique violation into a message naming the actual problem.
+
+    Postgres reports the violated constraint by name (SQLite made us parse
+    message text), so the mapping is exact.
+    """
+    constraint = exc.diag.constraint_name or ""
+    if constraint == "facility_owner_id_name_key":
         return f"a facility named {name!r} already exists"
-    if "nurse" in text:
+    if constraint == "nurse_facility_id_name_key":
         return "two nurses share a name (names must be unique within a facility)"
-    return f"could not save facility {name!r}: {text}"
+    return f"could not save facility {name!r}: {exc}"

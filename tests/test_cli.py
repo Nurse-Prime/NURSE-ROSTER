@@ -2,11 +2,11 @@
 
 These drive app.cli.main exactly as the terminal would (argument lists in,
 exit code out, text captured) to prove each command runs and the full
-build-a-team -> generate -> show flow works end to end on a real database file.
+build-a-team -> generate -> show flow works end to end on the real (local
+Supabase) Postgres database, truncated per test.
 """
 
-import sqlite3
-
+import psycopg
 import pytest
 
 from app import cli
@@ -26,9 +26,9 @@ _TEAM = [
 
 
 @pytest.fixture
-def db(tmp_path) -> str:  # type: ignore[no-untyped-def]
-    """Path to a throwaway database file for one test."""
-    return str(tmp_path / "roster.db")
+def db(dsn: str) -> str:
+    """The per-test clean database, addressed the way the CLI is: by URL."""
+    return dsn
 
 
 def _run(db: str, *args: str) -> int:
@@ -113,6 +113,14 @@ def test_duplicate_facility_is_a_clean_error(
     assert "already exists" in capsys.readouterr().err
 
 
+def test_init_dev_owner_runs_and_is_idempotent(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert _run(db, "init-dev-owner") == 0
+    assert _run(db, "init-dev-owner") == 0  # second run is a harmless no-op
+    assert "ready" in capsys.readouterr().out
+
+
 def test_show_missing_week_is_a_clean_error(
     db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -191,13 +199,13 @@ def test_solver_timeout_has_its_own_exit_code(
     assert _run(db, "list-facilities") == _TIMEOUT_CODE
 
 
-def test_database_locked_is_a_clean_internal_error_not_a_traceback(
+def test_lost_connection_is_a_clean_internal_error_not_a_traceback(
     db: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    def _locked(*_args: object, **_kwargs: object) -> int:
-        raise sqlite3.OperationalError("database is locked")
+    def _dropped(*_args: object, **_kwargs: object) -> int:
+        raise psycopg.OperationalError("server closed the connection")
 
-    monkeypatch.setattr(cli, "_dispatch", _locked)
+    monkeypatch.setattr(cli, "_dispatch", _dropped)
     code = _run(db, "list-facilities")
     err = capsys.readouterr().err
     assert code == _INTERNAL_CODE

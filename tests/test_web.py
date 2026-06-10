@@ -1,7 +1,8 @@
 """Tests for the web interface (build-plan W1).
 
-These drive the Flask app through its test client against a real database file,
-seeded via the CLI exactly as tests/test_cli.py does. They prove each read-only
+These drive the Flask app through its test client against the real (local
+Supabase) Postgres database, truncated per test and seeded via the CLI exactly
+as tests/test_cli.py does. They prove each read-only
 page renders the right data, and that bad input (unknown facility, unsaved week,
 malformed date) is a clean 404 rather than a stack trace.
 """
@@ -18,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 import web
 from app import cli, store
 from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
+from tests.conftest import OWNER
 from web import create_app
 from web.views import _parse_off_entries
 
@@ -40,14 +42,13 @@ def _run(path: str, *args: str) -> int:
 
 
 @pytest.fixture
-def db(tmp_path) -> str:  # type: ignore[no-untyped-def]
-    """A throwaway database seeded with one facility, a team, and one week."""
-    path = str(tmp_path / "roster.db")
-    assert _run(path, "add-facility", "Aranos") == 0
+def db(dsn: str) -> str:
+    """The per-test clean database, seeded with one facility, a team, one week."""
+    assert _run(dsn, "add-facility", "Aranos") == 0
     for name, rank in _TEAM:
-        assert _run(path, "add-nurse", "Aranos", name, "--rank", rank) == 0
-    assert _run(path, "generate", "Aranos", "--week", _SUNDAY) == 0
-    return path
+        assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
+    assert _run(dsn, "generate", "Aranos", "--week", _SUNDAY) == 0
+    return dsn
 
 
 @pytest.fixture
@@ -332,9 +333,9 @@ def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
 
 
 @pytest.fixture
-def bare_client(tmp_path) -> FlaskClient:  # type: ignore[no-untyped-def]
+def bare_client(dsn: str) -> FlaskClient:
     """A client with no seeded data — the PWA assets depend on no facility."""
-    app = create_app(str(tmp_path / "roster.db"))
+    app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     return app.test_client()
 
@@ -393,19 +394,20 @@ def test_icon_assets_exist() -> None:
 # --- Form correctness: validation errors, the floor guard, no 500 on splat ---
 
 
-def test_generate_shows_real_validation_error_not_already_done(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None:
     """A genuine validation error must surface, not be masked as 'already done'.
 
     Regression: InvalidRosterInput is a ValueError, and the duplicate-week handler
     (`except ValueError`) used to catch it first, telling the nurse the week was
     already generated when really her facility config was invalid.
     """
-    db = str(tmp_path / "bad.db")
+    db = dsn
     conn = store.connect(db)
     # floor > target is invalid; FacilityConfig has no construction guard, so this
     # only fails at solve time as InvalidRosterInput.
     store.save_facility(
         conn,
+        OWNER,
         "Bad",
         FacilityConfig(coverage_target=2, coverage_floor=5),
         [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN), Nurse("EN2", Rank.EN)],
@@ -456,15 +458,15 @@ def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
     assert resp.status_code in (200, 302)
 
 
-def test_csrf_rejects_a_post_without_a_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_csrf_rejects_a_post_without_a_token(dsn: str) -> None:
     # CSRF_PROTECT defaults on; a POST with no issued token must be refused.
-    client = create_app(str(tmp_path / "r.db")).test_client()
+    client = create_app(dsn).test_client()
     resp = client.post("/facility/new", data={"name": "X", "target": "4", "floor": "3"})
     assert resp.status_code == 403
 
 
-def test_csrf_accepts_a_post_with_the_issued_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    client = create_app(str(tmp_path / "r.db")).test_client()
+def test_csrf_accepts_a_post_with_the_issued_token(dsn: str) -> None:
+    client = create_app(dsn).test_client()
     # The GET issues the cookie and embeds the matching token in the form.
     html = client.get("/facility/new").get_data(as_text=True)
     match = re.search(r'name="csrf_token" value="([^"]+)"', html)

@@ -6,6 +6,7 @@ and no SQL live here. Run it with ``python -m app`` (see ``app/__main__.py``).
 
 Commands::
 
+    init-dev-owner
     add-facility NAME [--target --floor]
     add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
     remove-nurse FACILITY NAME
@@ -17,16 +18,23 @@ Commands::
                                         [--leave "NAME:START:END[:TYPE]" ...]
     show FACILITY --week YYYY-MM-DD
 
-A facility is referred to by name. Exit codes: 0 success; 1 the week is infeasible
-(a valid answer, no roster produced); 2 a usage/data error the user can fix; 3 the
-solver timed out (the week may still be solvable — retry); 4 an unexpected internal
-or database error. A nurse never sees a Python traceback.
+A facility is referred to by name. The database is Postgres (build-plan P2):
+``--db`` takes a connection URL, defaulting to ``$DATABASE_URL`` and then to the
+local Supabase stack. Until P3 wires real logins, all data belongs to the fixed
+dev owner (``store.DEV_OWNER_ID``) — create it once with ``init-dev-owner``.
+
+Exit codes: 0 success; 1 the week is infeasible (a valid answer, no roster
+produced); 2 a usage/data error the user can fix; 3 the solver timed out (the
+week may still be solvable — retry); 4 an unexpected internal or database error.
+A nurse never sees a Python traceback.
 """
 
 import argparse
 import datetime
-import sqlite3
+import os
 import sys
+
+import psycopg
 
 from app import service, store
 from engine import (
@@ -58,10 +66,10 @@ def main(argv: list[str] | None = None) -> int:
     args = _build_parser().parse_args(argv)
     try:
         conn = store.connect(args.db)
-    except (sqlite3.OperationalError, RuntimeError) as exc:
-        # OperationalError: can't open/lock the file. RuntimeError: the DB is from a
-        # newer schema version than this build (store._migrate). Both are clean, not
-        # tracebacks.
+    except (psycopg.OperationalError, RuntimeError) as exc:
+        # OperationalError: the server is unreachable / refused the connection.
+        # RuntimeError: the database was never migrated (store._verify_schema).
+        # Both are clean messages, not tracebacks.
         print(f"Error: could not open the database ({exc}).", file=sys.stderr)
         return _INTERNAL
     try:
@@ -75,12 +83,11 @@ def main(argv: list[str] | None = None) -> int:
         # out of time, so a caller/script can retry rather than treat it as bad input.
         print(f"Error: {exc}", file=sys.stderr)
         return _TIMEOUT
-    except sqlite3.OperationalError as exc:
-        # e.g. "database is locked" — another process holds the file. Plain hint,
-        # not a traceback.
+    except psycopg.OperationalError as exc:
+        # e.g. the connection dropped mid-command. Plain hint, not a traceback.
         print(
             f"Error: could not access the database ({exc}). "
-            "Is it open in another window? Wait a moment and retry.",
+            "Check the connection and retry.",
             file=sys.stderr,
         )
         return _INTERNAL
@@ -92,8 +99,10 @@ def main(argv: list[str] | None = None) -> int:
         conn.close()
 
 
-def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+def _dispatch(conn: store.Connection, args: argparse.Namespace) -> int:
     command: str = args.command
+    if command == "init-dev-owner":
+        return _cmd_init_dev_owner(conn)
     if command == "add-facility":
         return _cmd_add_facility(conn, args)
     if command == "add-nurse":
@@ -120,13 +129,21 @@ def _dispatch(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _cmd_add_facility(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
+def _cmd_init_dev_owner(conn: store.Connection) -> int:
+    # P2 scaffolding (local development only): creates the fixed dev owner that
+    # every facility belongs to until P3 brings real Supabase Auth logins.
+    store.ensure_dev_owner(conn)
+    print(f"Dev owner {store.DEV_OWNER_ID} is ready.")
+    return _OK
+
+
+def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
     name: str = args.name
     # Only the editable coverage settings are accepted here. The legal envelope
     # (hours cap, max consecutive days) is fixed law — not a flag a user can set,
     # so it is supplied by the engine's STATUTORY_LIMITS (build-plan B1).
     config = FacilityConfig(coverage_target=args.target, coverage_floor=args.floor)
-    facility_id = store.save_facility(conn, name, config, [])
+    facility_id = store.save_facility(conn, store.DEV_OWNER_ID, name, config, [])
     print(
         f"Created facility {name!r} (id {facility_id}). "
         f"Add nurses with:  add-nurse {name!r} <NAME> --rank EN"
@@ -134,8 +151,8 @@ def _cmd_add_facility(conn: sqlite3.Connection, args: argparse.Namespace) -> int
     return _OK
 
 
-def _cmd_add_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     nurse = Nurse(
         name=args.name,
         rank=Rank(args.rank),
@@ -146,15 +163,15 @@ def _cmd_add_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     return _OK
 
 
-def _cmd_remove_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     store.remove_nurse(conn, facility.id, args.name)
     print(f"Removed {args.name} from {facility.name!r}.")
     return _OK
 
 
-def _cmd_rename_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     store.rename_nurse(conn, facility.id, args.old_name, args.new_name)
     print(
         f"Renamed {args.old_name} to {args.new_name} in {facility.name!r} "
@@ -163,8 +180,8 @@ def _cmd_rename_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int
     return _OK
 
 
-def _cmd_update_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_update_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     rank = Rank(args.rank) if args.rank else None
     store.update_nurse(conn, facility.id, args.name, rank=rank, is_midwife=args.midwife)
 
@@ -177,8 +194,8 @@ def _cmd_update_nurse(conn: sqlite3.Connection, args: argparse.Namespace) -> int
     return _OK
 
 
-def _cmd_list_facilities(conn: sqlite3.Connection) -> int:
-    facilities = store.list_facilities(conn)
+def _cmd_list_facilities(conn: store.Connection) -> int:
+    facilities = store.list_facilities(conn, store.DEV_OWNER_ID)
     if not facilities:
         print("No facilities yet. Create one with:  add-facility <NAME>")
         return _OK
@@ -187,8 +204,8 @@ def _cmd_list_facilities(conn: sqlite3.Connection) -> int:
     return _OK
 
 
-def _cmd_team(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_team(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     print(f"{facility.name} — {len(facility.nurses)} staff")
     for nurse in facility.nurses:
         midwife = "  (midwife)" if nurse.is_midwife else ""
@@ -196,8 +213,8 @@ def _cmd_team(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     return _OK
 
 
-def _cmd_generate(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     requests = [_parse_off(spec) for spec in args.off or []]
     leave = [_parse_leave(spec) for spec in args.leave or []]
 
@@ -206,8 +223,8 @@ def _cmd_generate(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     return _OK if isinstance(result, RosterOutput) else _INFEASIBLE
 
 
-def _cmd_show(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.facility)
+def _cmd_show(conn: store.Connection, args: argparse.Namespace) -> int:
+    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
     roster = store.load_roster(conn, facility.id, args.week)
     print(_render_stored_roster(facility.name, roster))
     return _OK
@@ -315,10 +332,16 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--db",
-        default="roster.db",
-        help="path to the SQLite database file (default: roster.db)",
+        default=os.environ.get("DATABASE_URL", store.LOCAL_DSN),
+        help="Postgres connection URL (default: $DATABASE_URL, "
+        "else the local Supabase stack)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser(
+        "init-dev-owner",
+        help="create the local dev owner all data belongs to until P3 logins",
+    )
 
     p_facility = sub.add_parser("add-facility", help="create a facility")
     p_facility.add_argument("name")

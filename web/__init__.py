@@ -15,13 +15,13 @@ from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, request
 
+from app import store
 from web import i18n
 from web.db import close_connection
 from web.views import bp
 
 _LANG_COOKIE = "lang"
 
-_DEFAULT_DB = "roster.db"
 _CSRF_COOKIE = "csrf_token"
 
 # Sent on every response. script/style allow 'unsafe-inline' because the base
@@ -35,17 +35,24 @@ _CSP = (
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
-def create_app(db_path: str | None = None) -> Flask:
-    """Build the Flask app, wired to a SQLite database file.
+def create_app(dsn: str | None = None) -> Flask:
+    """Build the Flask app, wired to a Postgres database (build-plan P2).
 
     The app-factory pattern: each call is an independent app, so a test can spin
-    one up against a throwaway database (mirrors how :func:`app.cli.main` takes
-    ``--db``). The path falls back to the ``ROSTER_DB`` environment variable, then
-    to ``roster.db`` — the same default the CLI uses, so both interfaces read and
-    write the same data.
+    one up against its own database (mirrors how :func:`app.cli.main` takes
+    ``--db``). The DSN falls back to the ``DATABASE_URL`` environment variable,
+    then to the local Supabase stack — the same defaults the CLI uses, so both
+    interfaces read and write the same data.
+
+    ``OWNER_ID`` is the account every query is scoped to. Until P3 wires real
+    Supabase Auth logins it is the fixed dev owner; P3 replaces it with the
+    logged-in user's id per request.
     """
     app = Flask(__name__)
-    app.config["DB_PATH"] = db_path or os.environ.get("ROSTER_DB") or _DEFAULT_DB
+    app.config["DATABASE_URL"] = (
+        dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
+    )
+    app.config["OWNER_ID"] = store.DEV_OWNER_ID
     # CSRF token enforcement (below). On by default; a test client sets it False to
     # POST without first fetching a token.
     app.config.setdefault("CSRF_PROTECT", True)

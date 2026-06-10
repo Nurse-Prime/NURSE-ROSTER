@@ -3,11 +3,10 @@
 The wiring (what carry_over the engine receives, what gets persisted) is proven
 with a stubbed engine so the assertions are exact and fast; one end-to-end test
 then runs the *real* engine across two weeks to prove the seam holds in
-practice. In-memory database throughout.
+practice. Truncated-per-test local Postgres throughout (conftest).
 """
 
 import datetime
-import sqlite3
 
 import pytest
 
@@ -21,6 +20,7 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
+from tests.conftest import OWNER
 
 _SUN = datetime.date(2026, 5, 31)  # a Sunday (matches conftest.TEST_WEEK_START)
 
@@ -43,19 +43,15 @@ def _output(week_start: datetime.date, ending: dict[str, int]) -> RosterOutput:
 
 
 @pytest.fixture
-def conn() -> sqlite3.Connection:
-    """An empty in-memory database."""
-    return store.connect(":memory:")
-
-
-@pytest.fixture
-def solo_facility(conn: sqlite3.Connection) -> int:
+def solo_facility(conn: store.Connection) -> int:
     """A facility with a single nurse 'A'; returns its id."""
-    return store.save_facility(conn, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
+    return store.save_facility(
+        conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN)]
+    )
 
 
 def test_cold_start_passes_empty_carry_over(
-    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """With no prior week, the engine is handed an empty carry_over."""
     seen: dict[str, RosterInput] = {}
@@ -71,7 +67,7 @@ def test_cold_start_passes_empty_carry_over(
 
 
 def test_uses_prior_week_ending_streak_as_carry_over(
-    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Generating week N feeds week N-1's ending_streak in as carry_over."""
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 3}))
@@ -90,7 +86,7 @@ def test_uses_prior_week_ending_streak_as_carry_over(
 
 
 def test_carry_over_drops_departed_nurses(
-    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A streak for a nurse no longer on the team is dropped, not passed on."""
     # Prior week recorded a streak for 'A' and for 'Gone' (since left the team).
@@ -108,7 +104,7 @@ def test_carry_over_drops_departed_nurses(
 
 
 def test_successful_roster_is_persisted(
-    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A RosterOutput is stored so the next week can read it back."""
     monkeypatch.setattr(
@@ -120,7 +116,7 @@ def test_successful_roster_is_persisted(
 
 
 def test_infeasible_is_returned_but_not_persisted(
-    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """An infeasible week is handed back, but nothing is stored for it."""
     infeasible = InfeasibleResult(
@@ -135,14 +131,14 @@ def test_infeasible_is_returned_but_not_persisted(
         store.load_roster(conn, solo_facility, _week(0))
 
 
-def test_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+def test_unknown_facility_raises(conn: store.Connection) -> None:
     """Generating for a facility that does not exist fails clearly."""
     with pytest.raises(KeyError):
         service.generate_week(conn, 999, _week(0))
 
 
 def test_existing_week_rejected_before_solving(
-    conn: sqlite3.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A week that already has a roster is refused, without re-running the solver."""
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
@@ -159,10 +155,12 @@ def test_existing_week_rejected_before_solving(
 
 
 def test_end_to_end_two_weeks_real_engine(
-    conn: sqlite3.Connection, base_nurses: list[Nurse]
+    conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """The real engine generates two consecutive legal weeks, seam intact."""
-    facility_id = store.save_facility(conn, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
+    )
 
     week0 = service.generate_week(conn, facility_id, _week(0))
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -178,7 +176,7 @@ def test_end_to_end_two_weeks_real_engine(
 
 
 def test_removed_nurse_drops_out_of_next_week(
-    conn: sqlite3.Connection, base_nurses: list[Nurse]
+    conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """Removing a nurse after week N leaves them out of N+1, seam still holding.
 
@@ -190,7 +188,7 @@ def test_removed_nurse_drops_out_of_next_week(
     # Lower floor so the point under test is the *removal/seam*, not coverage
     # stress: 4 nurses after the removal must comfortably staff the week.
     config = FacilityConfig(coverage_floor=2, coverage_target=2)
-    facility_id = store.save_facility(conn, "Aranos", config, base_nurses)
+    facility_id = store.save_facility(conn, OWNER, "Aranos", config, base_nurses)
     week0 = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(week0, RosterOutput)
 
@@ -203,7 +201,7 @@ def test_removed_nurse_drops_out_of_next_week(
 
 
 def test_carry_over_streak_forces_rest_in_next_generated_week(
-    conn: sqlite3.Connection, base_nurses: list[Nurse]
+    conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """The seam BINDS end to end, not just round-trips: a stored 6-day streak makes
     the real engine rest that nurse on the next week's Sunday (H7), through
@@ -212,7 +210,9 @@ def test_carry_over_streak_forces_rest_in_next_generated_week(
     Other tests prove the streak data round-trips; this proves the engine actually
     *honours* the carried streak — the product's core guarantee.
     """
-    facility_id = store.save_facility(conn, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
+    )
     # Store week 0 with EN_1 ending on a full 6-day run (everyone else rested).
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
     store.save_roster(conn, facility_id, _output(_week(0), ending))
@@ -225,7 +225,7 @@ def test_carry_over_streak_forces_rest_in_next_generated_week(
 
 
 def test_rename_preserves_the_carry_over_seam(
-    conn: sqlite3.Connection, base_nurses: list[Nurse]
+    conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """Renaming a nurse between weeks must NOT reset her carry-over (review #3).
 
@@ -234,7 +234,9 @@ def test_rename_preserves_the_carry_over_seam(
     run, the >6-day bug this product prevents. With rename migrating stored rosters,
     the streak follows the new name.
     """
-    facility_id = store.save_facility(conn, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
+    )
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
     store.save_roster(conn, facility_id, _output(_week(0), ending))
 

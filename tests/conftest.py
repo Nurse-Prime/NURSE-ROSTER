@@ -1,11 +1,64 @@
 """Shared pytest fixtures for the nurse-roster test suite."""
 
 import datetime
+import os
+from collections.abc import Iterator
 
+import psycopg
 import pytest
 
+from app import store
 from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
 from engine.model import DayOffRequest, LeaveEntry, Nurse, Rank, RosterInput
+
+# ---------------------------------------------------------------------------
+# Database fixtures (P2: Postgres, served by the local Supabase stack)
+# ---------------------------------------------------------------------------
+
+# Override with ROSTER_TEST_DSN to point the suite at a different database.
+TEST_DSN = os.environ.get("ROSTER_TEST_DSN", store.LOCAL_DSN)
+
+# The owner every test writes under (matches what the CLI and web use until P3).
+OWNER = store.DEV_OWNER_ID
+
+
+@pytest.fixture(scope="session")
+def _database() -> str:
+    """Reach the test database once per run, failing with a friendly hint.
+
+    The schema is owned by supabase/migrations/ and must already be applied —
+    store.connect verifies that and refuses an unmigrated database.
+    """
+    try:
+        conn = store.connect(TEST_DSN)
+    except psycopg.OperationalError:
+        pytest.exit(
+            "the test database is not reachable — start the local Supabase stack "
+            "first:  colima start && supabase start",
+            returncode=4,
+        )
+    store.ensure_dev_owner(conn)
+    conn.close()
+    return TEST_DSN
+
+
+@pytest.fixture
+def dsn(_database: str) -> str:
+    """A clean database per test: all app tables truncated, the dev owner kept."""
+    conn = psycopg.connect(_database, autocommit=True)
+    # facility CASCADEs through nurse/roster/roster_nurse/roster_cell via FKs.
+    conn.execute("TRUNCATE TABLE facility RESTART IDENTITY CASCADE")
+    conn.close()
+    return _database
+
+
+@pytest.fixture
+def conn(dsn: str) -> Iterator[store.Connection]:
+    """An open store connection to the clean per-test database."""
+    connection = store.connect(dsn)
+    yield connection
+    connection.close()
+
 
 # ---------------------------------------------------------------------------
 # Date helpers

@@ -1,30 +1,36 @@
-"""Tests for app.store roster persistence (A2).
+"""Tests for app.store roster persistence (A2, Postgres since P2).
 
 These prove a generated week round-trips losslessly and, crucially, that
 "the most recent prior week" — the value the week-seam reads back as next
 week's carry_over — is selected correctly (strictly earlier, most recent
-first, None on cold start). Each test runs on an in-memory database.
+first, None on cold start). Each test runs against the truncated-per-test
+local Postgres (conftest).
 """
 
 import datetime
-import sqlite3
 
 import pytest
 
 from app import store
 from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
+from tests.conftest import OWNER
 
 _SUN = datetime.date(2026, 1, 4)  # a Sunday; weeks step by 7 days from here
 _WORK_WEEK = [ShiftState.FULL] * 5 + [ShiftState.REST, ShiftState.REST]
 
 
 @pytest.fixture
-def conn() -> sqlite3.Connection:
-    """A fresh in-memory database with one saved facility (id is known to be 1)."""
-    c = store.connect(":memory:")
-    store.save_facility(c, "Aranos HC", FacilityConfig(), [Nurse("A. Martin", Rank.RN)])
-    return c
+def conn(conn: store.Connection) -> store.Connection:
+    """The shared clean connection, with one saved facility.
+
+    TRUNCATE ... RESTART IDENTITY in the dsn fixture resets the id sequence, so
+    this facility's id is reliably 1 — the constant the tests below use.
+    """
+    store.save_facility(
+        conn, OWNER, "Aranos HC", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
+    )
+    return conn
 
 
 def _output(week_start: datetime.date, *, streak: int) -> RosterOutput:
@@ -39,7 +45,7 @@ def _output(week_start: datetime.date, *, streak: int) -> RosterOutput:
     )
 
 
-def test_save_then_load_round_trips(conn: sqlite3.Connection) -> None:
+def test_save_then_load_round_trips(conn: store.Connection) -> None:
     """A saved roster reloads with identical grid, hours, streak and week."""
     store.save_roster(conn, 1, _output(_SUN, streak=2))
 
@@ -51,7 +57,7 @@ def test_save_then_load_round_trips(conn: sqlite3.Connection) -> None:
     assert loaded.ending_streak == {"A. Martin": 2}
 
 
-def test_grid_preserves_day_order(conn: sqlite3.Connection) -> None:
+def test_grid_preserves_day_order(conn: store.Connection) -> None:
     """Cells reload in Sun..Sat order, not whatever order rows came back in."""
     distinct = [
         ShiftState.AM,
@@ -69,13 +75,13 @@ def test_grid_preserves_day_order(conn: sqlite3.Connection) -> None:
     assert store.load_roster(conn, 1, _SUN).grid["A. Martin"] == distinct
 
 
-def test_latest_before_is_none_on_cold_start(conn: sqlite3.Connection) -> None:
+def test_latest_before_is_none_on_cold_start(conn: store.Connection) -> None:
     """With nothing stored, there is no prior week — a normal state, not error."""
     assert store.load_latest_roster_before(conn, 1, _SUN) is None
 
 
 def test_latest_before_picks_most_recent_earlier_week(
-    conn: sqlite3.Connection,
+    conn: store.Connection,
 ) -> None:
     """Given several weeks, the immediately preceding one is returned."""
     week2 = _SUN + datetime.timedelta(days=7)
@@ -91,38 +97,38 @@ def test_latest_before_picks_most_recent_earlier_week(
     assert prior.ending_streak == {"A. Martin": 4}
 
 
-def test_latest_before_is_strictly_earlier(conn: sqlite3.Connection) -> None:
+def test_latest_before_is_strictly_earlier(conn: store.Connection) -> None:
     """A roster for the exact week does not count as 'before' it."""
     store.save_roster(conn, 1, _output(_SUN, streak=3))
     assert store.load_latest_roster_before(conn, 1, _SUN) is None
 
 
-def test_duplicate_week_rejected(conn: sqlite3.Connection) -> None:
+def test_duplicate_week_rejected(conn: store.Connection) -> None:
     """The same facility+week cannot be saved twice — no silent overwrite."""
     store.save_roster(conn, 1, _output(_SUN, streak=1))
     with pytest.raises(ValueError, match="already exists"):
         store.save_roster(conn, 1, _output(_SUN, streak=2))
 
 
-def test_save_roster_unknown_facility_raises(conn: sqlite3.Connection) -> None:
+def test_save_roster_unknown_facility_raises(conn: store.Connection) -> None:
     """Saving against a missing facility fails clearly, persisting nothing."""
     with pytest.raises(KeyError):
         store.save_roster(conn, 999, _output(_SUN, streak=0))
 
 
-def test_load_missing_roster_raises(conn: sqlite3.Connection) -> None:
+def test_load_missing_roster_raises(conn: store.Connection) -> None:
     """Loading a week that was never saved is an explicit KeyError."""
     with pytest.raises(KeyError):
         store.load_roster(conn, 1, _SUN)
 
 
-def test_list_roster_weeks_is_empty_on_cold_start(conn: sqlite3.Connection) -> None:
+def test_list_roster_weeks_is_empty_on_cold_start(conn: store.Connection) -> None:
     """A facility with no saved rosters lists no weeks — a normal state."""
     assert store.list_roster_weeks(conn, 1) == []
 
 
 def test_list_roster_weeks_returns_all_weeks_newest_first(
-    conn: sqlite3.Connection,
+    conn: store.Connection,
 ) -> None:
     """Every stored week is listed, most recent first (the order the UI shows)."""
     week2 = _SUN + datetime.timedelta(days=7)
@@ -133,7 +139,7 @@ def test_list_roster_weeks_returns_all_weeks_newest_first(
     assert store.list_roster_weeks(conn, 1) == [week3, week2, _SUN]
 
 
-def test_removing_a_nurse_leaves_past_rosters_intact(conn: sqlite3.Connection) -> None:
+def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> None:
     """A nurse who leaves still appears in rosters generated before they left.
 
     Roster rows are a snapshot keyed by week, with no foreign key to the team —
