@@ -44,3 +44,4 @@ design/previews/
 
 # Local Claude Code harness state (scheduling locks etc.) — never part of the repo
 .claude/
+.vercel

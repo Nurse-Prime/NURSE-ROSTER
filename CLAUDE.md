@@ -25,8 +25,9 @@ Treat `nurse-roster-engine-v1-spec_2.md` as authoritative for every scheduling r
 - **Day-shift rostering only.** Night duty is v2 — do not build it.
 - **One facility/department unit** per roster.
 - **Engine-first.** The engine is a standalone module that knows nothing about UI, database, or payments. Inputs in, roster out.
-- **Do NOT build yet** (deferred to later tiers, not now): user accounts / authentication, payments / subscriptions, any web or mobile UI, app-store features, maternity-specific rules, pay calculation.
-- Right now we are completing **only the T0 ("from the first commit") gates** in the checklist. Do not start later-tier work unless I explicitly ask.
+- **Now building — the productization phase (T1).** The engine (v1) is complete and a server-rendered web UI exists. We are turning it into a hosted, multi-user product: **Supabase Postgres** (database), **Supabase Auth** (authentication — never roll our own), **per-owner data isolation** (a nurse-in-charge sees only her own facilities), and deployment to a **Python host**. The roadmap is the Productization plan (**P0–P6**) in `docs/build-plan.md`.
+- **Architecture decision (2026-06-09, authorized).** Evolve the existing **Flask** app — reuse its templates, EN/Afrikaans i18n, and PWA; add app-like polish with **htmx / light JS** where it helps. This is *not* a JavaScript-SPA rewrite. Supabase = DB + Auth; a Python host (e.g. Render) = hosting; Vercel is connected but **unused**, reserved for a possible future JS frontend. The Python engine stays in-process inside the Flask app.
+- **Still deferred** (do not build unless I explicitly ask): payments / subscriptions, night-duty rostering (v2), maternity-specific rules, mobile app-store packaging, pay calculation.
 
 ## How we work together
 

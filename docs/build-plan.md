@@ -17,6 +17,68 @@ between us and that bar, and M5–M8 close them in dependency order.
 **✅ Update (2026-06-02): M5–M8 are complete — every T0 gate is met and the v1 definition of
 done is achieved (the engine turns the real Aranos week into an approved, legal roster).**
 
+---
+
+## Productization phase (P0–P6) — hosting, auth, multi-tenant
+
+**Added 2026-06-09.** The engine (M1–M8) and a server-rendered web UI are done. This phase
+turns the local single-user tool into a **hosted, multi-user, authenticated product** — the
+T1 tier of `production-quality-checklist.md`. Sequenced so each stage ships something real;
+no big-bang rewrite (the checklist's #1 warning for solo builders).
+
+### Architecture decision (locked 2026-06-09, user-authorized)
+
+**Evolve the existing Flask app** — do *not* rewrite the UI as a JavaScript SPA. Reuse the
+server-rendered templates, EN/Afrikaans i18n, and PWA; add app-like polish with **htmx / light
+JS** only where an interaction needs it. Rationale: fastest path to real nurses, reuses hardened
+work, and a light server-rendered app suits cheap Android phones on weak Namibian networks better
+than a heavy SPA. Drivers the user named: polished UX + ship fast + learn the real fundamentals
+(they explicitly did *not* prioritise "trendy stack"). See [[hosting-infra]].
+
+```
+Flask app (UI + engine, one Python process)        ← hosted on a Python container host
+  • templates, i18n, PWA, htmx polish                 (Render recommended)
+  • imports engine/ in-process (no network hop)
+        │ psycopg (SQL)            │ supabase-py (Auth)
+        ▼                          ▼
+  Supabase: Postgres (data, RLS per owner) + Auth (login, no DIY)
+```
+
+**Vercel:** connected to the repo but **unused** in this architecture (it hosts JS frontends).
+Left parked; reserved for a future JS frontend only if the split is ever revisited.
+
+### Stages
+
+| Stage | Goal (becomes true) | Checklist gate | Status |
+|---|---|---|---|
+| **P0** | CLAUDE.md scope updated to T1; this plan recorded | process | ✅ done (2026-06-09) |
+| **P1** | The 5 SQLite tables exist as a Supabase **Postgres migration**; `facility.owner_id` added; **RLS** enabled | §1, §5 (authz foundation) | ✅ done (2026-06-09) — validated on local Supabase (Colima): 5 tables, RLS on all, 5 owner policies |
+| **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ⬜ todo |
+| **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ⬜ todo |
+| **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ⬜ todo |
+| **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ⬜ todo |
+| **P6** | Structured logging, no stack traces to nurses, solver time-limit, confirmed Supabase backups, graceful weak-connectivity | §7, §8 reliability | ⬜ todo |
+
+**Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
+mobile app-store packaging, pay calculation.
+
+### P1 notes (schema → Postgres)
+
+- `INTEGER PRIMARY KEY AUTOINCREMENT` → `bigint generated always as identity`.
+- `is_midwife INTEGER` (0/1) → `boolean`.
+- **Multi-tenancy fix:** `facility.name` is no longer *globally* unique — two different owners may
+  each have an "Aranos". Uniqueness becomes **per-owner**: `UNIQUE (owner_id, name)`.
+- `facility.owner_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE` — ties a facility
+  to the logged-in user; deleting a user removes their data.
+- **RLS** enabled on all five tables; policies scope every row to `auth.uid()` via the owning
+  facility. *Enforcement mechanism* (connect as an authenticated role carrying the user's JWT, vs
+  enforce `owner_id` in app SQL with RLS as a backstop) is decided in **P3** — note that a plain
+  superuser/`postgres` connection bypasses RLS, so P3 must connect correctly for RLS to bite.
+- The migration is authored on a branch; it reaches the real DB only when merged to `main` (the
+  Supabase GitHub integration applies `supabase/migrations/` on push) **or** via `supabase db push`.
+
+---
+
 ### What's done (M1–M4)
 
 | Milestone | Delivered | Spec |
