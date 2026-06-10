@@ -607,3 +607,37 @@ thead .name-col {
 .danger-form {
   margin-top: 0.8rem;
 }
+
+/* --- Auth (P3): sign in / sign up / sign out ------------------------------ */
+
+/* Informational banner (e.g. "confirm your email") — calmer than banner-warn. */
+.banner-info {
+  display: flex;
+  gap: 0.6rem;
+  background: #d9ecff;
+  border-radius: 12px;
+  padding: 0.9rem 1rem;
+  font-weight: 700;
+  margin: 1rem 0;
+}
+
+.banner-info .ico {
+  font-size: 1.3rem;
+}
+
+/* The sign-out control sits in the coloured topbar, styled as a quiet link. */
+.logout-form {
+  margin: 0;
+}
+
+.btn-link {
+  background: none;
+  border: none;
+  padding: 0.25rem 0;
+  color: #fff;
+  font: inherit;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}

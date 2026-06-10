@@ -54,13 +54,48 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 | **P0** | CLAUDE.md scope updated to T1; this plan recorded | process | ✅ done (2026-06-09) |
 | **P1** | The 5 SQLite tables exist as a Supabase **Postgres migration**; `facility.owner_id` added; **RLS** enabled | §1, §5 (authz foundation) | ✅ done (2026-06-09) — validated on local Supabase (Colima): 5 tables, RLS on all, 5 owner policies |
 | **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ✅ done (2026-06-10) — see P2 notes |
-| **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ⬜ todo |
+| **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ✅ done (2026-06-10) — see P3 notes |
 | **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ⬜ todo |
 | **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ⬜ todo |
 | **P6** | Structured logging, no stack traces to nurses, solver time-limit, confirmed Supabase backups, graceful weak-connectivity | §7, §8 reliability | ⬜ todo |
 
 **Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
 mobile app-store packaging, pay calculation.
+
+### P3 notes (Supabase Auth login, done 2026-06-10)
+
+- **Authorization model (user-decided 2026-06-10): app-scoped, RLS as backstop.** The app
+  keeps one server DB connection and scopes every query by the logged-in owner's id (the
+  P2 store API); RLS stays enabled for any non-app access path. The gold-plated
+  alternative (per-request authenticated role carrying the user's JWT) was offered and
+  declined as more moving parts than a solo-maintained server-rendered app needs.
+- **`web/auth.py`** is a thin client over four GoTrue REST endpoints (sign-up, password
+  sign-in, refresh, sign-out) via httpx — Supabase does all password handling; we never
+  see a hash ("no DIY auth", checklist §5). Upstream errors map to `error.auth.*` i18n
+  keys by GoTrue `error_code` — friendly, translatable, never leaking internals.
+- **Sessions** live in Flask's signed cookie (30 days, `SECRET_KEY`): user id + access/
+  refresh tokens. An expired access token is refreshed transparently on the next request —
+  which also re-validates the account, so a revoked user is signed out within ~1 hour
+  rather than keeping a forever-cookie. A garbage/rotated refresh token signs out cleanly.
+- **The wall:** a `before_request` hook (after the CSRF guard, so login forms stay
+  CSRF-protected) requires a signed-in user on every endpoint except the PWA shell
+  (`/sw.js`, manifest, `/offline` — a service worker must install before login), the auth
+  pages, and the language toggle. GETs remember `next` (same-site paths only — open
+  redirect guarded). `views._owner()` now returns the per-request `g.owner_id` — the P2
+  funnel swapped exactly as planned.
+- **UI:** login/sign-up pages in the existing form style, a quiet Sign out in the top bar,
+  all strings in EN + Afrikaans draft (`# review`-flagged).
+- **CLI** stays a dev/admin tool: new global `--owner UUID` (default the dev owner) so
+  admins/tests can act as a real account.
+- **Tests (13 new, 204 total):** run against the *real* local GoTrue — anonymous walled
+  out, PWA shell public, friendly wrong-password/existing-email errors, logout round-trip,
+  open-redirect guard, transparent refresh, garbage-token sign-out, and the productized
+  promise proven through two real sign-ups: owner B can neither list nor URL-reach owner
+  A's facility. Existing web tests set `LOGIN_DISABLED` (mirrors `CSRF_PROTECT`).
+- **Config:** `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SECRET_KEY` from env with local-stack
+  dev defaults (the well-known demo anon key); P4 hardens production values. New runtime
+  dependency: httpx. `pyproject.toml` tool targets aligned to py314 (closed the old "mixed
+  py312/py314" open item).
 
 ### P2 notes (store → Postgres, done 2026-06-10)
 

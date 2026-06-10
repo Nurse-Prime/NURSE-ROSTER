@@ -85,6 +85,67 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "The minimum can't be higher than the target.",
         "af": "Die minimum kan nie hoër as die teiken wees nie.",
     },
+    # --- sign in / sign up (P3) ---
+    "auth.login.title": {"en": "Sign in", "af": "Meld aan"},
+    "auth.signup.title": {"en": "Create account", "af": "Skep rekening"},
+    "auth.signup.lead": {
+        "en": "Your account keeps your facilities and rosters private to you.",
+        "af": "Jou rekening hou jou fasiliteite en roosters privaat vir jou.",
+    },
+    "field.email": {"en": "Email", "af": "E-pos"},
+    "field.password": {"en": "Password", "af": "Wagwoord"},
+    "action.login": {"en": "Sign in", "af": "Meld aan"},
+    "action.signup": {"en": "Create account", "af": "Skep rekening"},
+    "action.logout": {"en": "Sign out", "af": "Meld af"},
+    "auth.no_account": {"en": "New here?", "af": "Nuut hier?"},
+    "auth.have_account": {
+        "en": "Already have an account?",
+        "af": "Het jy reeds 'n rekening?",
+    },
+    "auth.confirm_email": {
+        "en": "Almost done — open the email we sent you to confirm, then sign in.",
+        "af": (  # review
+            "Amper klaar — maak die e-pos oop wat ons gestuur het om te "
+            "bevestig, en meld dan aan."
+        ),
+    },
+    "error.auth.missing_fields": {
+        "en": "Please enter your email and password.",
+        "af": "Voer asseblief jou e-pos en wagwoord in.",
+    },
+    "error.auth.bad_credentials": {
+        "en": "That email or password is not right. Try again.",
+        "af": "Daardie e-pos of wagwoord is nie reg nie. Probeer weer.",
+    },
+    "error.auth.email_exists": {
+        "en": "An account with this email already exists — sign in instead.",
+        "af": "'n Rekening met hierdie e-pos bestaan reeds — meld eerder aan.",
+    },
+    "error.auth.weak_password": {
+        "en": "That password is too short — use at least 6 characters.",
+        "af": "Daardie wagwoord is te kort — gebruik ten minste 6 karakters.",
+    },
+    "error.auth.invalid_email": {
+        "en": "That doesn't look like an email address.",
+        "af": "Dit lyk nie soos 'n e-posadres nie.",
+    },
+    "error.auth.rate_limited": {
+        "en": "Too many tries — wait a minute, then try again.",
+        "af": "Te veel probeerslae — wag 'n minuut en probeer weer.",
+    },
+    "error.auth.unreachable": {
+        "en": (
+            "Could not reach the sign-in service. Check your connection and " "retry."
+        ),
+        "af": (
+            "Kon nie die aanmelddiens bereik nie. Kontroleer jou verbinding "
+            "en probeer weer."
+        ),
+    },
+    "error.auth.failed": {
+        "en": "Sign-in didn't work. Try again.",
+        "af": "Aanmelding het nie gewerk nie. Probeer weer.",
+    },
     # --- nurse add / edit ---
     "field.name": {"en": "Name", "af": "Naam"},
     "field.rank": {"en": "Rank", "af": "Rang"},

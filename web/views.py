@@ -39,7 +39,7 @@ from engine import (
     RosterOutput,
     SolverTimedOut,
 )
-from web import i18n
+from web import auth, i18n
 from web.db import get_connection
 from web.display import legend, roster_rows
 
@@ -187,6 +187,82 @@ def generate(name: str) -> ResponseReturnValue:
 
     week = _selected_week(conn, fac.id)
     return render_template("generate.html", **_generate_context(fac, week))
+
+
+# --- P3: sign in / sign up / sign out ---------------------------------------
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login() -> ResponseReturnValue:
+    """Sign in with the email and password of a Supabase Auth account.
+
+    Password checking happens entirely at Supabase (never here); success stores
+    the session in the signed cookie and returns the nurse to where she was
+    heading (``next`` — same-site paths only, no open redirect).
+    """
+    if request.method != "POST":
+        return render_template("login.html", next=_safe_next(request.args.get("next")))
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    next_path = _safe_next(request.form.get("next"))
+    if not email or not password:
+        return render_template(
+            "login.html",
+            error_key="error.auth.missing_fields",
+            email=email,
+            next=next_path,
+        )
+    try:
+        signed_in = auth.client_from_config().sign_in(email, password)
+    except auth.AuthError as exc:
+        return render_template(
+            "login.html", error_key=exc.key, email=email, next=next_path
+        )
+    auth.login_session(signed_in)
+    return redirect(next_path or url_for("pages.facilities"))
+
+
+@bp.route("/signup", methods=["GET", "POST"])
+def signup() -> ResponseReturnValue:
+    """Create a Supabase Auth account (then sign straight in, or ask the user
+    to confirm their email first when the project requires confirmation)."""
+    if request.method != "POST":
+        return render_template("signup.html")
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    if not email or not password:
+        return render_template(
+            "signup.html", error_key="error.auth.missing_fields", email=email
+        )
+    try:
+        result = auth.client_from_config().sign_up(email, password)
+    except auth.AuthError as exc:
+        return render_template("signup.html", error_key=exc.key, email=email)
+    if result.session is None:  # confirmations on (production): no session yet
+        return render_template("login.html", notice_key="auth.confirm_email")
+    auth.login_session(result.session)
+    return redirect(url_for("pages.facilities"))
+
+
+@bp.route("/logout", methods=["POST"])
+def logout() -> ResponseReturnValue:
+    """Sign out (POST-only and CSRF-protected like every other mutation)."""
+    auth.logout_session()
+    return redirect(url_for("pages.login"))
+
+
+def _safe_next(value: str | None) -> str | None:
+    """A same-site path to return to after login, or None.
+
+    Only a relative path beginning with a single ``/`` is accepted — anything
+    else (absolute URLs, protocol-relative ``//evil``) is dropped, so the
+    ``next`` parameter can never become an open redirect.
+    """
+    if value and value.startswith("/") and not value.startswith("//"):
+        return value
+    return None
 
 
 # --- W3: team management --------------------------------------------------
@@ -422,13 +498,14 @@ def _parse_off_entries(
 
 
 def _owner() -> uuid.UUID:
-    """The account every query is scoped to.
+    """The signed-in account every query is scoped to.
 
-    Until P3 wires Supabase Auth this is the fixed dev owner from the app config;
-    P3 replaces it with the logged-in user's id, making this helper the single
-    place the swap happens.
+    Set per request by the login hook in :func:`web.create_app` (the fixed dev
+    owner when LOGIN_DISABLED, which tests use). This helper is the single
+    authorization funnel: every store call that can cross accounts goes
+    through it.
     """
-    owner: uuid.UUID = current_app.config["OWNER_ID"]
+    owner: uuid.UUID = g.owner_id
     return owner
 
 

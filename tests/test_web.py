@@ -61,6 +61,7 @@ def client(db: str) -> FlaskClient:
     """
     app = create_app(db)
     app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True  # the login wall has dedicated tests
     return app.test_client()
 
 
@@ -337,6 +338,7 @@ def bare_client(dsn: str) -> FlaskClient:
     """A client with no seeded data — the PWA assets depend on no facility."""
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
     return app.test_client()
 
 
@@ -415,6 +417,7 @@ def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None
     conn.close()
     app = create_app(db)
     app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
     client = app.test_client()
 
     resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
@@ -460,13 +463,17 @@ def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
 
 def test_csrf_rejects_a_post_without_a_token(dsn: str) -> None:
     # CSRF_PROTECT defaults on; a POST with no issued token must be refused.
-    client = create_app(dsn).test_client()
+    app = create_app(dsn)
+    app.config["LOGIN_DISABLED"] = True
+    client = app.test_client()
     resp = client.post("/facility/new", data={"name": "X", "target": "4", "floor": "3"})
     assert resp.status_code == 403
 
 
 def test_csrf_accepts_a_post_with_the_issued_token(dsn: str) -> None:
-    client = create_app(dsn).test_client()
+    app = create_app(dsn)
+    app.config["LOGIN_DISABLED"] = True
+    client = app.test_client()
     # The GET issues the cookie and embeds the matching token in the form.
     html = client.get("/facility/new").get_data(as_text=True)
     match = re.search(r'name="csrf_token" value="([^"]+)"', html)

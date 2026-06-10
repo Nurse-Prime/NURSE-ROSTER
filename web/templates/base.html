@@ -42,6 +42,17 @@
           {%- endif -%}
         {% endfor %}
       </nav>
+      {% if logged_in %}
+        <form
+          class="logout-form"
+          method="post"
+          action="{{ url_for('pages.logout') }}"
+          title="{{ account_email }}"
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <button type="submit" class="btn-link">{{ t('action.logout') }}</button>
+        </form>
+      {% endif %}
     </header>
     <main>{% block content %}{% endblock %}</main>
   </body>

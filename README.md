@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to **Supabase Postgres** (productization P1–P2) and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** (build-plan W1–W4) now does the whole job in a phone browser — build a team, generate a week (marking who is off), and read the colour-coded grid — and is an installable PWA you can add to a phone home screen. We are mid-productization (P0–P6): the database is Postgres with per-owner Row-Level Security; Supabase Auth login (P3), secrets via env vars (P4), and hosting (P5) come next. Payments remain deferred. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to **Supabase Postgres** (productization P1–P2) and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** (build-plan W1–W4) now does the whole job in a phone browser — build a team, generate a week (marking who is off), and read the colour-coded grid — and is an installable PWA you can add to a phone home screen. We are mid-productization (P0–P6): the database is Postgres with per-owner Row-Level Security, and the web app now requires a **Supabase Auth** sign-in — every nurse-in-charge has her own account and sees only her own facilities. Secrets via env vars (P4) and hosting (P5) come next. Payments remain deferred. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 
@@ -173,6 +173,14 @@ catalog column in `web/i18n.py`.
 python -m web
 # then open http://127.0.0.1:5000 in a browser
 ```
+
+**Signing in (P3).** The web app requires a login: create an account on the
+sign-up page (email + password, handled entirely by Supabase Auth — the app
+never stores passwords). Each account sees only its own facilities. Locally the
+auth service is part of `supabase start`; production configures
+`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and the Flask `SECRET_KEY` via environment
+variables (P4). The CLI is a dev/admin tool and acts as the fixed dev owner;
+pass `--owner UUID` to act as a real account (e.g. to seed data for a user).
 
 ### Using it on a phone (build-plan W4)
 

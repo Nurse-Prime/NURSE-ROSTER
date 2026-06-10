@@ -22,6 +22,8 @@ A facility is referred to by name. The database is Postgres (build-plan P2):
 ``--db`` takes a connection URL, defaulting to ``$DATABASE_URL`` and then to the
 local Supabase stack. Until P3 wires real logins, all data belongs to the fixed
 dev owner (``store.DEV_OWNER_ID``) — create it once with ``init-dev-owner``.
+Pass ``--owner UUID`` to act as a different account (e.g. a real signed-up
+user, for admin or test seeding).
 
 Exit codes: 0 success; 1 the week is infeasible (a valid answer, no roster
 produced); 2 a usage/data error the user can fix; 3 the solver timed out (the
@@ -33,6 +35,7 @@ import argparse
 import datetime
 import os
 import sys
+import uuid
 
 import psycopg
 
@@ -114,7 +117,7 @@ def _dispatch(conn: store.Connection, args: argparse.Namespace) -> int:
     if command == "update-nurse":
         return _cmd_update_nurse(conn, args)
     if command == "list-facilities":
-        return _cmd_list_facilities(conn)
+        return _cmd_list_facilities(conn, args)
     if command == "team":
         return _cmd_team(conn, args)
     if command == "generate":
@@ -143,7 +146,7 @@ def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
     # (hours cap, max consecutive days) is fixed law — not a flag a user can set,
     # so it is supplied by the engine's STATUTORY_LIMITS (build-plan B1).
     config = FacilityConfig(coverage_target=args.target, coverage_floor=args.floor)
-    facility_id = store.save_facility(conn, store.DEV_OWNER_ID, name, config, [])
+    facility_id = store.save_facility(conn, args.owner, name, config, [])
     print(
         f"Created facility {name!r} (id {facility_id}). "
         f"Add nurses with:  add-nurse {name!r} <NAME> --rank EN"
@@ -152,7 +155,7 @@ def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     nurse = Nurse(
         name=args.name,
         rank=Rank(args.rank),
@@ -164,14 +167,14 @@ def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     store.remove_nurse(conn, facility.id, args.name)
     print(f"Removed {args.name} from {facility.name!r}.")
     return _OK
 
 
 def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     store.rename_nurse(conn, facility.id, args.old_name, args.new_name)
     print(
         f"Renamed {args.old_name} to {args.new_name} in {facility.name!r} "
@@ -181,7 +184,7 @@ def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_update_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     rank = Rank(args.rank) if args.rank else None
     store.update_nurse(conn, facility.id, args.name, rank=rank, is_midwife=args.midwife)
 
@@ -194,8 +197,8 @@ def _cmd_update_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
     return _OK
 
 
-def _cmd_list_facilities(conn: store.Connection) -> int:
-    facilities = store.list_facilities(conn, store.DEV_OWNER_ID)
+def _cmd_list_facilities(conn: store.Connection, args: argparse.Namespace) -> int:
+    facilities = store.list_facilities(conn, args.owner)
     if not facilities:
         print("No facilities yet. Create one with:  add-facility <NAME>")
         return _OK
@@ -205,7 +208,7 @@ def _cmd_list_facilities(conn: store.Connection) -> int:
 
 
 def _cmd_team(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     print(f"{facility.name} — {len(facility.nurses)} staff")
     for nurse in facility.nurses:
         midwife = "  (midwife)" if nurse.is_midwife else ""
@@ -214,7 +217,7 @@ def _cmd_team(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     requests = [_parse_off(spec) for spec in args.off or []]
     leave = [_parse_leave(spec) for spec in args.leave or []]
 
@@ -224,7 +227,7 @@ def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_show(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, store.DEV_OWNER_ID, args.facility)
+    facility = store.load_facility_by_name(conn, args.owner, args.facility)
     roster = store.load_roster(conn, facility.id, args.week)
     print(_render_stored_roster(facility.name, roster))
     return _OK
@@ -335,6 +338,12 @@ def _build_parser() -> argparse.ArgumentParser:
         default=os.environ.get("DATABASE_URL", store.LOCAL_DSN),
         help="Postgres connection URL (default: $DATABASE_URL, "
         "else the local Supabase stack)",
+    )
+    parser.add_argument(
+        "--owner",
+        type=uuid.UUID,
+        default=store.DEV_OWNER_ID,
+        help="the account data belongs to (default: the local dev owner)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
