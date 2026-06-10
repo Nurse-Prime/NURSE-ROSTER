@@ -55,12 +55,28 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 | **P1** | The 5 SQLite tables exist as a Supabase **Postgres migration**; `facility.owner_id` added; **RLS** enabled | §1, §5 (authz foundation) | ✅ done (2026-06-09) — validated on local Supabase (Colima): 5 tables, RLS on all, 5 owner policies |
 | **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ✅ done (2026-06-10) — see P2 notes |
 | **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ✅ done (2026-06-10) — see P3 notes |
-| **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ⬜ todo |
+| **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ✅ done (2026-06-10) — see P4 notes |
 | **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ⬜ todo |
 | **P6** | Structured logging, no stack traces to nurses, solver time-limit, confirmed Supabase backups, graceful weak-connectivity | §7, §8 reliability | ⬜ todo |
 
 **Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
 mobile app-store packaging, pay calculation.
+
+### P4 notes (secrets from env vars, done 2026-06-10)
+
+P2/P3 already read every setting from the environment with local-stack defaults; P4 added
+the remaining discipline:
+
+- **`.env.example`** documents every variable (`DATABASE_URL`, `SUPABASE_URL`,
+  `SUPABASE_ANON_KEY`, `SECRET_KEY`, `WEB_HOST`/`WEB_PORT`, `ENV`); `.env` was already
+  gitignored. `python -m web` / `python -m app` call `load_dotenv()` at their entry points
+  only — library code never reads `.env`, so a production WSGI host is untouched by it.
+- **Production guard:** with `ENV=production`, `create_app` refuses to boot unless all
+  four secrets are explicitly set, naming the missing ones — a deploy can never silently
+  run on the publicly-known dev values (the local demo anon key, the dev session key).
+  6 new tests (210 total): boots with all set, refuses on each missing one, and a fresh
+  checkout still needs no environment at all locally.
+- New dev-convenience dependency: python-dotenv.
 
 ### P3 notes (Supabase Auth login, done 2026-06-10)
 

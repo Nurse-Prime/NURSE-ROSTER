@@ -177,10 +177,18 @@ python -m web
 **Signing in (P3).** The web app requires a login: create an account on the
 sign-up page (email + password, handled entirely by Supabase Auth — the app
 never stores passwords). Each account sees only its own facilities. Locally the
-auth service is part of `supabase start`; production configures
-`SUPABASE_URL`, `SUPABASE_ANON_KEY`, and the Flask `SECRET_KEY` via environment
-variables (P4). The CLI is a dev/admin tool and acts as the fixed dev owner;
-pass `--owner UUID` to act as a real account (e.g. to seed data for a user).
+auth service is part of `supabase start`. The CLI is a dev/admin tool and acts
+as the fixed dev owner; pass `--owner UUID` to act as a real account (e.g. to
+seed data for a user).
+
+**Configuration (P4).** Every setting comes from environment variables with
+safe local-stack defaults, so a fresh checkout runs with no setup. For local
+overrides copy `.env.example` to `.env` (gitignored; `python -m web` /
+`python -m app` load it automatically). Production sets `ENV=production` plus
+`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SECRET_KEY` in the
+host's secret store — with `ENV=production` the app refuses to boot unless all
+of them are explicitly set, so a deploy can never silently run on dev
+defaults.
 
 ### Using it on a phone (build-plan W4)
 

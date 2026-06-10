@@ -60,6 +60,27 @@ _CSP = (
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
+def _require_production_config() -> None:
+    """Refuse to boot a production app on development defaults (P4, §5/§12).
+
+    Production is declared by ``ENV=production`` (set once in the host's
+    environment). Locally nothing is required — every setting has a safe
+    local-stack default — but a production process missing any secret stops
+    with a message naming exactly what to set, rather than running with the
+    publicly-known dev values.
+    """
+    if os.environ.get("ENV", "").strip().lower() != "production":
+        return
+    required = ("SECRET_KEY", "DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY")
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise RuntimeError(
+            "ENV=production but these environment variables are not set: "
+            f"{', '.join(missing)}. Set them in the host's secret store — "
+            "they must never live in the repo (.env.example documents each)."
+        )
+
+
 def create_app(dsn: str | None = None) -> Flask:
     """Build the Flask app, wired to a Postgres database (build-plan P2).
 
@@ -72,7 +93,12 @@ def create_app(dsn: str | None = None) -> Flask:
     ``OWNER_ID`` is the account every query is scoped to. Until P3 wires real
     Supabase Auth logins it is the fixed dev owner; P3 replaces it with the
     logged-in user's id per request.
+
+    With ``ENV=production`` set, every secret must come explicitly from the
+    environment — the app refuses to boot on a dev default (P4), so a deploy
+    can never silently run with the local demo keys or a known session key.
     """
+    _require_production_config()
     app = Flask(__name__)
     app.config["DATABASE_URL"] = (
         dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
