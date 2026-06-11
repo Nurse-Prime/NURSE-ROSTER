@@ -41,7 +41,7 @@ from engine import (
 )
 from web import auth, i18n
 from web.db import get_connection
-from web.display import legend, roster_rows
+from web.display import day_presence, legend, roster_rows
 
 bp = Blueprint("pages", __name__)
 
@@ -120,11 +120,37 @@ def set_language(code: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>")
 def facility(name: str) -> str:
-    """One facility: its team and the weeks it has saved rosters for."""
+    """The facility hub (design brief 4.2): where things stand + start the week.
+
+    Shows the latest saved week as a compact preview (or an honest empty state),
+    one big primary action labelled with the actual week it will generate, and
+    the quiet Team / Past weeks sections.
+    """
     conn = get_connection()
     fac = _load_facility_or_404(name)
     weeks = store.list_roster_weeks(conn, fac.id)
-    return render_template("facility.html", facility=fac, weeks=weeks)
+
+    latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
+    preview_rows = (
+        roster_rows(latest.grid, latest.weekly_hours) if latest is not None else []
+    )
+    next_week = _default_week(conn, fac.id)
+    return render_template(
+        "facility.html",
+        facility=fac,
+        weeks=weeks,
+        latest=latest,
+        preview_rows=preview_rows,
+        preview_days=(
+            [
+                (day_name, (latest.week_start + datetime.timedelta(days=i)).day)
+                for i, day_name in enumerate(i18n.day_names(g.lang))
+            ]
+            if latest is not None
+            else []
+        ),
+        next_week=next_week,
+    )
 
 
 @bp.route("/facility/<name>/week/<week>")
@@ -147,6 +173,8 @@ def roster(name: str, week: str) -> str:
         ],
         rows=roster_rows(stored.grid, stored.weekly_hours),
         legend=legend(),
+        presence=day_presence(stored.grid),
+        floor=fac.config.coverage_floor,
     )
 
 

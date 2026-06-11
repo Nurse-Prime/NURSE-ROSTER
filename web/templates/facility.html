@@ -1,13 +1,41 @@
 {% extends "base.html" %}
+{% from "_grid.html" import roster_grid with context %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ facility.name }}{% endblock %}
 {% block content %}
   <h1>{{ facility.name }}</h1>
 
+  {# --- Where things stand: the latest week, at a glance (brief 4.2) --- #}
+  {% if latest %}
+    <section class="hub-latest">
+      <div class="section-row">
+        <h2>{{ t('hub.latest_week') }}</h2>
+        <a
+          class="quiet-link"
+          href="{{ url_for('pages.roster', name=facility.name, week=latest.week_start.isoformat()) }}"
+        >{{ t('hub.open_week') }} {{ icon('chevron-right', 16) }}</a>
+      </div>
+      <p class="muted">{{ t('week.of') }} {{ latest.week_start.strftime('%a %d %b %Y') }}</p>
+      {{ roster_grid(preview_rows, preview_days, compact=true) }}
+    </section>
+  {% else %}
+    <section class="empty-state">
+      {{ icon('calendar', 36) }}
+      <p class="empty-state-title">{{ t('hub.no_roster_title') }}</p>
+      <p class="muted">{{ t('hub.no_roster_lead') }}</p>
+    </section>
+  {% endif %}
+
+  {# --- The one primary action, labelled with the actual week (brief 4.2) --- #}
   <a
-    class="btn btn-primary"
+    class="btn btn-primary btn-hero"
     href="{{ url_for('pages.generate', name=facility.name) }}"
   >
-    <span aria-hidden="true">➕</span> {{ t('action.generate_next') }}
+    {{ icon('plus', 22) }}
+    <span class="btn-hero-text">
+      {{ t('action.generate_next') }}
+      <span class="btn-hero-sub">{{ t('week.of') }} {{ next_week.strftime('%a %d %b') }}</span>
+    </span>
   </a>
 
   <section>
@@ -22,17 +50,20 @@
             >
               <span class="rank">{{ nurse.rank.value }}</span>
               <span class="person-name">{{ nurse.name }}</span>
-              <span class="chev" aria-hidden="true">›</span>
+              <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
             </a>
           </li>
         {% endfor %}
       </ul>
     {% else %}
-      <p class="empty">{{ t('team.empty') }}</p>
+      <div class="empty-state empty-state-small">
+        {{ icon('users', 28) }}
+        <p class="muted">{{ t('team.empty') }}</p>
+      </div>
     {% endif %}
 
     <a class="add-link" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
-      <span aria-hidden="true">＋</span> {{ t('action.add_nurse') }}
+      {{ icon('plus', 18) }} {{ t('action.add_nurse') }}
     </a>
   </section>
 
@@ -45,7 +76,9 @@
             <a
               href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}"
             >
+              {{ icon('calendar', 18) }}
               {{ t('week.of') }} {{ week.strftime('%a %d %b %Y') }}
+              <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
             </a>
           </li>
         {% endfor %}

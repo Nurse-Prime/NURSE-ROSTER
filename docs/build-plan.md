@@ -62,6 +62,42 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 **Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
 mobile app-store packaging, pay calculation.
 
+### UI elevation notes (done 2026-06-11)
+
+The design pass between P4 and P5, executed with the ui-ux-pro-max design intelligence
+(recommended system: "Accessible & Ethical" — WCAG-first, calm clinical, one primary CTA
+per screen). Two deliberate deviations, because validated project constraints outrank the
+generic recommendation: **system fonts stay** (no webfont import — pages must stay light on
+weak networks and work offline) and the **shift-colour vocabulary stays** (the
+nurse-in-charge approved it).
+
+- **Design tokens** (`web/static/style.css`): primitives → semantic roles → legacy aliases;
+  4px spacing rhythm, radius/shadow/motion/focus tokens; raw hex no longer appears outside
+  the token block. Muted-text grey darkened to meet 4.5:1.
+- **The facility hub** (brief 4.2, previously unbuilt): latest week as a compact preview
+  (one shared `_grid.html` macro renders both the preview and the full roster — the visual
+  language can't drift), an intentional empty state, and ONE big primary button labelled
+  with the actual week it will generate.
+- **Coverage at a glance** on the roster page: per-day morning/afternoon staff counts
+  (pure counting via the engine's own `counts_morning/afternoon` — display facts, no rule
+  duplication); a block at the configured floor is flagged by colour AND weight.
+- **Print / share**: `window.print()` + a print stylesheet — chrome hidden, colour tags
+  preserved (`print-color-adjust: exact`) so the printout slots into the paper approval
+  workflow (checklist §11).
+- **No emoji as icons**: one inline-SVG family (`_icons.html`, Lucide outlines, theme-able
+  via currentColor) replaced 🏥/⚠️/✉️/➕ everywhere — emojis render differently on every
+  cheap Android build.
+- **Interaction quality**: visible `:focus-visible` rings, `prefers-reduced-motion`
+  honoured, transform-only press feedback (~150ms), 44px+ touch targets, email/password
+  inputs now full-width.
+- Dev nicety: `python -m web` honours `PORT` (hosts and the preview harness set it) —
+  useful for P5.
+- 4 new tests (hub preview, dated CTA, hub empty state, coverage strip + print). One test
+  updated: a removed nurse disappears from the *team list*, but the hub's latest-week
+  preview legitimately still shows her (past rosters are a snapshot, B2). **214 green.**
+- Verified visually in the browser preview at 375px: login, hub (preview + hero button),
+  roster page (strip + print), all rendering as designed.
+
 ### P4 notes (secrets from env vars, done 2026-06-10)
 
 P2/P3 already read every setting from the environment with local-stack defaults; P4 added

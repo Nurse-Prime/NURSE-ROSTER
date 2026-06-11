@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('auth.signup.title') }}{% endblock %}
 {% block content %}
   <h1>{{ t('auth.signup.title') }}</h1>
@@ -6,7 +7,7 @@
 
   {% if error_key %}
     <div class="banner-warn">
-      <span class="ico" aria-hidden="true">⚠️</span>
+      <span class="ico">{{ icon("alert", 22) }}</span>
       <span>{{ t(error_key) }}</span>
     </div>
   {% endif %}

@@ -273,7 +273,9 @@ def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
     resp = client.post("/facility/Aranos/team/EN3/edit", data={"action": "remove"})
     assert resp.status_code == 302
     body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "EN3" not in body
+    # Gone from the TEAM list (no edit link). The hub's latest-week preview may
+    # still show the name — past rosters are a snapshot of who was scheduled (B2).
+    assert "/facility/Aranos/team/EN3/edit" not in body
     assert "5 staff" in body  # six seeded, one removed
 
 
@@ -328,6 +330,41 @@ def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
     )
     assert resp.status_code == 200
     assert "already has a nurse" in resp.get_data(as_text=True)
+
+
+# --- UI elevation: the facility hub, coverage strip, print ----------------
+
+
+def test_hub_shows_latest_week_preview(client: FlaskClient) -> None:
+    """The facility page is the hub: the latest saved week appears at a glance."""
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "roster-compact" in body  # the compact preview grid
+    assert "cell-" in body  # colour-coded cells, same vocabulary as the full view
+
+
+def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
+    """The one big button says WHICH week it will generate (brief 4.2)."""
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    # The seeded week is 2026-05-31, so the next free Sunday is 7 Jun.
+    assert "btn-hero" in body
+    assert "07 Jun" in body
+
+
+def test_hub_empty_state_when_no_roster_yet(dsn: str) -> None:
+    assert _run(dsn, "add-facility", "Fresh") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
+    assert "empty-state" in body
+    assert "roster-compact" not in body  # nothing to preview yet
+
+
+def test_roster_page_shows_coverage_strip_and_print(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "coverage-strip" in body
+    assert "coverage-day" in body
+    assert "window.print()" in body
 
 
 # --- W4: PWA (installable to a phone home screen) -------------------------

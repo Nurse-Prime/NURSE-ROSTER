@@ -85,6 +85,29 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "The minimum can't be higher than the target.",
         "af": "Die minimum kan nie hoër as die teiken wees nie.",
     },
+    # --- facility hub + roster page (UI elevation) ---
+    "hub.latest_week": {"en": "Latest week", "af": "Jongste week"},
+    "hub.open_week": {"en": "Open", "af": "Maak oop"},
+    "hub.no_roster_title": {
+        "en": "No roster yet",
+        "af": "Nog geen rooster nie",
+    },
+    "hub.no_roster_lead": {
+        "en": "Generate the first week below — it takes one tap.",
+        "af": "Skep die eerste week hieronder — dit vat een tik.",
+    },
+    "facilities.empty_lead": {
+        "en": "Add your facility once; after that, every week is one tap.",
+        "af": "Voeg jou fasiliteit een keer by; daarna is elke week een tik.",
+    },
+    "coverage.heading": {"en": "Staff on duty", "af": "Personeel aan diens"},
+    "coverage.note": {
+        "en": "Morning and afternoon staff per day. Every week shown here already "
+        "meets the legal rules.",
+        "af": "Oggend- en middagpersoneel per dag. Elke week wat hier wys, voldoen "
+        "reeds aan die wetlike reëls.",
+    },
+    "action.print_share": {"en": "Print / share", "af": "Druk / deel"},
     # --- sign in / sign up (P3) ---
     "auth.login.title": {"en": "Sign in", "af": "Meld aan"},
     "auth.signup.title": {"en": "Create account", "af": "Skep rekening"},

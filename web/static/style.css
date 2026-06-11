@@ -5,14 +5,68 @@
  * and a key. Cell colours are keyed by .cell-<css_class>, where css_class comes from
  * web/display.py — the one source of truth for how a shift looks. */
 
+/* ===========================================================================
+   Design tokens (UI elevation). Three layers: primitives → semantic roles →
+   legacy aliases. Components read SEMANTIC tokens (or the aliases); raw hex
+   never appears below this block. System font stack and no webfont import are
+   deliberate: pages must stay light on weak networks and work offline.
+   =========================================================================== */
 :root {
-  --bg: #f7f8fa;
-  --ink: #1f2933;
-  --muted: #6b7280;
-  --line: #d7dbe0;
-  --accent: #1668b8;
+  /* --- Primitives ------------------------------------------------------- */
+  --blue-800: #0f4c87;
+  --blue-700: #11589d;
+  --blue-600: #1668b8; /* the brand blue (PWA theme colour) */
+  --blue-100: #d9e8f7;
+  --blue-50: #eef4fb;
+  --grey-900: #1f2933;
+  --grey-600: #5b6470; /* 4.9:1 on white — muted text stays readable */
+  --grey-300: #d7dbe0;
+  --grey-100: #e7eaee;
+  --grey-50: #f7f8fa;
+  --red-700: #b3261e;
+  --amber-100: #ffe6c9;
+  --sky-100: #d9ecff;
 
-  /* Shift cell colours — kept here next to the rest of the palette. */
+  /* --- Semantic roles ---------------------------------------------------- */
+  --color-bg: var(--grey-50);
+  --color-surface: #ffffff;
+  --color-ink: var(--grey-900);
+  --color-ink-muted: var(--grey-600);
+  --color-border: var(--grey-300);
+  --color-primary: var(--blue-600);
+  --color-primary-press: var(--blue-700);
+  --color-on-primary: #ffffff;
+  --color-primary-tint: var(--blue-50);
+  --color-danger: var(--red-700);
+  --color-warn-bg: var(--amber-100);
+  --color-info-bg: var(--sky-100);
+
+  /* --- Rhythm (4px scale), shape, depth, motion, focus ------------------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 14px;
+  --shadow-1: 0 1px 3px rgba(31, 41, 51, 0.12);
+  --shadow-2: 0 2px 6px rgba(22, 104, 184, 0.35);
+  --dur-fast: 150ms;
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --focus-ring: 0 0 0 3px rgba(22, 104, 184, 0.45);
+  --tap-min: 44px; /* WCAG/HIG minimum touch target */
+
+  /* --- Legacy aliases (older rules below read these names) --------------- */
+  --bg: var(--color-bg);
+  --ink: var(--color-ink);
+  --muted: var(--color-ink-muted);
+  --line: var(--color-border);
+  --accent: var(--color-primary);
+
+  /* Shift cell colours — the vocabulary the nurse-in-charge validated.
+     Values unchanged; only referenced through these tokens. */
   --am: #fff3c4; /* morning  — warm yellow */
   --pm: #cfe6ff; /* afternoon — cool blue */
   --full: #c4e7c4; /* full day — green */
@@ -542,6 +596,8 @@ thead .name-col {
 
 .form input[type="text"],
 .form input[type="number"],
+.form input[type="email"],
+.form input[type="password"],
 .form select {
   display: block;
   width: 100%;
@@ -640,4 +696,248 @@ thead .name-col {
   font-weight: 600;
   text-decoration: underline;
   cursor: pointer;
+}
+
+/* ===========================================================================
+   UI elevation layer: interaction quality, the facility hub, coverage strip,
+   empty states, icons, and print. Sits after the base rules so refinements
+   override without rewriting the validated grid styles above.
+   =========================================================================== */
+
+/* --- Interaction quality --------------------------------------------------- */
+
+/* One visible focus style everywhere — keyboard and switch-access users. */
+:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+/* Press feedback within ~100ms; transform-only so layout never shifts. */
+.btn,
+.card a,
+.person-link,
+.add-link {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.btn:active,
+.card a:active {
+  transform: scale(0.98);
+}
+
+.btn-primary:active {
+  background: var(--color-primary-press);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Inline SVG icons: align to text, inherit colour, never shrink. */
+.icon {
+  flex-shrink: 0;
+  vertical-align: -0.18em;
+}
+
+/* --- Cards and list rows as tappable rows with icon + chevron ------------- */
+
+.card a {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-min);
+}
+
+.card a .icon {
+  color: var(--color-primary);
+}
+
+.chev {
+  margin-left: auto;
+  color: var(--color-ink-muted);
+  display: inline-flex;
+}
+
+.add-link .icon {
+  color: currentColor;
+}
+
+/* --- Facility hub (design brief 4.2) --------------------------------------- */
+
+.section-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.quiet-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  min-height: var(--tap-min);
+}
+
+/* The one big primary action: full-width, two-line (verb + the actual week). */
+.btn-hero {
+  margin: var(--space-6) 0;
+  min-height: 64px;
+  text-align: left;
+  justify-content: flex-start;
+  gap: var(--space-3);
+  padding-inline: var(--space-4);
+}
+
+.btn-hero-text {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.btn-hero-sub {
+  font-weight: 500;
+  font-size: 0.85rem;
+  opacity: 0.9;
+}
+
+/* Compact preview grid on the hub: smaller, denser, hours column hidden. */
+.roster-compact {
+  font-size: 0.78rem;
+}
+
+.roster-compact .cell .lab {
+  font-size: 0.62rem;
+  padding: 0.1rem 0.2rem;
+}
+
+.roster-compact .name-col {
+  font-size: 0.72rem;
+}
+
+/* --- Empty states: intentional, never a bare sentence --------------------- */
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+  background: var(--color-surface);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-8) var(--space-4);
+  margin: var(--space-4) 0;
+  color: var(--color-ink-muted);
+}
+
+.empty-state .icon {
+  color: var(--color-primary);
+}
+
+.empty-state-title {
+  margin: 0;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+
+.empty-state-small {
+  padding: var(--space-4);
+  flex-direction: row;
+  justify-content: center;
+}
+
+/* --- Coverage at a glance (roster page) ------------------------------------ */
+
+.coverage-strip {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: var(--space-1);
+}
+
+.coverage-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) 0;
+}
+
+.coverage-dow {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--color-ink-muted);
+  text-transform: uppercase;
+}
+
+.coverage-block {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.coverage-block .icon {
+  color: var(--color-ink-muted);
+}
+
+/* At the configured floor: highlighted with colour AND a heavier weight —
+   never colour alone. */
+.coverage-block.at-floor {
+  color: var(--color-danger);
+  font-weight: 800;
+}
+
+.coverage-note {
+  font-size: 0.85rem;
+  margin-top: var(--space-2);
+}
+
+/* --- Print / share: the grid becomes the posted off-duty sheet ------------- */
+
+@media print {
+  .topbar,
+  .no-print,
+  .add-link,
+  .logout-form,
+  .subtitle ~ .action-bar {
+    display: none !important;
+  }
+
+  body {
+    background: #fff;
+  }
+
+  main {
+    max-width: none;
+    padding: 0;
+  }
+
+  /* Keep the colour tags on paper — they ARE the vocabulary. */
+  .cell .lab,
+  .swatch {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .grid-scroll {
+    overflow: visible;
+  }
 }

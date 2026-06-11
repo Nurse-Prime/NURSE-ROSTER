@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}{{ t('facilities.title') }}{% endblock %}
 {% block content %}
   <h1>{{ t('facilities.title') }}</h1>
@@ -6,15 +7,23 @@
     <ul class="cards">
       {% for id, name in facilities %}
         <li class="card">
-          <a href="{{ url_for('pages.facility', name=name) }}">{{ name }}</a>
+          <a href="{{ url_for('pages.facility', name=name) }}">
+            {{ icon('hospital', 20) }}
+            {{ name }}
+            <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
+          </a>
         </li>
       {% endfor %}
     </ul>
   {% else %}
-    <p class="empty">{{ t('facilities.empty') }}</p>
+    <section class="empty-state">
+      {{ icon('hospital', 36) }}
+      <p class="empty-state-title">{{ t('facilities.empty') }}</p>
+      <p class="muted">{{ t('facilities.empty_lead') }}</p>
+    </section>
   {% endif %}
 
   <a class="add-link" href="{{ url_for('pages.facility_new') }}">
-    <span aria-hidden="true">＋</span> {{ t('action.add_facility') }}
+    {{ icon('plus', 18) }} {{ t('action.add_facility') }}
   </a>
 {% endblock %}

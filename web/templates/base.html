@@ -1,4 +1,4 @@
-<!doctype html>
+{% from "_icons.html" import icon %}<!doctype html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -31,7 +31,7 @@
   <body>
     <header class="topbar">
       <a class="home-link" href="{{ url_for('pages.facilities') }}">
-        <span aria-hidden="true">🏥</span> {{ t('nav.brand') }}
+        {{ icon('hospital', 22) }} {{ t('nav.brand') }}
       </a>
       <nav class="lang-switch" aria-label="{{ t('lang.label') }}">
         {% for code, label in languages.items() %}

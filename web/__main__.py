@@ -57,7 +57,8 @@ def main() -> None:
     # Production hosts run create_app via WSGI and set real env vars directly.
     load_dotenv()
     host = os.environ.get("WEB_HOST", _DEFAULT_HOST)
-    port = int(os.environ.get("WEB_PORT", _DEFAULT_PORT))
+    # WEB_PORT wins; PORT is the convention hosts (and the preview) set.
+    port = int(os.environ.get("WEB_PORT") or os.environ.get("PORT") or _DEFAULT_PORT)
     debug = _is_loopback(host)
     if not debug:
         # Exposed on a network: tell the user the phone URL, and keep the

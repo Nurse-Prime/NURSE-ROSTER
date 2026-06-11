@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "_grid.html" import roster_grid with context %}
+{% from "_icons.html" import icon %}
 {% block title %}
   {{ facility.name }} &mdash; {{ roster.week_start.strftime('%d %b') }}
 {% endblock %}
@@ -8,32 +10,38 @@
     {{ t('week.of') }} {{ roster.week_start.strftime('%a %d %b %Y') }}
   </p>
 
-  <div class="grid-scroll">
-    <table class="roster">
-      <thead>
-        <tr>
-          <th class="name-col">{{ t('col.nurse') }}</th>
-          {% for name, date in days %}<th><span class="dow">{{ name }}</span><span class="dnum">{{ date }}</span></th>{% endfor %}
-          <th class="hrs-col">{{ t('col.hrs') }}</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for row in rows %}
-          <tr>
-            <th class="name-col">{{ row.name }}</th>
-            {% for cell in row.cells %}
-              <td class="cell cell-{{ cell.css_class }}" title="{{ t(cell.title_key) }}">
-                <span class="lab">{{ t(cell.label_key) }}</span>
-              </td>
-            {% endfor %}
-            <td class="hrs-col">{{ t('hours.office') if row.hours_label == 'office' else row.hours_label }}</td>
-          </tr>
+  {{ roster_grid(rows, days) }}
+
+  {# Coverage at a glance: plain staff counts per block (the engine already
+     guaranteed legality when this week was generated — these are facts, not
+     judgements; a block at the configured floor is highlighted for attention). #}
+  {% if presence %}
+    <section class="coverage">
+      <h2>{{ t('coverage.heading') }}</h2>
+      <div class="coverage-strip" role="list">
+        {% for day in presence %}
+          <div class="coverage-day" role="listitem">
+            <span class="coverage-dow">{{ days[loop.index0][0] }}</span>
+            <span class="coverage-block{{ ' at-floor' if day.morning <= floor }}">
+              {{ icon('sun', 14) }} {{ day.morning }}
+            </span>
+            <span class="coverage-block{{ ' at-floor' if day.afternoon <= floor }}">
+              {{ icon('moon', 14) }} {{ day.afternoon }}
+            </span>
+          </div>
         {% endfor %}
-      </tbody>
-    </table>
+      </div>
+      <p class="muted coverage-note">{{ t('coverage.note') }}</p>
+    </section>
+  {% endif %}
+
+  <div class="action-bar no-print">
+    <button type="button" class="btn btn-primary" onclick="window.print()">
+      {{ icon('printer', 20) }} {{ t('action.print_share') }}
+    </button>
   </div>
 
-  <section class="legend">
+  <section class="legend no-print">
     <h2>{{ t('legend.heading') }}</h2>
     <ul>
       {% for style in legend %}
