@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('auth.signup.title') }}{% endblock %}
+{% block content %}
+  <h1>{{ t('auth.signup.title') }}</h1>
+  <p class="muted">{{ t('auth.signup.lead') }}</p>
+
+  {% if error_key %}
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ t(error_key) }}</span>
+    </div>
+  {% endif %}
+
+  <form class="form" method="post" action="{{ url_for('pages.signup') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <label class="field">
+      <span class="field-label">{{ t('field.email') }}</span>
+      <input
+        type="email"
+        name="email"
+        value="{{ email or '' }}"
+        autocomplete="email"
+        inputmode="email"
+        autofocus
+        required
+      />
+    </label>
+    <label class="field">
+      <span class="field-label">{{ t('field.password') }}</span>
+      <input
+        type="password"
+        name="password"
+        autocomplete="new-password"
+        minlength="6"
+        required
+      />
+    </label>
+
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">{{ t('action.signup') }}</button>
+    </div>
+  </form>
+
+  <p class="muted">
+    {{ t('auth.have_account') }}
+    <a href="{{ url_for('pages.login') }}">{{ t('action.login') }}</a>
+  </p>
+{% endblock %}

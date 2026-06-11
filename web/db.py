@@ -1,23 +1,22 @@
-"""Per-request SQLite connection management for the web interface.
+"""Per-request Postgres connection management for the web interface.
 
-SQLite connections must not be shared across threads, so each request opens its
-own — cached on Flask's request-scoped ``g`` and closed on teardown. Both the
-connection and the schema come from :func:`app.store.connect`; the web layer adds
-no SQL of its own.
+Each request opens its own connection — cached on Flask's request-scoped ``g``
+and closed on teardown — so requests never share transaction state. Both the
+connection and the schema check come from :func:`app.store.connect`; the web
+layer adds no SQL of its own. (A connection pool is a deliberate later step —
+build-plan P6 — once the app is hosted and measured.)
 """
-
-import sqlite3
 
 from flask import current_app, g
 
 from app import store
 
 
-def get_connection() -> sqlite3.Connection:
+def get_connection() -> store.Connection:
     """Return this request's database connection, opening it once on first use."""
     if "db" not in g:
-        g.db = store.connect(str(current_app.config["DB_PATH"]))
-    conn: sqlite3.Connection = g.db
+        g.db = store.connect(str(current_app.config["DATABASE_URL"]))
+    conn: store.Connection = g.db
     return conn
 
 

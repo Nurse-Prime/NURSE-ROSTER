@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to a local SQLite file and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** (build-plan W1–W4) now does the whole job in a phone browser — build a team, generate a week (marking who is off), and read the colour-coded grid — and is an installable PWA you can add to a phone home screen. Auth, payments, and hosting remain deferred. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to **Supabase Postgres** (productization P1–P2) and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** (build-plan W1–W4) now does the whole job in a phone browser — build a team, generate a week (marking who is off), and read the colour-coded grid — and is an installable PWA you can add to a phone home screen. We are mid-productization (P0–P6): the database is Postgres with per-owner Row-Level Security, and the web app now requires a **Supabase Auth** sign-in — every nurse-in-charge has her own account and sees only her own facilities. Secrets via env vars (P4) and hosting (P5) come next. Payments remain deferred. See [docs/build-plan.md](docs/build-plan.md).
 
 ---
 
@@ -21,6 +21,8 @@ An engine that automatically generates a fair, legally-compliant weekly day-shif
 - Python 3.14 (comes with the repo's `./venv`)
 - Google OR-Tools 9.15 — already installed in `./venv`
 - Flask 3.1 — the web interface; already installed in `./venv`
+- psycopg 3 — the Postgres driver; already installed in `./venv`
+- **A running local Supabase stack** for the database (used by the app, the CLI, and the test suite)
 
 You do **not** need to create a new environment or install anything globally.
 
@@ -34,6 +36,14 @@ source venv/bin/activate
 
 # 2. (First time, or after pulling new changes) install / sync dev dependencies
 pip install -r requirements-dev.txt
+
+# 3. Start the local database (Supabase local stack; needs colima/Docker)
+colima start
+supabase start          # first run also applies supabase/migrations/
+
+# 4. (First time only) create the local dev owner all data belongs to until
+#    real logins land (P3)
+python -m app init-dev-owner
 ```
 
 ---
@@ -79,7 +89,7 @@ nurse-roster/
 │   ├── solver.py       # Orchestrator: builds the CP-SAT model and runs it
 │   └── render.py       # Plain-text roster renderer (presentation only)
 ├── app/             # Application layer — imports engine, never the reverse
-│   ├── store.py     # SQLite persistence: facilities, teams, generated rosters
+│   ├── store.py     # Postgres persistence: facilities, teams, generated rosters
 │   ├── service.py   # generate_week(): closes the week seam, then persists
 │   ├── cli.py       # `python -m app` command-line interface
 │   └── __main__.py  # Entry point for `python -m app`
@@ -87,17 +97,18 @@ nurse-roster/
 │   ├── __init__.py  # create_app(): the Flask app factory
 │   ├── views.py     # Read-only pages: facilities, team, roster grid
 │   ├── display.py   # One source of truth: ShiftState → cell colour/icon/label
-│   ├── db.py        # Per-request SQLite connection (Flask g)
+│   ├── db.py        # Per-request Postgres connection (Flask g)
 │   ├── templates/   # Jinja templates (base, facilities, facility, roster)
 │   └── static/      # Mobile-first stylesheet
 ├── samples/         # Real-facility input transcriptions
 │   └── aranos.py    # aranos_input() — confirmed Aranos week (build-plan M8)
 ├── examples/
 │   └── run_aranos.py  # `python -m examples.run_aranos` → solve + print a roster
-├── tests/           # 122 tests: engine, persistence, service, CLI, web
+├── supabase/        # Database schema: SQL migrations + local-stack config
+├── tests/           # 191 tests: engine, persistence, service, CLI, web
 ├── docs/            # Source-of-truth documents + build-plan.md
 ├── pyproject.toml   # Tool config (black, ruff, mypy)
-├── requirements.txt         # Runtime: ortools, flask
+├── requirements.txt         # Runtime: ortools, flask, psycopg
 └── requirements-dev.txt     # Dev: black, ruff, mypy, pytest, pytest-cov
 ```
 
@@ -105,9 +116,9 @@ nurse-roster/
 
 ## Using the tool (command line)
 
-The application layer stores your facility and its rosters in a local SQLite file
-(default `roster.db`, override with `--db PATH`) and generates weeks from the
-command line. Set up the team once, then generate a week at a time — each week
+The application layer stores your facility and its rosters in Postgres
+(default: the local Supabase stack; override with `--db URL` or `DATABASE_URL`)
+and generates weeks from the command line. Set up the team once, then generate a week at a time — each week
 automatically inherits the previous week's consecutive-day streaks.
 
 ```bash
@@ -158,10 +169,26 @@ Afrikaans is a first-draft translation pending review); more languages are one
 catalog column in `web/i18n.py`.
 
 ```bash
-# Serves the same database the CLI uses (default roster.db; override via ROSTER_DB).
+# Serves the same database the CLI uses (override via DATABASE_URL).
 python -m web
 # then open http://127.0.0.1:5000 in a browser
 ```
+
+**Signing in (P3).** The web app requires a login: create an account on the
+sign-up page (email + password, handled entirely by Supabase Auth — the app
+never stores passwords). Each account sees only its own facilities. Locally the
+auth service is part of `supabase start`. The CLI is a dev/admin tool and acts
+as the fixed dev owner; pass `--owner UUID` to act as a real account (e.g. to
+seed data for a user).
+
+**Configuration (P4).** Every setting comes from environment variables with
+safe local-stack defaults, so a fresh checkout runs with no setup. For local
+overrides copy `.env.example` to `.env` (gitignored; `python -m web` /
+`python -m app` load it automatically). Production sets `ENV=production` plus
+`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SECRET_KEY` in the
+host's secret store — with `ENV=production` the app refuses to boot unless all
+of them are explicitly set, so a deploy can never silently run on dev
+defaults.
 
 ### Using it on a phone (build-plan W4)
 
@@ -192,6 +219,25 @@ cloudflared tunnel --url http://localhost:5000      # or:  ngrok http 5000
 > nurse's hands, not production hosting. The interactive debugger is disabled
 > whenever the server is exposed (`WEB_HOST` is not loopback). Real hosting,
 > accounts, and payments stay deferred (v1 guardrails).
+
+---
+
+## Deploying (P5)
+
+Production runs on **Render** (Web Service) against the **hosted Supabase**
+project — completely separate from local dev (which uses the local stack).
+
+- **Build command:** `pip install -r requirements.txt`
+- **Start command:** `gunicorn "web:create_app()"` (binds Render's `PORT`)
+- **Python version:** pinned by `.python-version`
+- **Environment variables** (Render → service → Environment): `ENV=production`,
+  `SECRET_KEY`, `DATABASE_URL` (the **Session pooler** URI — the direct
+  connection is IPv6-only), `SUPABASE_URL`, `SUPABASE_ANON_KEY`. With
+  `ENV=production` the app refuses to boot unless all are set.
+- **Schema:** applied to the hosted project with `supabase db push` (the
+  project is linked; migrations live in `supabase/migrations/`).
+- Auto-deploy: Render redeploys on every push to `main`; a bad release rolls
+  back from the service's **Events** tab (previous deploys are one click).
 
 ---
 

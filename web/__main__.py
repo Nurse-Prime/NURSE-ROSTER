@@ -21,6 +21,8 @@ import ipaddress
 import os
 import socket
 
+from dotenv import load_dotenv
+
 from web import create_app
 
 _DEFAULT_HOST = "127.0.0.1"
@@ -51,8 +53,12 @@ def _lan_ip() -> str:
 
 def main() -> None:
     """Start the development server, configured from WEB_HOST / WEB_PORT."""
+    # Local-dev convenience only (P4): pick up a developer's .env overrides.
+    # Production hosts run create_app via WSGI and set real env vars directly.
+    load_dotenv()
     host = os.environ.get("WEB_HOST", _DEFAULT_HOST)
-    port = int(os.environ.get("WEB_PORT", _DEFAULT_PORT))
+    # WEB_PORT wins; PORT is the convention hosts (and the preview) set.
+    port = int(os.environ.get("WEB_PORT") or os.environ.get("PORT") or _DEFAULT_PORT)
     debug = _is_loopback(host)
     if not debug:
         # Exposed on a network: tell the user the phone URL, and keep the

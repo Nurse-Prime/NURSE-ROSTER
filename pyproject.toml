@@ -1,15 +1,15 @@
 [project]
 name = "nurse-roster"
 version = "0.1.0"
-requires-python = ">=3.12"
-dependencies = ["ortools>=9.15", "flask>=3.1"]
+requires-python = ">=3.14"
+dependencies = ["ortools>=9.15", "flask>=3.1", "psycopg[binary]>=3.3", "httpx>=0.28", "python-dotenv>=1.2", "gunicorn>=26"]
 
 [tool.black]
 line-length = 88
 target-version = ["py314"]
 
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 88
 
 [tool.ruff.lint]
@@ -17,5 +17,5 @@ line-length = 88
 select = ["E", "F", "I"]
 
 [tool.mypy]
-python_version = "3.12"
+python_version = "3.14"
 strict = true

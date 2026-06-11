@@ -11,7 +11,7 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 """
 
 import datetime
-import sqlite3
+import uuid
 from urllib.parse import urlsplit
 
 from flask import (
@@ -39,9 +39,9 @@ from engine import (
     RosterOutput,
     SolverTimedOut,
 )
-from web import i18n
+from web import auth, i18n
 from web.db import get_connection
-from web.display import legend, roster_rows
+from web.display import day_presence, legend, roster_rows
 
 bp = Blueprint("pages", __name__)
 
@@ -53,7 +53,9 @@ _LANG_COOKIE = "lang"
 def facilities() -> str:
     """Home page: every stored facility, as tappable links."""
     conn = get_connection()
-    return render_template("facilities.html", facilities=store.list_facilities(conn))
+    return render_template(
+        "facilities.html", facilities=store.list_facilities(conn, _owner())
+    )
 
 
 # --- W4: PWA assets (served from "/" so the service worker controls the app) ---
@@ -118,11 +120,37 @@ def set_language(code: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>")
 def facility(name: str) -> str:
-    """One facility: its team and the weeks it has saved rosters for."""
+    """The facility hub (design brief 4.2): where things stand + start the week.
+
+    Shows the latest saved week as a compact preview (or an honest empty state),
+    one big primary action labelled with the actual week it will generate, and
+    the quiet Team / Past weeks sections.
+    """
     conn = get_connection()
     fac = _load_facility_or_404(name)
     weeks = store.list_roster_weeks(conn, fac.id)
-    return render_template("facility.html", facility=fac, weeks=weeks)
+
+    latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
+    preview_rows = (
+        roster_rows(latest.grid, latest.weekly_hours) if latest is not None else []
+    )
+    next_week = _default_week(conn, fac.id)
+    return render_template(
+        "facility.html",
+        facility=fac,
+        weeks=weeks,
+        latest=latest,
+        preview_rows=preview_rows,
+        preview_days=(
+            [
+                (day_name, (latest.week_start + datetime.timedelta(days=i)).day)
+                for i, day_name in enumerate(i18n.day_names(g.lang))
+            ]
+            if latest is not None
+            else []
+        ),
+        next_week=next_week,
+    )
 
 
 @bp.route("/facility/<name>/week/<week>")
@@ -145,6 +173,8 @@ def roster(name: str, week: str) -> str:
         ],
         rows=roster_rows(stored.grid, stored.weekly_hours),
         legend=legend(),
+        presence=day_presence(stored.grid),
+        floor=fac.config.coverage_floor,
     )
 
 
@@ -185,6 +215,82 @@ def generate(name: str) -> ResponseReturnValue:
 
     week = _selected_week(conn, fac.id)
     return render_template("generate.html", **_generate_context(fac, week))
+
+
+# --- P3: sign in / sign up / sign out ---------------------------------------
+
+
+@bp.route("/login", methods=["GET", "POST"])
+def login() -> ResponseReturnValue:
+    """Sign in with the email and password of a Supabase Auth account.
+
+    Password checking happens entirely at Supabase (never here); success stores
+    the session in the signed cookie and returns the nurse to where she was
+    heading (``next`` — same-site paths only, no open redirect).
+    """
+    if request.method != "POST":
+        return render_template("login.html", next=_safe_next(request.args.get("next")))
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    next_path = _safe_next(request.form.get("next"))
+    if not email or not password:
+        return render_template(
+            "login.html",
+            error_key="error.auth.missing_fields",
+            email=email,
+            next=next_path,
+        )
+    try:
+        signed_in = auth.client_from_config().sign_in(email, password)
+    except auth.AuthError as exc:
+        return render_template(
+            "login.html", error_key=exc.key, email=email, next=next_path
+        )
+    auth.login_session(signed_in)
+    return redirect(next_path or url_for("pages.facilities"))
+
+
+@bp.route("/signup", methods=["GET", "POST"])
+def signup() -> ResponseReturnValue:
+    """Create a Supabase Auth account (then sign straight in, or ask the user
+    to confirm their email first when the project requires confirmation)."""
+    if request.method != "POST":
+        return render_template("signup.html")
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    if not email or not password:
+        return render_template(
+            "signup.html", error_key="error.auth.missing_fields", email=email
+        )
+    try:
+        result = auth.client_from_config().sign_up(email, password)
+    except auth.AuthError as exc:
+        return render_template("signup.html", error_key=exc.key, email=email)
+    if result.session is None:  # confirmations on (production): no session yet
+        return render_template("login.html", notice_key="auth.confirm_email")
+    auth.login_session(result.session)
+    return redirect(url_for("pages.facilities"))
+
+
+@bp.route("/logout", methods=["POST"])
+def logout() -> ResponseReturnValue:
+    """Sign out (POST-only and CSRF-protected like every other mutation)."""
+    auth.logout_session()
+    return redirect(url_for("pages.login"))
+
+
+def _safe_next(value: str | None) -> str | None:
+    """A same-site path to return to after login, or None.
+
+    Only a relative path beginning with a single ``/`` is accepted — anything
+    else (absolute URLs, protocol-relative ``//evil``) is dropped, so the
+    ``next`` parameter can never become an open redirect.
+    """
+    if value and value.startswith("/") and not value.startswith("//"):
+        return value
+    return None
 
 
 # --- W3: team management --------------------------------------------------
@@ -228,7 +334,7 @@ def facility_new() -> ResponseReturnValue:
 
     config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
     try:
-        store.save_facility(get_connection(), name, config, [])
+        store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
     return redirect(url_for("pages.facility", name=name))
@@ -336,7 +442,7 @@ def _parse_rank(value: str) -> Rank | None:
         return None
 
 
-def _selected_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
+def _selected_week(conn: store.Connection, facility_id: int) -> datetime.date:
     """The week the form should show: an explicit ``?week=`` choice, else default."""
     chosen = request.args.get("week")
     if chosen:
@@ -344,7 +450,7 @@ def _selected_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
     return _default_week(conn, facility_id)
 
 
-def _default_week(conn: sqlite3.Connection, facility_id: int) -> datetime.date:
+def _default_week(conn: store.Connection, facility_id: int) -> datetime.date:
     """The week after the most recent stored one, else the next upcoming Sunday."""
     weeks = store.list_roster_weeks(conn, facility_id)
     if weeks:
@@ -419,10 +525,22 @@ def _parse_off_entries(
     return requests, leave
 
 
+def _owner() -> uuid.UUID:
+    """The signed-in account every query is scoped to.
+
+    Set per request by the login hook in :func:`web.create_app` (the fixed dev
+    owner when LOGIN_DISABLED, which tests use). This helper is the single
+    authorization funnel: every store call that can cross accounts goes
+    through it.
+    """
+    owner: uuid.UUID = g.owner_id
+    return owner
+
+
 def _load_facility_or_404(name: str) -> store.StoredFacility:
     """Load a facility by name, or abort with a 404 the user can understand."""
     try:
-        return store.load_facility_by_name(get_connection(), name)
+        return store.load_facility_by_name(get_connection(), _owner(), name)
     except KeyError:
         abort(404, f"No facility named {name!r}.")
 

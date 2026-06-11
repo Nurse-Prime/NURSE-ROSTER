@@ -1,0 +1,31 @@
+{# The roster grid — ONE render path for the full roster page and the hub's
+   compact preview, so the validated visual language can never drift apart.
+   `compact` shrinks type and hides the hours column for the at-a-glance use. #}
+{% macro roster_grid(rows, days, compact=false) -%}
+  <div class="grid-scroll">
+    <table class="roster{{ ' roster-compact' if compact }}">
+      <thead>
+        <tr>
+          <th class="name-col">{{ t('col.nurse') }}</th>
+          {% for name, date in days %}<th><span class="dow">{{ name }}</span><span class="dnum">{{ date }}</span></th>{% endfor %}
+          {% if not compact %}<th class="hrs-col">{{ t('col.hrs') }}</th>{% endif %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <th class="name-col">{{ row.name }}</th>
+            {% for cell in row.cells %}
+              <td class="cell cell-{{ cell.css_class }}" title="{{ t(cell.title_key) }}">
+                <span class="lab">{{ t(cell.label_key) }}</span>
+              </td>
+            {% endfor %}
+            {% if not compact %}
+              <td class="hrs-col">{{ t('hours.office') if row.hours_label == 'office' else row.hours_label }}</td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{%- endmacro %}

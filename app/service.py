@@ -12,7 +12,6 @@ live in the engine, persistence lives in :mod:`app.store`.
 """
 
 import datetime
-import sqlite3
 
 from app import store
 from engine import (
@@ -26,7 +25,7 @@ from engine import (
 
 
 def generate_week(
-    conn: sqlite3.Connection,
+    conn: store.Connection,
     facility_id: int,
     week_start: datetime.date,
     requests: list[DayOffRequest] | None = None,
@@ -64,7 +63,7 @@ def generate_week(
 
 
 def _carry_over_from_prior(
-    conn: sqlite3.Connection,
+    conn: store.Connection,
     facility: store.StoredFacility,
     week_start: datetime.date,
 ) -> dict[str, int]:
@@ -86,7 +85,7 @@ def _carry_over_from_prior(
 
 
 def _ensure_week_free(
-    conn: sqlite3.Connection, facility_id: int, week_start: datetime.date
+    conn: store.Connection, facility_id: int, week_start: datetime.date
 ) -> None:
     """Fail before solving if this facility already has a roster for the week."""
     try:

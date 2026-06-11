@@ -1,7 +1,8 @@
 """Tests for the web interface (build-plan W1).
 
-These drive the Flask app through its test client against a real database file,
-seeded via the CLI exactly as tests/test_cli.py does. They prove each read-only
+These drive the Flask app through its test client against the real (local
+Supabase) Postgres database, truncated per test and seeded via the CLI exactly
+as tests/test_cli.py does. They prove each read-only
 page renders the right data, and that bad input (unknown facility, unsaved week,
 malformed date) is a clean 404 rather than a stack trace.
 """
@@ -18,6 +19,7 @@ from werkzeug.exceptions import HTTPException
 import web
 from app import cli, store
 from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
+from tests.conftest import OWNER
 from web import create_app
 from web.views import _parse_off_entries
 
@@ -40,14 +42,13 @@ def _run(path: str, *args: str) -> int:
 
 
 @pytest.fixture
-def db(tmp_path) -> str:  # type: ignore[no-untyped-def]
-    """A throwaway database seeded with one facility, a team, and one week."""
-    path = str(tmp_path / "roster.db")
-    assert _run(path, "add-facility", "Aranos") == 0
+def db(dsn: str) -> str:
+    """The per-test clean database, seeded with one facility, a team, one week."""
+    assert _run(dsn, "add-facility", "Aranos") == 0
     for name, rank in _TEAM:
-        assert _run(path, "add-nurse", "Aranos", name, "--rank", rank) == 0
-    assert _run(path, "generate", "Aranos", "--week", _SUNDAY) == 0
-    return path
+        assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
+    assert _run(dsn, "generate", "Aranos", "--week", _SUNDAY) == 0
+    return dsn
 
 
 @pytest.fixture
@@ -60,6 +61,7 @@ def client(db: str) -> FlaskClient:
     """
     app = create_app(db)
     app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True  # the login wall has dedicated tests
     return app.test_client()
 
 
@@ -271,7 +273,9 @@ def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
     resp = client.post("/facility/Aranos/team/EN3/edit", data={"action": "remove"})
     assert resp.status_code == 302
     body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "EN3" not in body
+    # Gone from the TEAM list (no edit link). The hub's latest-week preview may
+    # still show the name — past rosters are a snapshot of who was scheduled (B2).
+    assert "/facility/Aranos/team/EN3/edit" not in body
     assert "5 staff" in body  # six seeded, one removed
 
 
@@ -328,14 +332,50 @@ def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
     assert "already has a nurse" in resp.get_data(as_text=True)
 
 
+# --- UI elevation: the facility hub, coverage strip, print ----------------
+
+
+def test_hub_shows_latest_week_preview(client: FlaskClient) -> None:
+    """The facility page is the hub: the latest saved week appears at a glance."""
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "roster-compact" in body  # the compact preview grid
+    assert "cell-" in body  # colour-coded cells, same vocabulary as the full view
+
+
+def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
+    """The one big button says WHICH week it will generate (brief 4.2)."""
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    # The seeded week is 2026-05-31, so the next free Sunday is 7 Jun.
+    assert "btn-hero" in body
+    assert "07 Jun" in body
+
+
+def test_hub_empty_state_when_no_roster_yet(dsn: str) -> None:
+    assert _run(dsn, "add-facility", "Fresh") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
+    assert "empty-state" in body
+    assert "roster-compact" not in body  # nothing to preview yet
+
+
+def test_roster_page_shows_coverage_strip_and_print(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "coverage-strip" in body
+    assert "coverage-day" in body
+    assert "window.print()" in body
+
+
 # --- W4: PWA (installable to a phone home screen) -------------------------
 
 
 @pytest.fixture
-def bare_client(tmp_path) -> FlaskClient:  # type: ignore[no-untyped-def]
+def bare_client(dsn: str) -> FlaskClient:
     """A client with no seeded data — the PWA assets depend on no facility."""
-    app = create_app(str(tmp_path / "roster.db"))
+    app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
     return app.test_client()
 
 
@@ -393,19 +433,20 @@ def test_icon_assets_exist() -> None:
 # --- Form correctness: validation errors, the floor guard, no 500 on splat ---
 
 
-def test_generate_shows_real_validation_error_not_already_done(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None:
     """A genuine validation error must surface, not be masked as 'already done'.
 
     Regression: InvalidRosterInput is a ValueError, and the duplicate-week handler
     (`except ValueError`) used to catch it first, telling the nurse the week was
     already generated when really her facility config was invalid.
     """
-    db = str(tmp_path / "bad.db")
+    db = dsn
     conn = store.connect(db)
     # floor > target is invalid; FacilityConfig has no construction guard, so this
     # only fails at solve time as InvalidRosterInput.
     store.save_facility(
         conn,
+        OWNER,
         "Bad",
         FacilityConfig(coverage_target=2, coverage_floor=5),
         [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN), Nurse("EN2", Rank.EN)],
@@ -413,6 +454,7 @@ def test_generate_shows_real_validation_error_not_already_done(tmp_path) -> None
     conn.close()
     app = create_app(db)
     app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
     client = app.test_client()
 
     resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
@@ -456,15 +498,19 @@ def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
     assert resp.status_code in (200, 302)
 
 
-def test_csrf_rejects_a_post_without_a_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_csrf_rejects_a_post_without_a_token(dsn: str) -> None:
     # CSRF_PROTECT defaults on; a POST with no issued token must be refused.
-    client = create_app(str(tmp_path / "r.db")).test_client()
+    app = create_app(dsn)
+    app.config["LOGIN_DISABLED"] = True
+    client = app.test_client()
     resp = client.post("/facility/new", data={"name": "X", "target": "4", "floor": "3"})
     assert resp.status_code == 403
 
 
-def test_csrf_accepts_a_post_with_the_issued_token(tmp_path) -> None:  # type: ignore[no-untyped-def]
-    client = create_app(str(tmp_path / "r.db")).test_client()
+def test_csrf_accepts_a_post_with_the_issued_token(dsn: str) -> None:
+    app = create_app(dsn)
+    app.config["LOGIN_DISABLED"] = True
+    client = app.test_client()
     # The GET issues the cookie and embeds the matching token in the form.
     html = client.get("/facility/new").get_data(as_text=True)
     match = re.search(r'name="csrf_token" value="([^"]+)"', html)

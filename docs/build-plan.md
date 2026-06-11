@@ -53,14 +53,128 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 |---|---|---|---|
 | **P0** | CLAUDE.md scope updated to T1; this plan recorded | process | ✅ done (2026-06-09) |
 | **P1** | The 5 SQLite tables exist as a Supabase **Postgres migration**; `facility.owner_id` added; **RLS** enabled | §1, §5 (authz foundation) | ✅ done (2026-06-09) — validated on local Supabase (Colima): 5 tables, RLS on all, 5 owner policies |
-| **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ⬜ todo |
-| **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ⬜ todo |
-| **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ⬜ todo |
+| **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ✅ done (2026-06-10) — see P2 notes |
+| **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ✅ done (2026-06-10) — see P3 notes |
+| **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ✅ done (2026-06-10) — see P4 notes |
 | **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ⬜ todo |
 | **P6** | Structured logging, no stack traces to nurses, solver time-limit, confirmed Supabase backups, graceful weak-connectivity | §7, §8 reliability | ⬜ todo |
 
 **Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
 mobile app-store packaging, pay calculation.
+
+### UI elevation notes (done 2026-06-11)
+
+The design pass between P4 and P5, executed with the ui-ux-pro-max design intelligence
+(recommended system: "Accessible & Ethical" — WCAG-first, calm clinical, one primary CTA
+per screen). Two deliberate deviations, because validated project constraints outrank the
+generic recommendation: **system fonts stay** (no webfont import — pages must stay light on
+weak networks and work offline) and the **shift-colour vocabulary stays** (the
+nurse-in-charge approved it).
+
+- **Design tokens** (`web/static/style.css`): primitives → semantic roles → legacy aliases;
+  4px spacing rhythm, radius/shadow/motion/focus tokens; raw hex no longer appears outside
+  the token block. Muted-text grey darkened to meet 4.5:1.
+- **The facility hub** (brief 4.2, previously unbuilt): latest week as a compact preview
+  (one shared `_grid.html` macro renders both the preview and the full roster — the visual
+  language can't drift), an intentional empty state, and ONE big primary button labelled
+  with the actual week it will generate.
+- **Coverage at a glance** on the roster page: per-day morning/afternoon staff counts
+  (pure counting via the engine's own `counts_morning/afternoon` — display facts, no rule
+  duplication); a block at the configured floor is flagged by colour AND weight.
+- **Print / share**: `window.print()` + a print stylesheet — chrome hidden, colour tags
+  preserved (`print-color-adjust: exact`) so the printout slots into the paper approval
+  workflow (checklist §11).
+- **No emoji as icons**: one inline-SVG family (`_icons.html`, Lucide outlines, theme-able
+  via currentColor) replaced 🏥/⚠️/✉️/➕ everywhere — emojis render differently on every
+  cheap Android build.
+- **Interaction quality**: visible `:focus-visible` rings, `prefers-reduced-motion`
+  honoured, transform-only press feedback (~150ms), 44px+ touch targets, email/password
+  inputs now full-width.
+- Dev nicety: `python -m web` honours `PORT` (hosts and the preview harness set it) —
+  useful for P5.
+- 4 new tests (hub preview, dated CTA, hub empty state, coverage strip + print). One test
+  updated: a removed nurse disappears from the *team list*, but the hub's latest-week
+  preview legitimately still shows her (past rosters are a snapshot, B2). **214 green.**
+- Verified visually in the browser preview at 375px: login, hub (preview + hero button),
+  roster page (strip + print), all rendering as designed.
+
+### P4 notes (secrets from env vars, done 2026-06-10)
+
+P2/P3 already read every setting from the environment with local-stack defaults; P4 added
+the remaining discipline:
+
+- **`.env.example`** documents every variable (`DATABASE_URL`, `SUPABASE_URL`,
+  `SUPABASE_ANON_KEY`, `SECRET_KEY`, `WEB_HOST`/`WEB_PORT`, `ENV`); `.env` was already
+  gitignored. `python -m web` / `python -m app` call `load_dotenv()` at their entry points
+  only — library code never reads `.env`, so a production WSGI host is untouched by it.
+- **Production guard:** with `ENV=production`, `create_app` refuses to boot unless all
+  four secrets are explicitly set, naming the missing ones — a deploy can never silently
+  run on the publicly-known dev values (the local demo anon key, the dev session key).
+  6 new tests (210 total): boots with all set, refuses on each missing one, and a fresh
+  checkout still needs no environment at all locally.
+- New dev-convenience dependency: python-dotenv.
+
+### P3 notes (Supabase Auth login, done 2026-06-10)
+
+- **Authorization model (user-decided 2026-06-10): app-scoped, RLS as backstop.** The app
+  keeps one server DB connection and scopes every query by the logged-in owner's id (the
+  P2 store API); RLS stays enabled for any non-app access path. The gold-plated
+  alternative (per-request authenticated role carrying the user's JWT) was offered and
+  declined as more moving parts than a solo-maintained server-rendered app needs.
+- **`web/auth.py`** is a thin client over four GoTrue REST endpoints (sign-up, password
+  sign-in, refresh, sign-out) via httpx — Supabase does all password handling; we never
+  see a hash ("no DIY auth", checklist §5). Upstream errors map to `error.auth.*` i18n
+  keys by GoTrue `error_code` — friendly, translatable, never leaking internals.
+- **Sessions** live in Flask's signed cookie (30 days, `SECRET_KEY`): user id + access/
+  refresh tokens. An expired access token is refreshed transparently on the next request —
+  which also re-validates the account, so a revoked user is signed out within ~1 hour
+  rather than keeping a forever-cookie. A garbage/rotated refresh token signs out cleanly.
+- **The wall:** a `before_request` hook (after the CSRF guard, so login forms stay
+  CSRF-protected) requires a signed-in user on every endpoint except the PWA shell
+  (`/sw.js`, manifest, `/offline` — a service worker must install before login), the auth
+  pages, and the language toggle. GETs remember `next` (same-site paths only — open
+  redirect guarded). `views._owner()` now returns the per-request `g.owner_id` — the P2
+  funnel swapped exactly as planned.
+- **UI:** login/sign-up pages in the existing form style, a quiet Sign out in the top bar,
+  all strings in EN + Afrikaans draft (`# review`-flagged).
+- **CLI** stays a dev/admin tool: new global `--owner UUID` (default the dev owner) so
+  admins/tests can act as a real account.
+- **Tests (13 new, 204 total):** run against the *real* local GoTrue — anonymous walled
+  out, PWA shell public, friendly wrong-password/existing-email errors, logout round-trip,
+  open-redirect guard, transparent refresh, garbage-token sign-out, and the productized
+  promise proven through two real sign-ups: owner B can neither list nor URL-reach owner
+  A's facility. Existing web tests set `LOGIN_DISABLED` (mirrors `CSRF_PROTECT`).
+- **Config:** `SUPABASE_URL` / `SUPABASE_ANON_KEY` / `SECRET_KEY` from env with local-stack
+  dev defaults (the well-known demo anon key); P4 hardens production values. New runtime
+  dependency: httpx. `pyproject.toml` tool targets aligned to py314 (closed the old "mixed
+  py312/py314" open item).
+
+### P2 notes (store → Postgres, done 2026-06-10)
+
+- `app/store.py` now speaks **psycopg 3** to Supabase Postgres. The store API kept its
+  shape, so `app/service.py` needed only annotation changes and the templates none at all.
+  Mechanics: `%s` placeholders, `INSERT … RETURNING id` (no `lastrowid`), native
+  `boolean`/`date` columns, `autocommit=True` with explicit `conn.transaction()` blocks for
+  the multi-statement writes, and unique-violations mapped **by constraint name**
+  (`facility_owner_id_name_key` etc.) — exact, unlike SQLite's message parsing.
+- **Schema is owned by `supabase/migrations/`**: `store.connect()` *verifies* the five
+  tables exist and refuses an unmigrated database with a clear message; it never creates
+  schema (one source of truth — the store can't drift from the migration).
+- **Owner threading (forced by the P1 schema):** `save_facility` / `load_facility_by_name` /
+  `list_facilities` now take `owner_id` (facility names are unique per owner). Until P3,
+  the CLI and web pass the fixed `store.DEV_OWNER_ID`; the web reads it from app config and
+  funnels every use through one `_owner()` helper — the single place P3 swaps in the real
+  logged-in user. `python -m app init-dev-owner` creates the local dev owner (local-only
+  scaffolding: in production the app role can't write `auth.users`, so misuse fails loudly).
+- **Tests run against the real local Supabase Postgres** (`colima start && supabase start`),
+  truncated per test (`TRUNCATE facility RESTART IDENTITY CASCADE`); an unreachable database
+  exits with a friendly hint instead of 60 cryptic failures. New tests: per-owner isolation
+  (same facility name under two owners; list/lookup can't cross owners), unknown-owner error,
+  unmigrated-database refusal, and the `init-dev-owner` smoke. The old SQLite
+  `PRAGMA user_version` tests retired with the mechanism. **191 tests green.**
+- New runtime dependency: `psycopg[binary]` (recorded in `requirements.txt`).
+- **RLS still does not bite in P2** — the app connects as the local superuser. P3 must
+  connect as an authenticated role carrying the user's JWT (the P1 note stands).
 
 ### P1 notes (schema → Postgres)
 

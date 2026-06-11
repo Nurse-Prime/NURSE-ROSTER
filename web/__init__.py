@@ -13,16 +13,41 @@ import os
 import secrets
 from urllib.parse import urlsplit
 
-from flask import Flask, Response, abort, g, request
+from flask import Flask, Response, abort, g, redirect, request, url_for
+from werkzeug.wrappers import Response as WerkzeugResponse
 
-from web import i18n
+from app import store
+from web import auth, i18n
 from web.db import close_connection
 from web.views import bp
 
 _LANG_COOKIE = "lang"
 
-_DEFAULT_DB = "roster.db"
 _CSRF_COOKIE = "csrf_token"
+
+# Local Supabase defaults (the well-known demo keys every local stack shares).
+# Production supplies SUPABASE_URL / SUPABASE_ANON_KEY / SECRET_KEY via env (P4).
+_LOCAL_SUPABASE_URL = "http://127.0.0.1:54321"
+_LOCAL_ANON_KEY = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+    "eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9."
+    "CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+)
+_DEV_SECRET_KEY = "dev-only-session-key-not-for-production"  # noqa: S105
+
+# Endpoints reachable without signing in: the auth pages themselves, the PWA
+# shell (a service worker must install before login), and the language toggle.
+_PUBLIC_ENDPOINTS = frozenset(
+    {
+        "pages.login",
+        "pages.signup",
+        "pages.service_worker",
+        "pages.manifest",
+        "pages.offline",
+        "pages.set_language",
+        "static",
+    }
+)
 
 # Sent on every response. script/style allow 'unsafe-inline' because the base
 # template registers the service worker inline and pages carry small inline
@@ -35,17 +60,61 @@ _CSP = (
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
-def create_app(db_path: str | None = None) -> Flask:
-    """Build the Flask app, wired to a SQLite database file.
+def _require_production_config() -> None:
+    """Refuse to boot a production app on development defaults (P4, §5/§12).
+
+    Production is declared by ``ENV=production`` (set once in the host's
+    environment). Locally nothing is required — every setting has a safe
+    local-stack default — but a production process missing any secret stops
+    with a message naming exactly what to set, rather than running with the
+    publicly-known dev values.
+    """
+    if os.environ.get("ENV", "").strip().lower() != "production":
+        return
+    required = ("SECRET_KEY", "DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY")
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise RuntimeError(
+            "ENV=production but these environment variables are not set: "
+            f"{', '.join(missing)}. Set them in the host's secret store — "
+            "they must never live in the repo (.env.example documents each)."
+        )
+
+
+def create_app(dsn: str | None = None) -> Flask:
+    """Build the Flask app, wired to a Postgres database (build-plan P2).
 
     The app-factory pattern: each call is an independent app, so a test can spin
-    one up against a throwaway database (mirrors how :func:`app.cli.main` takes
-    ``--db``). The path falls back to the ``ROSTER_DB`` environment variable, then
-    to ``roster.db`` — the same default the CLI uses, so both interfaces read and
-    write the same data.
+    one up against its own database (mirrors how :func:`app.cli.main` takes
+    ``--db``). The DSN falls back to the ``DATABASE_URL`` environment variable,
+    then to the local Supabase stack — the same defaults the CLI uses, so both
+    interfaces read and write the same data.
+
+    ``OWNER_ID`` is the account every query is scoped to. Until P3 wires real
+    Supabase Auth logins it is the fixed dev owner; P3 replaces it with the
+    logged-in user's id per request.
+
+    With ``ENV=production`` set, every secret must come explicitly from the
+    environment — the app refuses to boot on a dev default (P4), so a deploy
+    can never silently run with the local demo keys or a known session key.
     """
+    _require_production_config()
     app = Flask(__name__)
-    app.config["DB_PATH"] = db_path or os.environ.get("ROSTER_DB") or _DEFAULT_DB
+    app.config["DATABASE_URL"] = (
+        dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
+    )
+    # Supabase Auth (P3). The session cookie is signed with SECRET_KEY — the dev
+    # default is fine locally; production MUST set it from the host's secrets (P4).
+    app.config["SUPABASE_URL"] = os.environ.get("SUPABASE_URL", _LOCAL_SUPABASE_URL)
+    app.config["SUPABASE_ANON_KEY"] = os.environ.get(
+        "SUPABASE_ANON_KEY", _LOCAL_ANON_KEY
+    )
+    app.secret_key = os.environ.get("SECRET_KEY", _DEV_SECRET_KEY)
+    app.permanent_session_lifetime = auth.SESSION_LIFETIME
+    # Tests may disable the login wall; OWNER_ID is then the acting account
+    # (mirrors CSRF_PROTECT below). Both are always ON for a real run.
+    app.config.setdefault("LOGIN_DISABLED", False)
+    app.config.setdefault("OWNER_ID", store.DEV_OWNER_ID)
     # CSRF token enforcement (below). On by default; a test client sets it False to
     # POST without first fetching a token.
     app.config.setdefault("CSRF_PROTECT", True)
@@ -76,6 +145,28 @@ def create_app(db_path: str | None = None) -> Flask:
             if not cookie or not sent or not secrets.compare_digest(cookie, sent):
                 abort(403)
 
+    @app.before_request
+    def _require_login() -> WerkzeugResponse | None:
+        """Every page needs a signed-in user (P3); the PWA shell stays public.
+
+        Registered after the CSRF guard, so the login/signup forms are still
+        CSRF-protected. ``g.owner_id`` is the account every query is scoped to —
+        the app-level authorization control (RLS remains the backstop).
+        """
+        if app.config["LOGIN_DISABLED"]:  # tests only — never a real run
+            g.owner_id = app.config["OWNER_ID"]
+            return None
+        if request.endpoint is None or request.endpoint in _PUBLIC_ENDPOINTS:
+            return None
+        owner = auth.current_owner()  # may transparently refresh the session
+        if owner is None:
+            # Send them to sign in, remembering where they were heading (GET
+            # only — re-issuing a redirected POST would be surprising).
+            next_path = request.path if request.method == "GET" else None
+            return redirect(url_for("pages.login", next=next_path))
+        g.owner_id = owner
+        return None
+
     @app.after_request
     def _security_headers(response: Response) -> Response:
         """Set the CSRF cookie (once) and baseline hardening headers (review #8)."""
@@ -97,6 +188,9 @@ def create_app(db_path: str | None = None) -> Flask:
             "t": lambda key: i18n.translate(key, lang),
             "current_lang": lang,
             "languages": i18n.LANGUAGES,
+            # Signed-in state for the chrome (logout button, account email).
+            "logged_in": getattr(g, "owner_id", None) is not None,
+            "account_email": auth.current_email(),
         }
 
     return app
