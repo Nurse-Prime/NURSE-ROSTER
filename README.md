@@ -222,6 +222,25 @@ cloudflared tunnel --url http://localhost:5000      # or:  ngrok http 5000
 
 ---
 
+## Deploying (P5)
+
+Production runs on **Render** (Web Service) against the **hosted Supabase**
+project — completely separate from local dev (which uses the local stack).
+
+- **Build command:** `pip install -r requirements.txt`
+- **Start command:** `gunicorn "web:create_app()"` (binds Render's `PORT`)
+- **Python version:** pinned by `.python-version`
+- **Environment variables** (Render → service → Environment): `ENV=production`,
+  `SECRET_KEY`, `DATABASE_URL` (the **Session pooler** URI — the direct
+  connection is IPv6-only), `SUPABASE_URL`, `SUPABASE_ANON_KEY`. With
+  `ENV=production` the app refuses to boot unless all are set.
+- **Schema:** applied to the hosted project with `supabase db push` (the
+  project is linked; migrations live in `supabase/migrations/`).
+- Auto-deploy: Render redeploys on every push to `main`; a bad release rolls
+  back from the service's **Events** tab (previous deploys are one click).
+
+---
+
 ## Running the engine directly (no database)
 
 Run the bundled sample (a confirmed transcription of a real Aranos week) and print the roster:
