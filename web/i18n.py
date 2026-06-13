@@ -44,6 +44,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "action.add_nurse": {"en": "Add nurse", "af": "Voeg verpleegkundige by"},
     "saved_weeks.heading": {"en": "Saved weeks", "af": "Gestoorde weke"},
+    "saved_weeks.count": {"en": "saved", "af": "gestoor"},
     "saved_weeks.empty": {
         "en": "No rosters saved yet.",
         "af": "Nog geen roosters gestoor nie.",

@@ -1,22 +1,33 @@
 {% extends "base.html" %}
-{% from "_grid.html" import roster_grid with context %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ facility.name }}{% endblock %}
 {% block content %}
   <h1>{{ facility.name }}</h1>
 
-  {# --- Where things stand: the latest week, at a glance (brief 4.2) --- #}
+  {# --- Where things stand: the latest week, at a glance (brief 4.2). A calm
+     coverage strip (staff per block, per day) rather than the dense grid — the
+     full roster is one tap away. --- #}
   {% if latest %}
-    <section class="hub-latest">
-      <div class="section-row">
-        <h2>{{ t('hub.latest_week') }}</h2>
-        <a
-          class="quiet-link"
-          href="{{ url_for('pages.roster', name=facility.name, week=latest.week_start.isoformat()) }}"
-        >{{ t('hub.open_week') }} {{ icon('chevron-right', 16) }}</a>
+    <section class="hub-latest card-lg">
+      <p class="eyebrow">{{ t('hub.latest_week') }}</p>
+      <p class="hub-week-range">{{ t('week.of') }} {{ latest.week_start.strftime('%a %d %b %Y') }}</p>
+      <div class="coverage-strip" role="list" aria-label="{{ t('coverage.heading') }}">
+        {% for day in presence %}
+          <div class="coverage-day" role="listitem">
+            <span class="coverage-dow">{{ presence_days[loop.index0][0] }}</span>
+            <span class="coverage-block{{ ' at-floor' if day.morning <= floor }}">
+              {{ icon('sun', 14) }} {{ day.morning }}
+            </span>
+            <span class="coverage-block{{ ' at-floor' if day.afternoon <= floor }}">
+              {{ icon('moon', 14) }} {{ day.afternoon }}
+            </span>
+          </div>
+        {% endfor %}
       </div>
-      <p class="muted">{{ t('week.of') }} {{ latest.week_start.strftime('%a %d %b %Y') }}</p>
-      {{ roster_grid(preview_rows, preview_days, compact=true) }}
+      <a
+        class="quiet-link"
+        href="{{ url_for('pages.roster', name=facility.name, week=latest.week_start.isoformat()) }}"
+      >{{ t('hub.open_week') }} {{ icon('chevron-right', 16) }}</a>
     </section>
   {% else %}
     <section class="empty-state">
@@ -46,55 +57,18 @@
     </a>
   {% endif %}
 
-  <section>
-    <h2>{{ t('team.heading') }} &mdash; {{ facility.nurses | length }} {{ t('team.staff') }}</h2>
-    {% if facility.nurses %}
-      {% for rank_label, members in team_groups %}
-        <p class="team-group-label">{{ rank_label }}</p>
-        <ul class="team">
-          {% for nurse in members %}
-            <li class="person-row">
-              <a
-                class="person-link"
-                href="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
-              >
-                <span class="person-name">{{ nurse.name }}</span>
-                <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
-              </a>
-            </li>
-          {% endfor %}
-        </ul>
-      {% endfor %}
-    {% else %}
-      <div class="empty-state empty-state-small">
-        {{ icon('users', 28) }}
-        <p class="muted">{{ t('team.empty') }}</p>
-      </div>
-    {% endif %}
-
-    <a class="add-link" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
-      {{ icon('plus', 18) }} {{ t('action.add_nurse') }}
+  {# The hub stays focused on generating the week; team and past weeks each live on
+     their own page, reached through these tiles. #}
+  <div class="tiles">
+    <a class="tile" href="{{ url_for('pages.team', name=facility.name) }}">
+      <span class="tile-ico" aria-hidden="true">{{ icon('users', 24) }}</span>
+      <span class="tile-label">{{ t('team.heading') }}</span>
+      <span class="tile-meta">{{ facility.nurses | length }} {{ t('team.staff') }}</span>
     </a>
-  </section>
-
-  <section>
-    <h2>{{ t('saved_weeks.heading') }}</h2>
-    {% if weeks %}
-      <ul class="cards">
-        {% for week in weeks %}
-          <li class="card">
-            <a
-              href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}"
-            >
-              {{ icon('calendar', 18) }}
-              {{ t('week.of') }} {{ week.strftime('%a %d %b %Y') }}
-              <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
-            </a>
-          </li>
-        {% endfor %}
-      </ul>
-    {% else %}
-      <p class="empty">{{ t('saved_weeks.empty') }}</p>
-    {% endif %}
-  </section>
+    <a class="tile" href="{{ url_for('pages.weeks', name=facility.name) }}">
+      <span class="tile-ico" aria-hidden="true">{{ icon('calendar', 24) }}</span>
+      <span class="tile-label">{{ t('saved_weeks.heading') }}</span>
+      <span class="tile-meta">{{ weeks | length }} {{ t('saved_weeks.count') }}</span>
+    </a>
+  </div>
 {% endblock %}

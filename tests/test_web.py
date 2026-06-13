@@ -71,14 +71,31 @@ def test_home_lists_facilities(client: FlaskClient) -> None:
     assert b"Aranos" in resp.data
 
 
-def test_facility_page_shows_team_and_saved_week(client: FlaskClient) -> None:
+def test_hub_links_to_team_and_weeks(client: FlaskClient) -> None:
+    # The hub stays lean: it shows tile counts and links to the Team and Past
+    # weeks pages, not the full team/list inline.
     resp = client.get("/facility/Aranos")
     assert resp.status_code == 200
     body = resp.data.decode()
-    assert "6 staff" in body
-    assert "SRN1" in body
-    # The saved week links through to its own roster page.
+    assert "6 staff" in body  # the Team tile's count
+    assert "/facility/Aranos/team" in body
+    assert "/facility/Aranos/weeks" in body
+    # The latest week still links through to its own roster page.
     assert f"/facility/Aranos/week/{_SUNDAY}" in body
+
+
+def test_team_page_lists_the_team(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/team")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "SRN1" in body and "RN1" in body
+    assert "/facility/Aranos/team/SRN1/edit" in body  # each row links to edit
+
+
+def test_weeks_page_lists_saved_weeks(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/weeks")
+    assert resp.status_code == 200
+    assert f"/facility/Aranos/week/{_SUNDAY}" in resp.data.decode()
 
 
 def test_roster_page_renders_visual_grid(client: FlaskClient) -> None:
@@ -187,10 +204,12 @@ def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
     )
     assert resp.status_code == 302
     assert "/facility/Outapi" in resp.headers["Location"]
-    # The new (empty) facility shows on its page and on the home list.
+    # The new (empty) facility shows on its hub (Team tile at 0) and home list;
+    # the empty-team message itself lives on the Team page.
     page = client.get("/facility/Outapi")
     assert page.status_code == 200
-    assert "No nurses yet" in page.get_data(as_text=True)
+    assert "0 staff" in page.get_data(as_text=True)
+    assert "No nurses yet" in client.get("/facility/Outapi/team").get_data(as_text=True)
     assert b"Outapi" in client.get("/").data
 
 
@@ -218,9 +237,9 @@ def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     )
     assert resp.status_code == 302
     assert "/facility/Aranos" in resp.headers["Location"]
-    body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "New Nurse" in body
-    assert "7 staff" in body  # the seeded six plus this one
+    # The hub's Team tile reflects the new count; the nurse appears on the Team page.
+    assert "7 staff" in client.get("/facility/Aranos").get_data(as_text=True)
+    assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
 
 
 def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
@@ -319,7 +338,7 @@ def test_edit_can_rename_a_nurse(client: FlaskClient) -> None:
         data={"nurse_name": "RN1 Renamed", "rank": "RN", "midwife": "on"},
     )
     assert resp.status_code in (200, 302)
-    body = client.get("/facility/Aranos").get_data(as_text=True)
+    body = client.get("/facility/Aranos/team").get_data(as_text=True)
     assert "RN1 Renamed" in body
 
 
@@ -335,11 +354,13 @@ def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
 # --- UI elevation: the facility hub, coverage strip, print ----------------
 
 
-def test_hub_shows_latest_week_preview(client: FlaskClient) -> None:
-    """The facility page is the hub: the latest saved week appears at a glance."""
+def test_hub_shows_latest_week_coverage(client: FlaskClient) -> None:
+    """The facility page is the hub: the latest saved week appears at a glance as a
+    calm coverage strip (staff per block), not the dense grid (which is one tap
+    away on the roster page)."""
     body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "roster-compact" in body  # the compact preview grid
-    assert "cell-" in body  # colour-coded cells, same vocabulary as the full view
+    assert "coverage-strip" in body  # the at-a-glance staffing strip
+    assert "coverage-day" in body
 
 
 def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:

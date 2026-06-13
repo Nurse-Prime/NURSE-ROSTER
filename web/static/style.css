@@ -946,6 +946,85 @@ thead .name-col {
   opacity: 0.9;
 }
 
+/* The hub "this week" card: a calm surface holding the coverage strip. */
+.card-lg {
+  background: var(--color-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-1);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.hub-week-range {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+/* Hub navigation tiles: Team / Past weeks (and Settings) each lead to their own
+ * page, keeping the hub focused on generating the week. */
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  text-decoration: none;
+  color: var(--ink);
+  min-height: var(--tap-min);
+}
+
+.tile:active {
+  background: var(--color-primary-tint);
+}
+
+.tile-ico {
+  color: var(--color-primary);
+}
+
+.tile-label {
+  font-weight: 600;
+}
+
+.tile-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Back link on subpages (Team, Past weeks, …). The shared chevron icon points
+ * right, so flip it to point back. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+  min-height: var(--tap-min);
+}
+
+.back-link .icon {
+  transform: rotate(180deg);
+}
+
 /* Compact preview grid on the hub: smaller, denser, hours column hidden. */
 .roster-compact {
   font-size: 0.78rem;

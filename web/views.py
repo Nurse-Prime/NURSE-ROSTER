@@ -122,29 +122,23 @@ def set_language(code: str) -> ResponseReturnValue:
 def facility(name: str) -> str:
     """The facility hub (design brief 4.2): where things stand + start the week.
 
-    Shows the latest saved week as a compact preview (or an honest empty state),
-    one big primary action labelled with the actual week it will generate, and
-    the quiet Team / Past weeks sections.
+    Shows the latest saved week as a calm coverage strip (or an honest empty
+    state), one big primary action labelled with the actual week it will generate,
+    and tiles through to the Team and Past weeks pages.
     """
     conn = get_connection()
     fac = _load_facility_or_404(name)
     weeks = store.list_roster_weeks(conn, fac.id)
 
     latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
-    preview_rows = (
-        roster_rows(latest.grid, latest.weekly_hours, fac.nurses)
-        if latest is not None
-        else []
-    )
-    next_week = _default_week(conn, fac.id)
+    presence = day_presence(latest.grid) if latest is not None else []
     return render_template(
         "facility.html",
         facility=fac,
-        team_groups=group_by_rank(fac.nurses),
         weeks=weeks,
         latest=latest,
-        preview_rows=preview_rows,
-        preview_days=(
+        presence=presence,
+        presence_days=(
             [
                 (day_name, (latest.week_start + datetime.timedelta(days=i)).day)
                 for i, day_name in enumerate(i18n.day_names(g.lang))
@@ -152,7 +146,31 @@ def facility(name: str) -> str:
             if latest is not None
             else []
         ),
-        next_week=next_week,
+        floor=fac.config.coverage_floor,
+        next_week=_default_week(conn, fac.id),
+    )
+
+
+@bp.route("/facility/<name>/team")
+def team(name: str) -> str:
+    """The facility's team on its own page — rank-grouped, with add/edit links.
+
+    Lifted off the hub (which now just links here) so the hub stays focused on the
+    one job — generating the week — instead of scrolling past the whole roster.
+    """
+    fac = _load_facility_or_404(name)
+    return render_template(
+        "team.html", facility=fac, team_groups=group_by_rank(fac.nurses)
+    )
+
+
+@bp.route("/facility/<name>/weeks")
+def weeks(name: str) -> str:
+    """Every saved week for a facility, on its own page (lifted off the hub)."""
+    conn = get_connection()
+    fac = _load_facility_or_404(name)
+    return render_template(
+        "weeks.html", facility=fac, weeks=store.list_roster_weeks(conn, fac.id)
     )
 
 
