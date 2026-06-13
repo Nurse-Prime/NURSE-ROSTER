@@ -195,6 +195,20 @@ h2 {
   color: var(--accent);
 }
 
+/* Rank heading above each team block (SRN / RN / EN, highest first). The roster
+ * is read grouped by rank, so the team list is too. */
+.team-group-label {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.team-group-label:first-child {
+  margin-top: 0;
+}
+
 /* --- Roster grid --------------------------------------------------------- */
 
 /* The grid can be wider than a phone, so it scrolls sideways inside this box
@@ -228,6 +242,20 @@ table.roster thead th {
   font-size: 0.85rem;
   position: sticky;
   top: 0;
+}
+
+/* Rank separator row inside the grid: a slim labelled band between rank blocks
+ * (SRN / RN / EN). Left-aligned and quiet — it groups, it doesn't shout. */
+table.roster tr.rank-sep td {
+  text-align: left;
+  background: #eef1f5;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.4rem;
+  position: sticky;
+  left: 0;
 }
 
 /* Nurse name stays visible while the days scroll under the finger. */

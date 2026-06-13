@@ -41,20 +41,22 @@
   <section>
     <h2>{{ t('team.heading') }} &mdash; {{ facility.nurses | length }} {{ t('team.staff') }}</h2>
     {% if facility.nurses %}
-      <ul class="team">
-        {% for nurse in facility.nurses %}
-          <li class="person-row">
-            <a
-              class="person-link"
-              href="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
-            >
-              <span class="rank">{{ nurse.rank.value }}</span>
-              <span class="person-name">{{ nurse.name }}</span>
-              <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
-            </a>
-          </li>
-        {% endfor %}
-      </ul>
+      {% for rank_label, members in team_groups %}
+        <p class="team-group-label">{{ rank_label }}</p>
+        <ul class="team">
+          {% for nurse in members %}
+            <li class="person-row">
+              <a
+                class="person-link"
+                href="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+              >
+                <span class="person-name">{{ nurse.name }}</span>
+                <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endfor %}
     {% else %}
       <div class="empty-state empty-state-small">
         {{ icon('users', 28) }}

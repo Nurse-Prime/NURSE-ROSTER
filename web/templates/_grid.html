@@ -12,7 +12,11 @@
         </tr>
       </thead>
       <tbody>
+        {% set span = 1 + days|length + (0 if compact else 1) %}
         {% for row in rows %}
+          {% if row.group_start and not loop.first %}
+            <tr class="rank-sep"><td colspan="{{ span }}">{{ row.rank }}</td></tr>
+          {% endif %}
           <tr>
             <th class="name-col">{{ row.name }}</th>
             {% for cell in row.cells %}

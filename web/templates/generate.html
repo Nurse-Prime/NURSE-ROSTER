@@ -67,18 +67,23 @@
           </tr>
         </thead>
         <tbody>
-          {% for nurse in nurses %}
-            <tr>
-              <th class="name-col">{{ nurse.name }}</th>
-              {% for day in days %}
-                <td
-                  class="cell io"
-                  data-nurse="{{ nurse.name }}"
-                  data-date="{{ day[2] }}"
-                  data-label="{{ day[0] }} {{ day[1] }}"
-                >&middot;</td>
-              {% endfor %}
-            </tr>
+          {% for rank_label, members in nurse_groups %}
+            {% if not loop.first %}
+              <tr class="rank-sep"><td colspan="{{ 1 + days|length }}">{{ rank_label }}</td></tr>
+            {% endif %}
+            {% for nurse in members %}
+              <tr>
+                <th class="name-col">{{ nurse.name }}</th>
+                {% for day in days %}
+                  <td
+                    class="cell io"
+                    data-nurse="{{ nurse.name }}"
+                    data-date="{{ day[2] }}"
+                    data-label="{{ day[0] }} {{ day[1] }}"
+                  >&middot;</td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
           {% endfor %}
         </tbody>
       </table>

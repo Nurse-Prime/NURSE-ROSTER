@@ -41,7 +41,7 @@ from engine import (
 )
 from web import auth, i18n
 from web.db import get_connection
-from web.display import day_presence, legend, roster_rows
+from web.display import day_presence, group_by_rank, legend, roster_rows
 
 bp = Blueprint("pages", __name__)
 
@@ -132,12 +132,15 @@ def facility(name: str) -> str:
 
     latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
     preview_rows = (
-        roster_rows(latest.grid, latest.weekly_hours) if latest is not None else []
+        roster_rows(latest.grid, latest.weekly_hours, fac.nurses)
+        if latest is not None
+        else []
     )
     next_week = _default_week(conn, fac.id)
     return render_template(
         "facility.html",
         facility=fac,
+        team_groups=group_by_rank(fac.nurses),
         weeks=weeks,
         latest=latest,
         preview_rows=preview_rows,
@@ -171,7 +174,7 @@ def roster(name: str, week: str) -> str:
             (name, (week_start + datetime.timedelta(days=i)).day)
             for i, name in enumerate(i18n.day_names(g.lang))
         ],
-        rows=roster_rows(stored.grid, stored.weekly_hours),
+        rows=roster_rows(stored.grid, stored.weekly_hours, fac.nurses),
         legend=legend(),
         presence=day_presence(stored.grid),
         floor=fac.config.coverage_floor,
@@ -484,7 +487,7 @@ def _generate_context(
         "prev_week": week - datetime.timedelta(days=7),
         "next_week": week + datetime.timedelta(days=7),
         "days": days,
-        "nurses": facility.nurses,
+        "nurse_groups": group_by_rank(facility.nurses),
         **extra,
     }
 
