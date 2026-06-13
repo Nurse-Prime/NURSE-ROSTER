@@ -970,6 +970,71 @@ thead .name-col {
   font-size: 1.05rem;
 }
 
+/* First-run onboarding guide: a 3-step checklist on a facility with no roster. */
+.onboard-lead {
+  margin: 0 0 var(--space-4);
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.step {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.step-num {
+  flex-shrink: 0;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+}
+
+.step.is-done .step-num {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.step-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: 0.1rem;
+}
+
+.step-label {
+  font-weight: 600;
+}
+
+.step-meta {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.step-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+  min-height: var(--tap-min);
+}
+
 /* Hub navigation tiles: Team / Past weeks (and Settings) each lead to their own
  * page, keeping the hub focused on generating the week. */
 .tiles {

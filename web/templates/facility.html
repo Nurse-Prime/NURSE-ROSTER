@@ -29,32 +29,80 @@
         href="{{ url_for('pages.roster', name=facility.name, week=latest.week_start.isoformat()) }}"
       >{{ t('hub.open_week') }} {{ icon('chevron-right', 16) }}</a>
     </section>
-  {% else %}
-    <section class="empty-state">
-      {{ icon('calendar', 36) }}
-      <p class="empty-state-title">{{ t('hub.no_roster_title') }}</p>
-      <p class="muted">{{ t('hub.no_roster_lead') }}</p>
-    </section>
-  {% endif %}
 
-  {# --- The one primary action, labelled with the actual week (brief 4.2) --- #}
-  <a
-    class="btn btn-primary btn-hero"
-    href="{{ url_for('pages.generate', name=facility.name) }}"
-  >
-    {{ icon('plus', 22) }}
-    <span class="btn-hero-text">
-      {{ t('action.generate_next') }}
-      <span class="btn-hero-sub">{{ t('week.of') }} {{ next_week.strftime('%a %d %b') }}</span>
-    </span>
-  </a>
-
-  {# Before the first roster, nudge the in-charge to record last week's duty so the
-     week-one seam (no >6 days in a row) is correct from the start (spec §10). #}
-  {% if not latest and facility.nurses %}
-    <a class="add-link" href="{{ url_for('pages.carry_over', name=facility.name) }}">
-      {{ icon('calendar', 18) }} {{ t('action.set_carry_over') }}
+    {# --- The one primary action, labelled with the actual week (brief 4.2) --- #}
+    <a
+      class="btn btn-primary btn-hero"
+      href="{{ url_for('pages.generate', name=facility.name) }}"
+    >
+      {{ icon('plus', 22) }}
+      <span class="btn-hero-text">
+        {{ t('action.generate_next') }}
+        <span class="btn-hero-sub">{{ t('week.of') }} {{ next_week.strftime('%a %d %b') }}</span>
+      </span>
     </a>
+  {% else %}
+    {# --- First-run guide: from an empty facility to a first roster, no help
+       needed. Each step links to its action; the team must come before the
+       (optional) carry-over and the first generate. --- #}
+    <section class="onboarding card-lg">
+      <p class="eyebrow">{{ t('onboard.title') }}</p>
+      <p class="muted onboard-lead">{{ t('onboard.lead') }}</p>
+      <ol class="steps">
+        <li class="step{{ ' is-done' if facility.nurses }}">
+          <span class="step-num" aria-hidden="true">
+            {%- if facility.nurses %}{{ icon('check', 16) }}{% else %}1{% endif -%}
+          </span>
+          <div class="step-text">
+            <span class="step-label">{{ t('onboard.step_team') }}</span>
+            {% if facility.nurses %}
+              <span class="step-meta">
+                {{ facility.nurses | length }} {{ t('team.staff') }} &middot;
+                <a href="{{ url_for('pages.team', name=facility.name) }}">{{ t('onboard.edit_team') }}</a>
+              </span>
+            {% else %}
+              <a class="step-cta" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
+                {{ icon('plus', 16) }} {{ t('action.add_nurse') }}
+              </a>
+            {% endif %}
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-num" aria-hidden="true">2</span>
+          <div class="step-text">
+            <span class="step-label">
+              {{ t('onboard.step_carry') }} <span class="muted">{{ t('generate.optional') }}</span>
+            </span>
+            {% if facility.nurses %}
+              <a class="step-cta" href="{{ url_for('pages.carry_over', name=facility.name) }}">
+                {{ icon('calendar', 16) }} {{ t('action.set_carry_over') }}
+              </a>
+            {% endif %}
+          </div>
+        </li>
+        <li class="step">
+          <span class="step-num" aria-hidden="true">3</span>
+          <div class="step-text">
+            <span class="step-label">{{ t('onboard.step_generate') }}</span>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    {# Step 3's action: only meaningful once a team exists — otherwise the guide
+       points the in-charge at step 1 first. #}
+    {% if facility.nurses %}
+      <a
+        class="btn btn-primary btn-hero"
+        href="{{ url_for('pages.generate', name=facility.name) }}"
+      >
+        {{ icon('plus', 22) }}
+        <span class="btn-hero-text">
+          {{ t('action.generate_first') }}
+          <span class="btn-hero-sub">{{ t('week.of') }} {{ next_week.strftime('%a %d %b') }}</span>
+        </span>
+      </a>
+    {% endif %}
   {% endif %}
 
   {# The hub stays focused on generating the week; team and past weeks each live on

@@ -371,14 +371,30 @@ def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
     assert "07 Jun" in body
 
 
-def test_hub_empty_state_when_no_roster_yet(dsn: str) -> None:
+def test_hub_shows_onboarding_guide_when_no_roster_yet(dsn: str) -> None:
+    # A brand-new facility (no team, no roster) shows the first-run guide, and the
+    # generate hero is withheld until a team exists (step 1 comes first).
     assert _run(dsn, "add-facility", "Fresh") == 0
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
     body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
-    assert "empty-state" in body
-    assert "roster-compact" not in body  # nothing to preview yet
+    assert "onboarding" in body  # the first-run checklist
+    assert "coverage-strip" not in body  # nothing to preview yet
+    assert "btn-hero" not in body  # no team yet → generate is not offered
+
+
+def test_hub_offers_generate_once_team_exists(dsn: str) -> None:
+    # With a team but still no roster, the onboarding guide marks step 1 done and
+    # the generate hero appears (step 3 becomes actionable).
+    assert _run(dsn, "add-facility", "Fresh") == 0
+    assert _run(dsn, "add-nurse", "Fresh", "RN1", "--rank", "RN") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
+    assert "onboarding" in body and "is-done" in body  # step 1 ticked
+    assert "btn-hero" in body  # generate now offered
 
 
 def test_roster_page_shows_coverage_strip_and_print(client: FlaskClient) -> None:
