@@ -21,7 +21,7 @@ from app import cli, store
 from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
 from tests.conftest import OWNER
 from web import create_app
-from web.views import _parse_off_entries
+from web.views import _parse_off_entries, _streak_from_worked, _streaks_from_form
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
@@ -560,3 +560,80 @@ def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None
     )
     assert resp.status_code != 500
     assert client.get("/facility/SplatTest").status_code == 200  # created cleanly
+
+
+# --- B1: cold-start carry-over -----------------------------------------------
+
+
+def _client_for(dsn: str) -> FlaskClient:
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    return app.test_client()
+
+
+def _seed_teamed_facility(dsn: str, name: str) -> int:
+    """A facility with a two-nurse team and NO roster yet (carry-over unlocked)."""
+    conn = store.connect(dsn)
+    return store.save_facility(
+        conn,
+        OWNER,
+        name,
+        FacilityConfig(),
+        [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN)],
+    )
+
+
+def test_streak_from_worked_counts_trailing_run() -> None:
+    assert _streak_from_worked(set()) == 0
+    assert _streak_from_worked({5}) == 1  # only Saturday (the most recent day)
+    assert _streak_from_worked({4, 5}) == 2  # Fri + Sat
+    assert _streak_from_worked({0, 1, 2, 3, 4, 5}) == 6  # the full six days
+    assert _streak_from_worked({0, 5}) == 1  # a rest before Sat breaks the run
+    assert _streak_from_worked({3, 4}) == 0  # Saturday not worked → no trailing run
+
+
+def test_streaks_from_form_derives_per_nurse_and_ignores_strangers() -> None:
+    fac = store.StoredFacility(
+        id=1,
+        name="F",
+        config=FacilityConfig(),
+        nurses=[Nurse("A", Rank.RN), Nurse("B", Rank.EN)],
+    )
+    streaks = _streaks_from_form(fac, ["A|5", "A|4", "B|3", "Ghost|5", "A|bad"])
+    assert streaks == {"A": 2, "B": 0}  # B's Saturday untouched → 0; Ghost ignored
+
+
+def test_carry_over_form_shown_before_first_roster(dsn: str) -> None:
+    _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).get("/facility/Fresh/carry-over")
+    assert resp.status_code == 200
+    assert 'name="worked"' in resp.get_data(as_text=True)  # the editable form
+
+
+def test_carry_over_post_saves_streaks(dsn: str) -> None:
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post(
+        "/facility/Fresh/carry-over",
+        data={"worked": ["RN1|5", "RN1|4", "EN1|3"]},
+    )
+    assert resp.status_code == 302  # saved, back to the hub
+    assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
+        "RN1": 2,
+        "EN1": 0,
+    }
+
+
+def test_carry_over_locked_once_a_roster_exists(client: FlaskClient) -> None:
+    # The `client` fixture's "Aranos" already has a generated week.
+    resp = client.get("/facility/Aranos/carry-over")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert 'name="worked"' not in body  # form hidden — carry-over is now automatic
+
+
+def test_carry_over_post_ignored_when_locked(client: FlaskClient) -> None:
+    # Posting to a locked facility must not change anything (the week-one window
+    # has closed); it just returns the page, never a 500.
+    resp = client.post("/facility/Aranos/carry-over", data={"worked": ["RN1|5"]})
+    assert resp.status_code == 200

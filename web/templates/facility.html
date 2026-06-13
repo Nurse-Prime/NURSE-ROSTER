@@ -38,6 +38,14 @@
     </span>
   </a>
 
+  {# Before the first roster, nudge the in-charge to record last week's duty so the
+     week-one seam (no >6 days in a row) is correct from the start (spec §10). #}
+  {% if not latest and facility.nurses %}
+    <a class="add-link" href="{{ url_for('pages.carry_over', name=facility.name) }}">
+      {{ icon('calendar', 18) }} {{ t('action.set_carry_over') }}
+    </a>
+  {% endif %}
+
   <section>
     <h2>{{ t('team.heading') }} &mdash; {{ facility.nurses | length }} {{ t('team.staff') }}</h2>
     {% if facility.nurses %}

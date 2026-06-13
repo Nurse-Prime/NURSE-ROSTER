@@ -207,6 +207,45 @@ _CATALOG: dict[str, dict[str, str]] = {
             "agtereenvolgens geskeduleer word nie."
         ),
     },
+    # --- carry-over (cold-start week-one seam) ---
+    "carry.title": {"en": "Last week's duty", "af": "Verlede week se diens"},
+    "carry.intro": {
+        "en": (
+            "Before your first roster, tell the tool how many days each nurse had "
+            "already worked in a row, up to last Saturday. This stops anyone being "
+            "scheduled past the legal 6 days in a row in week one."
+        ),
+        "af": (
+            "Voor jou eerste rooster, sê vir die program hoeveel dae elke "
+            "verpleegkundige reeds agtereenvolgens gewerk het, tot verlede Saterdag. "
+            "Dit keer dat iemand in week een verby die wetlike 6 dae "
+            "agtereen geskeduleer word."
+        ),
+    },
+    "carry.help": {
+        "en": "Tap each day the nurse worked. Leave rest days untapped.",
+        "af": "Tik elke dag wat die verpleegkundige gewerk het. Los rusdae oop.",
+    },
+    "carry.save": {"en": "Save last week's duty", "af": "Stoor verlede week se diens"},
+    "carry.locked_note": {
+        "en": (
+            "Your first roster is done, so last week's duty is now carried over "
+            "automatically each week — there's nothing to enter here anymore."
+        ),
+        "af": (
+            "Jou eerste rooster is gedoen, so verlede week se diens word nou "
+            "outomaties elke week oorgedra — daar is niks meer om hier in te voer nie."
+        ),
+    },
+    "carry.no_team": {
+        "en": "Add your team first, then record their last week's duty.",
+        "af": "Voeg eers jou span by, neem dan hul verlede week se diens op.",
+    },
+    "action.set_carry_over": {
+        "en": "Set last week's duty",
+        "af": "Stel verlede week se diens",
+    },
+    "action.back": {"en": "Back", "af": "Terug"},
     "generate.working": {"en": "Generating roster…", "af": "Rooster word geskep…"},
     "generate.working_hint": {
         "en": "This can take up to a minute. Please keep this page open.",

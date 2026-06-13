@@ -429,6 +429,82 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     return redirect(url_for("pages.facility", name=name))
 
 
+# --- B1: cold-start carry-over (the week-one seam) --------------------------
+
+# The six days before a Sunday-start week: Mon … Sat, with Sat the most recent
+# (it sits against the new week's Sunday). The streak counts back from Sat.
+_CARRY_DAYS = 6
+
+
+@bp.route("/facility/<name>/carry-over", methods=["GET", "POST"])
+def carry_over(name: str) -> ResponseReturnValue:
+    """Record each nurse's trailing worked-days streak before the facility's first week.
+
+    Most in-charges are already running a paper register when they adopt the tool,
+    so week one is not really week one. The engine needs each nurse's run of
+    consecutive worked days up to last Saturday (spec §10, H7) or it could schedule
+    someone past the legal 6-in-a-row at the seam. Only the first week reads this;
+    once a roster exists the tool carries the streak forward itself, so the page
+    then shows a read-only note instead of an editable form.
+    """
+    conn = get_connection()
+    fac = _load_facility_or_404(name)
+    locked = bool(store.list_roster_weeks(conn, fac.id))
+
+    if request.method == "POST" and not locked:
+        store.set_carry_over_streaks(
+            conn, fac.id, _streaks_from_form(fac, request.form.getlist("worked"))
+        )
+        return redirect(url_for("pages.facility", name=name))
+
+    worked = _worked_prefill(store.load_carry_over_streaks(conn, fac.id))
+    return render_template(
+        "carry_over.html",
+        facility=fac,
+        team_groups=group_by_rank(fac.nurses),
+        worked=worked,
+        days=list(i18n.day_names(g.lang)[1:]),  # Mon … Sat (drop Sunday)
+        locked=locked,
+    )
+
+
+def _streaks_from_form(
+    facility: store.StoredFacility, values: list[str]
+) -> dict[str, int]:
+    """Derive each nurse's carry-over streak from the ticked worked-days.
+
+    ``values`` are ``"<name>|<day index 0..5>"`` for each day marked *worked*. The
+    streak is the run of worked days ending at Saturday (index 5) — a rest day
+    breaks it. Every current nurse is returned (0 when nothing ticked) so clearing
+    a tick resets the stored streak. Foreign names are ignored, not trusted.
+    """
+    valid = {n.name for n in facility.nurses}
+    worked: dict[str, set[int]] = {n.name: set() for n in facility.nurses}
+    for value in values:
+        nurse_name, _, index = value.rpartition("|")
+        if nurse_name in valid and index.isdigit() and 0 <= int(index) < _CARRY_DAYS:
+            worked[nurse_name].add(int(index))
+    return {name: _streak_from_worked(days) for name, days in worked.items()}
+
+
+def _streak_from_worked(worked_indices: set[int]) -> int:
+    """Consecutive worked days ending at Saturday (index 5), counting backwards."""
+    streak = 0
+    for index in range(_CARRY_DAYS - 1, -1, -1):
+        if index not in worked_indices:
+            break
+        streak += 1
+    return streak
+
+
+def _worked_prefill(streaks: dict[str, int]) -> dict[str, set[int]]:
+    """Turn each stored streak back into the trailing worked-day indices to tick."""
+    return {
+        name: {_CARRY_DAYS - 1 - offset for offset in range(min(streak, _CARRY_DAYS))}
+        for name, streak in streaks.items()
+    }
+
+
 def _find_nurse_or_404(facility: store.StoredFacility, name: str) -> Nurse:
     """Return the named nurse from a loaded facility, or abort with a 404."""
     for nurse in facility.nurses:

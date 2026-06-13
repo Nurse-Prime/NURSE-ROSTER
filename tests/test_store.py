@@ -28,6 +28,41 @@ def _team() -> list[Nurse]:
     ]
 
 
+def test_carry_over_streaks_default_to_zero(conn: store.Connection) -> None:
+    """A freshly added team has a zero (cold) carry-over for every nurse."""
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos HC", FacilityConfig(), _team()
+    )
+    assert store.load_carry_over_streaks(conn, facility_id) == {
+        "A.M. Uukongo": 0,
+        "J.P. Fillipus": 0,
+        "C.C. Saul": 0,
+    }
+
+
+def test_carry_over_streaks_round_trip(conn: store.Connection) -> None:
+    """Set streaks reload exactly; unset nurses stay zero; foreign names are ignored."""
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos HC", FacilityConfig(), _team()
+    )
+    store.set_carry_over_streaks(
+        conn, facility_id, {"J.P. Fillipus": 6, "C.C. Saul": 2, "Nobody": 5}
+    )
+    assert store.load_carry_over_streaks(conn, facility_id) == {
+        "A.M. Uukongo": 0,  # never set
+        "J.P. Fillipus": 6,
+        "C.C. Saul": 2,
+        # "Nobody" is not on the team → no row updated, nothing stored
+    }
+
+
+def test_carry_over_streaks_unknown_facility_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.load_carry_over_streaks(conn, 999)
+    with pytest.raises(KeyError):
+        store.set_carry_over_streaks(conn, 999, {"X": 1})
+
+
 def test_save_then_load_round_trips(conn: store.Connection) -> None:
     """A saved facility reloads with the identical config and team."""
     config = FacilityConfig(coverage_target=4, coverage_floor=3)

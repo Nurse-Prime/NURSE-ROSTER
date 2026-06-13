@@ -50,7 +50,7 @@ def generate_week(
     roster_input = RosterInput(
         week_start=week_start,
         nurses=facility.nurses,
-        carry_over=_carry_over_from_prior(conn, facility, week_start),
+        carry_over=_carry_over_for(conn, facility, week_start),
         requests=requests or [],
         leave=leave or [],
         config=facility.config,
@@ -62,23 +62,32 @@ def generate_week(
     return result
 
 
-def _carry_over_from_prior(
+def _carry_over_for(
     conn: store.Connection,
     facility: store.StoredFacility,
     week_start: datetime.date,
 ) -> dict[str, int]:
-    """Map the previous stored week's ending streaks onto the current team.
+    """The carry-over streaks to feed this week's solve, closing the week seam.
+
+    For any week with an earlier stored roster, the previous week's ending streaks
+    carry forward (the seam this layer exists to close). For the facility's very
+    first week there is no prior roster, so the cold-start streaks entered at
+    onboarding are used instead (engine spec §10) — most in-charges are already
+    mid-register when they adopt the tool, and starting everyone at 0 could miss a
+    nurse already near the 6-day limit.
 
     Names no longer on the team (a nurse who has since left) are dropped — their
     streak is irrelevant, and passing an unknown name would rightly fail engine
-    validation. A nurse absent from the prior week has no entry, which the engine
-    reads as a zero (cold) start. Returns an empty dict when there is no prior
-    week at all.
+    validation. A nurse absent from the prior week reads as a zero (cold) start.
     """
+    current = {n.name for n in facility.nurses}
     prior = store.load_latest_roster_before(conn, facility.id, week_start)
     if prior is None:
-        return {}
-    current = {n.name for n in facility.nurses}
+        # Cold start: the streaks entered at onboarding. Zero is the engine's
+        # default for an absent name, so drop zeros — carry_over stays minimal and
+        # a never-onboarded facility hands over an empty map, exactly as before.
+        cold = store.load_carry_over_streaks(conn, facility.id)
+        return {name: s for name, s in cold.items() if name in current and s}
     return {
         name: streak for name, streak in prior.ending_streak.items() if name in current
     }

@@ -535,6 +535,59 @@ thead .name-col {
   color: #7b3fc4;
 }
 
+/* Carry-over day toggles (carry_over.html): each cell is a tap target whose chip
+ * fills with the accent when the nurse worked that day. */
+.io-check {
+  padding: 0.2rem 0.1rem;
+}
+
+.day-toggle {
+  display: block;
+  cursor: pointer;
+}
+
+.day-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.day-toggle-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: #fff;
+}
+
+.day-toggle input:checked + .day-toggle-box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--color-on-primary);
+}
+
+.day-toggle input:focus-visible + .day-toggle-box {
+  box-shadow: var(--focus-ring);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .sheet-backdrop {
   position: fixed;
   inset: 0;

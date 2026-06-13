@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('carry.title') }}{% endblock %}
+{% block content %}
+  <h1>{{ t('carry.title') }}</h1>
+  <p class="muted">{{ facility.name }}</p>
+
+  {% if locked %}
+    <div class="banner-info">
+      <span class="ico" aria-hidden="true">{{ icon('calendar', 22) }}</span>
+      <span>{{ t('carry.locked_note') }}</span>
+    </div>
+    <div class="action-bar">
+      <a class="btn" href="{{ url_for('pages.facility', name=facility.name) }}">{{ t('action.back') }}</a>
+    </div>
+  {% elif not facility.nurses %}
+    <div class="empty-state empty-state-small">
+      {{ icon('users', 28) }}
+      <p class="muted">{{ t('carry.no_team') }}</p>
+    </div>
+    <div class="action-bar">
+      <a class="btn btn-primary" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
+        {{ icon('plus', 18) }} {{ t('action.add_nurse') }}
+      </a>
+    </div>
+  {% else %}
+    <p>{{ t('carry.intro') }}</p>
+    <p class="muted tap-help">{{ t('carry.help') }}</p>
+
+    <form method="post" action="{{ url_for('pages.carry_over', name=facility.name) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+
+      <div class="grid-scroll">
+        <table class="roster input-grid">
+          <thead>
+            <tr>
+              <th class="name-col">{{ t('col.nurse') }}</th>
+              {% for day in days %}
+                <th><span class="dow">{{ day }}</span></th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for rank_label, members in team_groups %}
+              {% if not loop.first %}
+                <tr class="rank-sep"><td colspan="{{ 1 + days|length }}">{{ rank_label }}</td></tr>
+              {% endif %}
+              {% for nurse in members %}
+                <tr>
+                  <th class="name-col">{{ nurse.name }}</th>
+                  {% for day in days %}
+                    {% set idx = loop.index0 %}
+                    <td class="cell io-check">
+                      <label class="day-toggle">
+                        <input
+                          type="checkbox"
+                          name="worked"
+                          value="{{ nurse.name }}|{{ idx }}"
+                          {% if idx in worked.get(nurse.name, []) %}checked{% endif %}
+                        />
+                        <span class="day-toggle-box" aria-hidden="true">{{ day }}</span>
+                        <span class="sr-only">{{ nurse.name }} {{ day }}</span>
+                      </label>
+                    </td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <div class="action-bar">
+        <button type="submit" class="btn btn-primary">{{ t('carry.save') }}</button>
+      </div>
+    </form>
+  {% endif %}
+{% endblock %}
