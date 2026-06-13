@@ -53,6 +53,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- new facility form ---
     "new_facility.title": {"en": "New facility", "af": "Nuwe fasiliteit"},
     "field.facility_name": {"en": "Facility name", "af": "Fasiliteit se naam"},
+    "new_facility.name_hint": {
+        "en": "Start typing and pick yours from the list, or enter your own name.",
+        "af": "Begin tik en kies joune uit die lys, of voer jou eie naam in.",
+    },
     "new_facility.staff_per_shift": {
         "en": "Staff per shift",
         "af": "Personeel per skof",

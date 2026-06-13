@@ -15,8 +15,24 @@
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
       <span class="field-label">{{ t('field.facility_name') }}</span>
-      <input type="text" name="name" value="{{ name or '' }}" autofocus required />
+      <input
+        type="text"
+        name="name"
+        value="{{ name or '' }}"
+        list="facility-directory"
+        autocomplete="off"
+        autofocus
+        required
+      />
+      <span class="field-hint">{{ t('new_facility.name_hint') }}</span>
     </label>
+    {% if directory %}
+      <datalist id="facility-directory">
+        {% for f in directory %}
+          <option value="{{ f.name }}"{% if f.region %} label="{{ f.type }} — {{ f.region }}"{% endif %}></option>
+        {% endfor %}
+      </datalist>
+    {% endif %}
 
     <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
     <p class="muted">{{ t('new_facility.legal_note') }}</p>

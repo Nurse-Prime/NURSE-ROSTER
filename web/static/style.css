@@ -785,6 +785,13 @@ thead .name-col {
   margin-bottom: 0.35rem;
 }
 
+.field-hint {
+  display: block;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 .form input[type="text"],
 .form input[type="number"],
 .form input[type="email"],
