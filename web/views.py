@@ -41,7 +41,7 @@ from engine import (
 )
 from web import auth, i18n
 from web.db import get_connection
-from web.display import day_presence, legend, roster_rows
+from web.display import day_presence, group_by_rank, legend, roster_rows
 
 bp = Blueprint("pages", __name__)
 
@@ -122,26 +122,23 @@ def set_language(code: str) -> ResponseReturnValue:
 def facility(name: str) -> str:
     """The facility hub (design brief 4.2): where things stand + start the week.
 
-    Shows the latest saved week as a compact preview (or an honest empty state),
-    one big primary action labelled with the actual week it will generate, and
-    the quiet Team / Past weeks sections.
+    Shows the latest saved week as a calm coverage strip (or an honest empty
+    state), one big primary action labelled with the actual week it will generate,
+    and tiles through to the Team and Past weeks pages.
     """
     conn = get_connection()
     fac = _load_facility_or_404(name)
     weeks = store.list_roster_weeks(conn, fac.id)
 
     latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
-    preview_rows = (
-        roster_rows(latest.grid, latest.weekly_hours) if latest is not None else []
-    )
-    next_week = _default_week(conn, fac.id)
+    presence = day_presence(latest.grid) if latest is not None else []
     return render_template(
         "facility.html",
         facility=fac,
         weeks=weeks,
         latest=latest,
-        preview_rows=preview_rows,
-        preview_days=(
+        presence=presence,
+        presence_days=(
             [
                 (day_name, (latest.week_start + datetime.timedelta(days=i)).day)
                 for i, day_name in enumerate(i18n.day_names(g.lang))
@@ -149,7 +146,31 @@ def facility(name: str) -> str:
             if latest is not None
             else []
         ),
-        next_week=next_week,
+        floor=fac.config.coverage_floor,
+        next_week=_default_week(conn, fac.id),
+    )
+
+
+@bp.route("/facility/<name>/team")
+def team(name: str) -> str:
+    """The facility's team on its own page — rank-grouped, with add/edit links.
+
+    Lifted off the hub (which now just links here) so the hub stays focused on the
+    one job — generating the week — instead of scrolling past the whole roster.
+    """
+    fac = _load_facility_or_404(name)
+    return render_template(
+        "team.html", facility=fac, team_groups=group_by_rank(fac.nurses)
+    )
+
+
+@bp.route("/facility/<name>/weeks")
+def weeks(name: str) -> str:
+    """Every saved week for a facility, on its own page (lifted off the hub)."""
+    conn = get_connection()
+    fac = _load_facility_or_404(name)
+    return render_template(
+        "weeks.html", facility=fac, weeks=store.list_roster_weeks(conn, fac.id)
     )
 
 
@@ -171,7 +192,7 @@ def roster(name: str, week: str) -> str:
             (name, (week_start + datetime.timedelta(days=i)).day)
             for i, name in enumerate(i18n.day_names(g.lang))
         ],
-        rows=roster_rows(stored.grid, stored.weekly_hours),
+        rows=roster_rows(stored.grid, stored.weekly_hours, fac.nurses),
         legend=legend(),
         presence=day_presence(stored.grid),
         floor=fac.config.coverage_floor,
@@ -323,21 +344,62 @@ def facility_new() -> ResponseReturnValue:
 
     if not name:
         return reshow(i18n.translate("error.enter_name", g.lang))
-    try:
-        target_n, floor_n = int(target), int(floor)
-    except ValueError:
-        return reshow(i18n.translate("error.numbers_whole", g.lang))
-    if floor_n < 1:
-        return reshow(i18n.translate("error.floor_min", g.lang))
-    if floor_n > target_n:
-        return reshow(i18n.translate("error.floor_gt_target", g.lang))
-
-    config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
+    config, error = _parse_coverage(target, floor)
+    if config is None:
+        return reshow(error or "")
     try:
         store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
     return redirect(url_for("pages.facility", name=name))
+
+
+@bp.route("/facility/<name>/settings", methods=["GET", "POST"])
+def settings(name: str) -> ResponseReturnValue:
+    """Edit a facility's coverage settings (target + floor).
+
+    Only the editable coverage numbers live here. The legal envelope (hour cap,
+    max consecutive days) is fixed in code and has no field — there is deliberately
+    no settings path that can store a weakened law (B1), mirroring facility_new.
+    """
+    fac = _load_facility_or_404(name)
+    if request.method != "POST":
+        return render_template(
+            "settings.html",
+            facility=fac,
+            target=fac.config.coverage_target,
+            floor=fac.config.coverage_floor,
+        )
+
+    target = request.form.get("target", "").strip()
+    floor = request.form.get("floor", "").strip()
+    config, error = _parse_coverage(target, floor)
+    if config is None:
+        return render_template(
+            "settings.html", facility=fac, error=error, target=target, floor=floor
+        )
+    store.update_facility_config(get_connection(), fac.id, config)
+    return redirect(url_for("pages.facility", name=name))
+
+
+def _parse_coverage(
+    target: str, floor: str
+) -> tuple[FacilityConfig | None, str | None]:
+    """Validate the editable coverage settings, the one place those rules live.
+
+    Returns ``(config, None)`` when valid, or ``(None, error_message)`` — the floor
+    must be a whole number ≥ 1 and never exceed the target. Used by both facility
+    creation and the settings screen so the rule has a single source of truth.
+    """
+    try:
+        target_n, floor_n = int(target), int(floor)
+    except ValueError:
+        return None, i18n.translate("error.numbers_whole", g.lang)
+    if floor_n < 1:
+        return None, i18n.translate("error.floor_min", g.lang)
+    if floor_n > target_n:
+        return None, i18n.translate("error.floor_gt_target", g.lang)
+    return FacilityConfig(coverage_target=target_n, coverage_floor=floor_n), None
 
 
 @bp.route("/facility/<name>/team/add", methods=["GET", "POST"])
@@ -426,6 +488,82 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     return redirect(url_for("pages.facility", name=name))
 
 
+# --- B1: cold-start carry-over (the week-one seam) --------------------------
+
+# The six days before a Sunday-start week: Mon … Sat, with Sat the most recent
+# (it sits against the new week's Sunday). The streak counts back from Sat.
+_CARRY_DAYS = 6
+
+
+@bp.route("/facility/<name>/carry-over", methods=["GET", "POST"])
+def carry_over(name: str) -> ResponseReturnValue:
+    """Record each nurse's trailing worked-days streak before the facility's first week.
+
+    Most in-charges are already running a paper register when they adopt the tool,
+    so week one is not really week one. The engine needs each nurse's run of
+    consecutive worked days up to last Saturday (spec §10, H7) or it could schedule
+    someone past the legal 6-in-a-row at the seam. Only the first week reads this;
+    once a roster exists the tool carries the streak forward itself, so the page
+    then shows a read-only note instead of an editable form.
+    """
+    conn = get_connection()
+    fac = _load_facility_or_404(name)
+    locked = bool(store.list_roster_weeks(conn, fac.id))
+
+    if request.method == "POST" and not locked:
+        store.set_carry_over_streaks(
+            conn, fac.id, _streaks_from_form(fac, request.form.getlist("worked"))
+        )
+        return redirect(url_for("pages.facility", name=name))
+
+    worked = _worked_prefill(store.load_carry_over_streaks(conn, fac.id))
+    return render_template(
+        "carry_over.html",
+        facility=fac,
+        team_groups=group_by_rank(fac.nurses),
+        worked=worked,
+        days=list(i18n.day_names(g.lang)[1:]),  # Mon … Sat (drop Sunday)
+        locked=locked,
+    )
+
+
+def _streaks_from_form(
+    facility: store.StoredFacility, values: list[str]
+) -> dict[str, int]:
+    """Derive each nurse's carry-over streak from the ticked worked-days.
+
+    ``values`` are ``"<name>|<day index 0..5>"`` for each day marked *worked*. The
+    streak is the run of worked days ending at Saturday (index 5) — a rest day
+    breaks it. Every current nurse is returned (0 when nothing ticked) so clearing
+    a tick resets the stored streak. Foreign names are ignored, not trusted.
+    """
+    valid = {n.name for n in facility.nurses}
+    worked: dict[str, set[int]] = {n.name: set() for n in facility.nurses}
+    for value in values:
+        nurse_name, _, index = value.rpartition("|")
+        if nurse_name in valid and index.isdigit() and 0 <= int(index) < _CARRY_DAYS:
+            worked[nurse_name].add(int(index))
+    return {name: _streak_from_worked(days) for name, days in worked.items()}
+
+
+def _streak_from_worked(worked_indices: set[int]) -> int:
+    """Consecutive worked days ending at Saturday (index 5), counting backwards."""
+    streak = 0
+    for index in range(_CARRY_DAYS - 1, -1, -1):
+        if index not in worked_indices:
+            break
+        streak += 1
+    return streak
+
+
+def _worked_prefill(streaks: dict[str, int]) -> dict[str, set[int]]:
+    """Turn each stored streak back into the trailing worked-day indices to tick."""
+    return {
+        name: {_CARRY_DAYS - 1 - offset for offset in range(min(streak, _CARRY_DAYS))}
+        for name, streak in streaks.items()
+    }
+
+
 def _find_nurse_or_404(facility: store.StoredFacility, name: str) -> Nurse:
     """Return the named nurse from a loaded facility, or abort with a 404."""
     for nurse in facility.nurses:
@@ -484,7 +622,7 @@ def _generate_context(
         "prev_week": week - datetime.timedelta(days=7),
         "next_week": week + datetime.timedelta(days=7),
         "days": days,
-        "nurses": facility.nurses,
+        "nurse_groups": group_by_rank(facility.nurses),
         **extra,
     }
 

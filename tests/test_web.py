@@ -21,7 +21,7 @@ from app import cli, store
 from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
 from tests.conftest import OWNER
 from web import create_app
-from web.views import _parse_off_entries
+from web.views import _parse_off_entries, _streak_from_worked, _streaks_from_form
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
@@ -71,14 +71,31 @@ def test_home_lists_facilities(client: FlaskClient) -> None:
     assert b"Aranos" in resp.data
 
 
-def test_facility_page_shows_team_and_saved_week(client: FlaskClient) -> None:
+def test_hub_links_to_team_and_weeks(client: FlaskClient) -> None:
+    # The hub stays lean: it shows tile counts and links to the Team and Past
+    # weeks pages, not the full team/list inline.
     resp = client.get("/facility/Aranos")
     assert resp.status_code == 200
     body = resp.data.decode()
-    assert "6 staff" in body
-    assert "SRN1" in body
-    # The saved week links through to its own roster page.
+    assert "6 staff" in body  # the Team tile's count
+    assert "/facility/Aranos/team" in body
+    assert "/facility/Aranos/weeks" in body
+    # The latest week still links through to its own roster page.
     assert f"/facility/Aranos/week/{_SUNDAY}" in body
+
+
+def test_team_page_lists_the_team(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/team")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "SRN1" in body and "RN1" in body
+    assert "/facility/Aranos/team/SRN1/edit" in body  # each row links to edit
+
+
+def test_weeks_page_lists_saved_weeks(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/weeks")
+    assert resp.status_code == 200
+    assert f"/facility/Aranos/week/{_SUNDAY}" in resp.data.decode()
 
 
 def test_roster_page_renders_visual_grid(client: FlaskClient) -> None:
@@ -187,10 +204,12 @@ def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
     )
     assert resp.status_code == 302
     assert "/facility/Outapi" in resp.headers["Location"]
-    # The new (empty) facility shows on its page and on the home list.
+    # The new (empty) facility shows on its hub (Team tile at 0) and home list;
+    # the empty-team message itself lives on the Team page.
     page = client.get("/facility/Outapi")
     assert page.status_code == 200
-    assert "No nurses yet" in page.get_data(as_text=True)
+    assert "0 staff" in page.get_data(as_text=True)
+    assert "No nurses yet" in client.get("/facility/Outapi/team").get_data(as_text=True)
     assert b"Outapi" in client.get("/").data
 
 
@@ -218,9 +237,9 @@ def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     )
     assert resp.status_code == 302
     assert "/facility/Aranos" in resp.headers["Location"]
-    body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "New Nurse" in body
-    assert "7 staff" in body  # the seeded six plus this one
+    # The hub's Team tile reflects the new count; the nurse appears on the Team page.
+    assert "7 staff" in client.get("/facility/Aranos").get_data(as_text=True)
+    assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
 
 
 def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
@@ -319,7 +338,7 @@ def test_edit_can_rename_a_nurse(client: FlaskClient) -> None:
         data={"nurse_name": "RN1 Renamed", "rank": "RN", "midwife": "on"},
     )
     assert resp.status_code in (200, 302)
-    body = client.get("/facility/Aranos").get_data(as_text=True)
+    body = client.get("/facility/Aranos/team").get_data(as_text=True)
     assert "RN1 Renamed" in body
 
 
@@ -335,11 +354,13 @@ def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
 # --- UI elevation: the facility hub, coverage strip, print ----------------
 
 
-def test_hub_shows_latest_week_preview(client: FlaskClient) -> None:
-    """The facility page is the hub: the latest saved week appears at a glance."""
+def test_hub_shows_latest_week_coverage(client: FlaskClient) -> None:
+    """The facility page is the hub: the latest saved week appears at a glance as a
+    calm coverage strip (staff per block), not the dense grid (which is one tap
+    away on the roster page)."""
     body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "roster-compact" in body  # the compact preview grid
-    assert "cell-" in body  # colour-coded cells, same vocabulary as the full view
+    assert "coverage-strip" in body  # the at-a-glance staffing strip
+    assert "coverage-day" in body
 
 
 def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
@@ -350,14 +371,30 @@ def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
     assert "07 Jun" in body
 
 
-def test_hub_empty_state_when_no_roster_yet(dsn: str) -> None:
+def test_hub_shows_onboarding_guide_when_no_roster_yet(dsn: str) -> None:
+    # A brand-new facility (no team, no roster) shows the first-run guide, and the
+    # generate hero is withheld until a team exists (step 1 comes first).
     assert _run(dsn, "add-facility", "Fresh") == 0
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
     body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
-    assert "empty-state" in body
-    assert "roster-compact" not in body  # nothing to preview yet
+    assert "onboarding" in body  # the first-run checklist
+    assert "coverage-strip" not in body  # nothing to preview yet
+    assert "btn-hero" not in body  # no team yet → generate is not offered
+
+
+def test_hub_offers_generate_once_team_exists(dsn: str) -> None:
+    # With a team but still no roster, the onboarding guide marks step 1 done and
+    # the generate hero appears (step 3 becomes actionable).
+    assert _run(dsn, "add-facility", "Fresh") == 0
+    assert _run(dsn, "add-nurse", "Fresh", "RN1", "--rank", "RN") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
+    assert "onboarding" in body and "is-done" in body  # step 1 ticked
+    assert "btn-hero" in body  # generate now offered
 
 
 def test_roster_page_shows_coverage_strip_and_print(client: FlaskClient) -> None:
@@ -560,3 +597,119 @@ def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None
     )
     assert resp.status_code != 500
     assert client.get("/facility/SplatTest").status_code == 200  # created cleanly
+
+
+# --- B1: cold-start carry-over -----------------------------------------------
+
+
+def _client_for(dsn: str) -> FlaskClient:
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    return app.test_client()
+
+
+def _seed_teamed_facility(dsn: str, name: str) -> int:
+    """A facility with a two-nurse team and NO roster yet (carry-over unlocked)."""
+    conn = store.connect(dsn)
+    return store.save_facility(
+        conn,
+        OWNER,
+        name,
+        FacilityConfig(),
+        [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN)],
+    )
+
+
+def test_streak_from_worked_counts_trailing_run() -> None:
+    assert _streak_from_worked(set()) == 0
+    assert _streak_from_worked({5}) == 1  # only Saturday (the most recent day)
+    assert _streak_from_worked({4, 5}) == 2  # Fri + Sat
+    assert _streak_from_worked({0, 1, 2, 3, 4, 5}) == 6  # the full six days
+    assert _streak_from_worked({0, 5}) == 1  # a rest before Sat breaks the run
+    assert _streak_from_worked({3, 4}) == 0  # Saturday not worked → no trailing run
+
+
+def test_streaks_from_form_derives_per_nurse_and_ignores_strangers() -> None:
+    fac = store.StoredFacility(
+        id=1,
+        name="F",
+        config=FacilityConfig(),
+        nurses=[Nurse("A", Rank.RN), Nurse("B", Rank.EN)],
+    )
+    streaks = _streaks_from_form(fac, ["A|5", "A|4", "B|3", "Ghost|5", "A|bad"])
+    assert streaks == {"A": 2, "B": 0}  # B's Saturday untouched → 0; Ghost ignored
+
+
+def test_carry_over_form_shown_before_first_roster(dsn: str) -> None:
+    _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).get("/facility/Fresh/carry-over")
+    assert resp.status_code == 200
+    assert 'name="worked"' in resp.get_data(as_text=True)  # the editable form
+
+
+def test_carry_over_post_saves_streaks(dsn: str) -> None:
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post(
+        "/facility/Fresh/carry-over",
+        data={"worked": ["RN1|5", "RN1|4", "EN1|3"]},
+    )
+    assert resp.status_code == 302  # saved, back to the hub
+    assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
+        "RN1": 2,
+        "EN1": 0,
+    }
+
+
+def test_carry_over_locked_once_a_roster_exists(client: FlaskClient) -> None:
+    # The `client` fixture's "Aranos" already has a generated week.
+    resp = client.get("/facility/Aranos/carry-over")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert 'name="worked"' not in body  # form hidden — carry-over is now automatic
+
+
+def test_carry_over_post_ignored_when_locked(client: FlaskClient) -> None:
+    # Posting to a locked facility must not change anything (the week-one window
+    # has closed); it just returns the page, never a 500.
+    resp = client.post("/facility/Aranos/carry-over", data={"worked": ["RN1|5"]})
+    assert resp.status_code == 200
+
+
+# --- C2: facility settings ---------------------------------------------------
+
+
+def test_hub_links_to_settings(client: FlaskClient) -> None:
+    assert "/facility/Aranos/settings" in client.get("/facility/Aranos").get_data(
+        as_text=True
+    )
+
+
+def test_settings_form_shows_current_coverage(dsn: str) -> None:
+    conn = store.connect(dsn)
+    store.save_facility(
+        conn, OWNER, "F", FacilityConfig(coverage_target=5, coverage_floor=2), []
+    )
+    body = _client_for(dsn).get("/facility/F/settings").get_data(as_text=True)
+    assert 'value="5"' in body and 'value="2"' in body
+
+
+def test_settings_post_updates_coverage(dsn: str) -> None:
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post(
+        "/facility/Fresh/settings", data={"target": "6", "floor": "2"}
+    )
+    assert resp.status_code == 302
+    assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig(
+        coverage_target=6, coverage_floor=2
+    )
+
+
+def test_settings_rejects_floor_above_target(dsn: str) -> None:
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post(
+        "/facility/Fresh/settings", data={"target": "3", "floor": "5"}
+    )
+    assert resp.status_code == 200  # re-shown with an error, not saved
+    # The stored config is unchanged (still the default).
+    assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig()

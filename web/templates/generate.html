@@ -67,18 +67,23 @@
           </tr>
         </thead>
         <tbody>
-          {% for nurse in nurses %}
-            <tr>
-              <th class="name-col">{{ nurse.name }}</th>
-              {% for day in days %}
-                <td
-                  class="cell io"
-                  data-nurse="{{ nurse.name }}"
-                  data-date="{{ day[2] }}"
-                  data-label="{{ day[0] }} {{ day[1] }}"
-                >&middot;</td>
-              {% endfor %}
-            </tr>
+          {% for rank_label, members in nurse_groups %}
+            {% if not loop.first %}
+              <tr class="rank-sep"><td colspan="{{ 1 + days|length }}">{{ rank_label }}</td></tr>
+            {% endif %}
+            {% for nurse in members %}
+              <tr>
+                <th class="name-col">{{ nurse.name }}</th>
+                {% for day in days %}
+                  <td
+                    class="cell io"
+                    data-nurse="{{ nurse.name }}"
+                    data-date="{{ day[2] }}"
+                    data-label="{{ day[0] }} {{ day[1] }}"
+                  >&middot;</td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
           {% endfor %}
         </tbody>
       </table>
@@ -90,6 +95,17 @@
       </button>
     </div>
   </form>
+
+  <!-- Full-screen "generating…" cover. The generate POST is synchronous and can
+       take up to ~30s; this gives the nurse clear progress instead of a frozen
+       page. Revealed on submit, reset if the page is restored from bfcache. -->
+  <div class="gen-overlay" id="genOverlay" hidden>
+    <div class="gen-overlay__box" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="gen-overlay__title">{{ t('generate.working') }}</p>
+      <p class="gen-overlay__hint muted">{{ t('generate.working_hint') }}</p>
+    </div>
+  </div>
 
   <!-- Leave-type picker: opens when a cell is tapped a second time. -->
   <div class="sheet-backdrop" id="leaveMenu" hidden>
@@ -121,6 +137,8 @@
       const menu = document.getElementById("leaveMenu");
       const sheetTitle = document.getElementById("sheetTitle");
       const form = document.getElementById("generateForm");
+      const overlay = document.getElementById("genOverlay");
+      const submitBtn = form.querySelector('button[type="submit"]');
       let active = null;
 
       function render(cell) {
@@ -202,6 +220,17 @@
             cell.dataset.nurse + "|" + cell.dataset.date + "|" + kind;
           form.appendChild(input);
         });
+        // Show progress for the (synchronous, possibly slow) solve and prevent a
+        // double-submit. The browser navigates away on the response.
+        submitBtn.disabled = true;
+        overlay.hidden = false;
+      });
+
+      // If the user navigates back, the page may be restored from the bfcache
+      // with the overlay still showing and the button still disabled — reset it.
+      window.addEventListener("pageshow", function () {
+        overlay.hidden = true;
+        submitBtn.disabled = false;
       });
     })();
   </script>

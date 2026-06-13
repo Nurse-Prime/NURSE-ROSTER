@@ -190,6 +190,24 @@ def save_facility(
     return facility_id
 
 
+def update_facility_config(
+    conn: Connection, facility_id: int, config: FacilityConfig
+) -> None:
+    """Update a facility's editable coverage settings (target + floor).
+
+    Only the two coverage columns exist to change — the legal envelope is never a
+    facility column (see the migration's B1 note), so there is structurally no way
+    for this (or any settings screen) to weaken the law. Raises ``KeyError`` if the
+    facility is unknown.
+    """
+    cursor = conn.execute(
+        "UPDATE facility SET coverage_target = %s, coverage_floor = %s WHERE id = %s",
+        (config.coverage_target, config.coverage_floor, facility_id),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"no facility with id {facility_id}")
+
+
 def add_nurse(conn: Connection, facility_id: int, nurse: Nurse) -> None:
     """Add one nurse to an existing facility (how a team is built incrementally).
 
@@ -263,6 +281,40 @@ def update_nurse(
     )
     if cursor.rowcount == 0:
         raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+
+
+def load_carry_over_streaks(conn: Connection, facility_id: int) -> dict[str, int]:
+    """The cold-start carry-over streak for each of a facility's nurses.
+
+    Maps nurse name → trailing consecutive-work days as of the Saturday before the
+    facility's first week (engine spec §10). Defaults to 0 for a nurse never given
+    one. Read only for the very first generated week; afterwards the prior roster's
+    ``ending_streak`` supersedes it (see :func:`app.service.generate_week`).
+    """
+    _require_facility(conn, facility_id)
+    rows = conn.execute(
+        "SELECT name, carry_over_streak FROM nurse WHERE facility_id = %s",
+        (facility_id,),
+    ).fetchall()
+    return {_as_str(r[0]): _as_int(r[1]) for r in rows}
+
+
+def set_carry_over_streaks(
+    conn: Connection, facility_id: int, streaks: dict[str, int]
+) -> None:
+    """Store the cold-start carry-over streak for the named nurses, in one
+    transaction. Names not on the team are ignored (no row updated); the 0–6 legal
+    bound is the caller's to enforce (the law lives in the engine, not the store).
+    Raises ``KeyError`` if the facility is unknown."""
+    _require_facility(conn, facility_id)
+    if not streaks:
+        return
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE nurse SET carry_over_streak = %s "
+            "WHERE facility_id = %s AND name = %s",
+            [(streak, facility_id, name) for name, streak in streaks.items()],
+        )
 
 
 def rename_nurse(

@@ -83,9 +83,36 @@ body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 17px;
-  line-height: 1.4;
+  line-height: 1.55; /* readable measure on a phone (was a tight 1.4) */
   color: var(--ink);
   background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Mobile interaction baseline: no 300ms tap delay, no grey flash on tap — feedback
+ * comes from each control's own :active/:focus state instead. */
+a,
+button,
+input,
+select,
+.tile,
+.cell.io,
+.day-toggle {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Visible keyboard-focus ring on every interactive element. The app defined a
+ * --focus-ring token but used it in only one place; without this, keyboard and
+ * screen-reader users can't see where they are (accessibility, CRITICAL). */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
 }
 
 /* --- Top bar ------------------------------------------------------------- */
@@ -109,9 +136,18 @@ body {
 /* Language toggle: the language's own name, current one highlighted. */
 .lang-switch {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--space-1);
   font-size: 0.85rem;
   font-weight: 600;
+}
+
+.lang-switch a,
+.lang-switch .lang-current {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding-inline: var(--space-2);
 }
 
 .lang-switch a {
@@ -195,6 +231,20 @@ h2 {
   color: var(--accent);
 }
 
+/* Rank heading above each team block (SRN / RN / EN, highest first). The roster
+ * is read grouped by rank, so the team list is too. */
+.team-group-label {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.team-group-label:first-child {
+  margin-top: 0;
+}
+
 /* --- Roster grid --------------------------------------------------------- */
 
 /* The grid can be wider than a phone, so it scrolls sideways inside this box
@@ -228,6 +278,20 @@ table.roster thead th {
   font-size: 0.85rem;
   position: sticky;
   top: 0;
+}
+
+/* Rank separator row inside the grid: a slim labelled band between rank blocks
+ * (SRN / RN / EN). Left-aligned and quiet — it groups, it doesn't shout. */
+table.roster tr.rank-sep td {
+  text-align: left;
+  background: #eef1f5;
+  color: var(--accent);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.15rem 0.4rem;
+  position: sticky;
+  left: 0;
 }
 
 /* Nurse name stays visible while the days scroll under the finger. */
@@ -507,6 +571,59 @@ thead .name-col {
   color: #7b3fc4;
 }
 
+/* Carry-over day toggles (carry_over.html): each cell is a tap target whose chip
+ * fills with the accent when the nurse worked that day. */
+.io-check {
+  padding: 0.2rem 0.1rem;
+}
+
+.day-toggle {
+  display: block;
+  cursor: pointer;
+}
+
+.day-toggle input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.day-toggle-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.9rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: #fff;
+}
+
+.day-toggle input:checked + .day-toggle-box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--color-on-primary);
+}
+
+.day-toggle input:focus-visible + .day-toggle-box {
+  box-shadow: var(--focus-ring);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -519,6 +636,58 @@ thead .name-col {
 
 .sheet-backdrop[hidden] {
   display: none;
+}
+
+/* "Generating…" cover shown during the synchronous solve (generate.html). */
+.gen-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 32, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: var(--space-4);
+}
+
+.gen-overlay[hidden] {
+  display: none;
+}
+
+.gen-overlay__box {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8) var(--space-6);
+  max-width: 320px;
+  width: 100%;
+  text-align: center;
+  box-shadow: 0 10px 40px rgba(15, 23, 32, 0.25);
+}
+
+.gen-overlay__title {
+  margin: var(--space-4) 0 var(--space-2);
+  font-weight: 600;
+}
+
+.gen-overlay__hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  border: 3px solid var(--color-primary-tint);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .sheet {
@@ -642,6 +811,10 @@ thead .name-col {
   padding: 0.7rem 0;
   text-decoration: none;
   color: var(--ink);
+}
+
+.person-link:active {
+  background: var(--color-primary-tint);
 }
 
 .person-link .person-name {
@@ -811,6 +984,150 @@ thead .name-col {
   font-weight: 500;
   font-size: 0.85rem;
   opacity: 0.9;
+}
+
+/* The hub "this week" card: a calm surface holding the coverage strip. */
+.card-lg {
+  background: var(--color-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.eyebrow {
+  margin: 0 0 var(--space-1);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.hub-week-range {
+  margin: 0 0 var(--space-3);
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+
+/* First-run onboarding guide: a 3-step checklist on a facility with no roster. */
+.onboard-lead {
+  margin: 0 0 var(--space-4);
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.step {
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+}
+
+.step-num {
+  flex-shrink: 0;
+  width: 1.6rem;
+  height: 1.6rem;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 700;
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+}
+
+.step.is-done .step-num {
+  background: var(--color-primary);
+  color: var(--color-on-primary);
+}
+
+.step-text {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding-top: 0.1rem;
+}
+
+.step-label {
+  font-weight: 600;
+}
+
+.step-meta {
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.step-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+  min-height: var(--tap-min);
+}
+
+/* Hub navigation tiles: Team / Past weeks (and Settings) each lead to their own
+ * page, keeping the hub focused on generating the week. */
+.tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  background: var(--color-surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4);
+  text-decoration: none;
+  color: var(--ink);
+  min-height: var(--tap-min);
+}
+
+.tile:active {
+  background: var(--color-primary-tint);
+}
+
+.tile-ico {
+  color: var(--color-primary);
+}
+
+.tile-label {
+  font-weight: 600;
+}
+
+.tile-meta {
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+/* Back link on subpages (Team, Past weeks, …). The shared chevron icon points
+ * right, so flip it to point back. */
+.back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+  min-height: var(--tap-min);
+}
+
+.back-link .icon {
+  transform: rotate(180deg);
 }
 
 /* Compact preview grid on the hub: smaller, denser, hours column hidden. */

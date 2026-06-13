@@ -66,6 +66,63 @@ def test_cold_start_passes_empty_carry_over(
     assert seen["ri"].carry_over == {}
 
 
+def test_cold_start_uses_onboarding_carry_over(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no prior week, the carry-over entered at onboarding feeds the solve."""
+    store.set_carry_over_streaks(conn, solo_facility, {"A": 4})
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 5})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(0))
+
+    assert seen["ri"].carry_over == {"A": 4}
+
+
+def test_prior_week_supersedes_onboarding_carry_over(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once a week is stored, its ending streak wins over the onboarding value —
+    the onboarding number only ever seeds week one (spec §10)."""
+    store.set_carry_over_streaks(conn, solo_facility, {"A": 4})
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2}))
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(1))
+
+    assert seen["ri"].carry_over == {"A": 2}  # the stored week, not the onboarding 4
+
+
+def test_onboarding_streak_forces_rest_in_first_week(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """The cold-start guarantee BINDS through the real engine: a 6-day onboarding
+    streak makes the engine rest that nurse on the very first week's Sunday (H7).
+
+    This is the seam the product exists to close — a nurse already mid-run when the
+    facility adopts the tool must not be scheduled a 7th day in week one.
+    """
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
+    )
+    store.set_carry_over_streaks(conn, facility_id, {"EN_1": 6})
+
+    week0 = service.generate_week(conn, facility_id, _week(0))
+
+    assert isinstance(week0, RosterOutput)
+    # carry_over=6 leaves no legal working day on Sunday — H7 must force her to rest.
+    assert not week0.grid["EN_1"][0].is_working
+
+
 def test_uses_prior_week_ending_streak_as_carry_over(
     conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

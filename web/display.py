@@ -9,7 +9,32 @@ one place. Pure presentation: state in, display facts out, no logic.
 
 from dataclasses import dataclass
 
-from engine import ShiftState
+from engine import Nurse, Rank, ShiftState
+
+# The one place display order of nurses is decided: highest rank first, then by
+# name within a rank. The nurse-in-charge reads the roster grouped by rank (RNs
+# together, then ENs), the way the paper register is laid out — not alphabetically
+# across ranks. Used for the team list, the roster grid, and the generate input.
+_RANK_ORDER: dict[Rank, int] = {Rank.SRN: 0, Rank.RN: 1, Rank.EN: 2}
+
+
+def order_by_rank(nurses: list[Nurse]) -> list[Nurse]:
+    """Sort nurses highest-rank-first, then alphabetically within each rank."""
+    return sorted(nurses, key=lambda n: (_RANK_ORDER[n.rank], n.name))
+
+
+def group_by_rank(nurses: list[Nurse]) -> list[tuple[str, list[Nurse]]]:
+    """Group nurses into ``(rank_label, members)`` blocks in display order.
+
+    The label is the bare rank code (``SRN``/``RN``/``EN``) — domain shorthand the
+    spec says is never translated, so it carries no i18n key.
+    """
+    groups: list[tuple[str, list[Nurse]]] = []
+    for nurse in order_by_rank(nurses):
+        if not groups or groups[-1][0] != nurse.rank.value:
+            groups.append((nurse.rank.value, []))
+        groups[-1][1].append(nurse)
+    return groups
 
 
 @dataclass(frozen=True)
@@ -52,6 +77,8 @@ class NurseRow:
     name: str
     cells: list[CellStyle]
     hours_label: str  # "56", or "office" for a 4-7-only SRN, or "0" for an idle week
+    rank: str = ""  # rank code for the group this row belongs to ("" when unknown)
+    group_start: bool = False  # first row of a new rank block → template draws a gap
 
 
 def cell_style(state: ShiftState) -> CellStyle:
@@ -67,16 +94,39 @@ def cell_style(state: ShiftState) -> CellStyle:
 def roster_rows(
     grid: dict[str, list[ShiftState]],
     weekly_hours: dict[str, int],
+    nurses: list[Nurse] | None = None,
 ) -> list[NurseRow]:
-    """Turn a roster grid into display rows (the one place cells become styles)."""
-    return [
-        NurseRow(
-            name=name,
-            cells=[cell_style(state) for state in schedule],
-            hours_label=_hours_label(schedule, weekly_hours[name]),
+    """Turn a roster grid into display rows (the one place cells become styles).
+
+    When ``nurses`` (the facility's current team) is given, rows are ordered and
+    grouped by rank — highest first — and each row carries its rank plus a
+    ``group_start`` flag so the grid can draw a gap between rank blocks. Any name in
+    the grid that is no longer on the team (a nurse who has since left) keeps its
+    historical row, listed after the current team. Without ``nurses`` the rows stay
+    in the grid's own order with no grouping (used where rank is irrelevant).
+    """
+    rank_of = {n.name: n.rank for n in nurses} if nurses else {}
+    if nurses:
+        ordered = [n.name for n in order_by_rank(nurses) if n.name in grid]
+        ordered += sorted(name for name in grid if name not in rank_of)
+    else:
+        ordered = list(grid)
+
+    rows: list[NurseRow] = []
+    prev_rank: Rank | None = None
+    for i, name in enumerate(ordered):
+        rank = rank_of.get(name)
+        rows.append(
+            NurseRow(
+                name=name,
+                cells=[cell_style(state) for state in grid[name]],
+                hours_label=_hours_label(grid[name], weekly_hours[name]),
+                rank=rank.value if rank else "",
+                group_start=bool(nurses) and (i == 0 or rank != prev_rank),
+            )
         )
-        for name, schedule in grid.items()
-    ]
+        prev_rank = rank
+    return rows
 
 
 def _hours_label(schedule: list[ShiftState], paid_hours: int) -> str:
