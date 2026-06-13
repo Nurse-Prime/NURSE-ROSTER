@@ -83,9 +83,36 @@ body {
   margin: 0;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   font-size: 17px;
-  line-height: 1.4;
+  line-height: 1.55; /* readable measure on a phone (was a tight 1.4) */
   color: var(--ink);
   background: var(--bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Mobile interaction baseline: no 300ms tap delay, no grey flash on tap — feedback
+ * comes from each control's own :active/:focus state instead. */
+a,
+button,
+input,
+select,
+.tile,
+.cell.io,
+.day-toggle {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+/* Visible keyboard-focus ring on every interactive element. The app defined a
+ * --focus-ring token but used it in only one place; without this, keyboard and
+ * screen-reader users can't see where they are (accessibility, CRITICAL). */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-sm);
 }
 
 /* --- Top bar ------------------------------------------------------------- */
@@ -109,9 +136,18 @@ body {
 /* Language toggle: the language's own name, current one highlighted. */
 .lang-switch {
   display: flex;
-  gap: 0.5rem;
+  align-items: center;
+  gap: var(--space-1);
   font-size: 0.85rem;
   font-weight: 600;
+}
+
+.lang-switch a,
+.lang-switch .lang-current {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding-inline: var(--space-2);
 }
 
 .lang-switch a {
@@ -775,6 +811,10 @@ thead .name-col {
   padding: 0.7rem 0;
   text-decoration: none;
   color: var(--ink);
+}
+
+.person-link:active {
+  background: var(--color-primary-tint);
 }
 
 .person-link .person-name {
