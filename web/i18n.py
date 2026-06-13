@@ -28,8 +28,150 @@ _DAY_NAMES: dict[str, tuple[str, ...]] = {
 
 _CATALOG: dict[str, dict[str, str]] = {
     # --- chrome / navigation ---
-    "nav.brand": {"en": "Rosters", "af": "Roosters"},
+    "nav.brand": {"en": "Off-On Duty", "af": "Off-On Duty"},
     "lang.label": {"en": "Language", "af": "Taal"},
+    # --- SEO defaults (the <title> + meta description on pages that don't set
+    # their own; the brand name itself is not translated). ---
+    "meta.title": {
+        "en": "Off-On Duty — fair, legal nurse rosters in minutes",
+        "af": "Off-On Duty — billike, wettige verpleegroosters in minute",
+    },
+    "meta.description": {
+        "en": (
+            "Generate fair, legally compliant nurse rosters for your Namibian "
+            "health facility in minutes — Labour-Act safe, with a registered "
+            "nurse on every shift."
+        ),
+        "af": (
+            "Skep billike, wetlik-voldoenende verpleegroosters vir jou Namibiese "
+            "gesondheidsfasiliteit in minute — voldoen aan die Arbeidswet, met 'n "
+            "geregistreerde verpleegkundige op elke skof."
+        ),
+    },
+    # --- public landing page (Afrikaans is a first draft to be corrected) ---
+    "landing.hero.title": {
+        "en": (
+            "Tired of the arguments over who works every weekend — no matter how "
+            "fair you try to be?"
+        ),
+        "af": (
+            "Moeg vir die rusies oor wie elke naweek werk — maak nie saak hoe "
+            "billik jy probeer wees nie?"
+        ),
+    },
+    "landing.hero.subtitle": {
+        "en": (
+            "Off-On Duty builds your ward's weekly off-duty roster for you — "
+            "sharing weekends, Sundays and hours evenly, keeping every shift "
+            "legal, and handing you a finished roster in minutes instead of hours."
+        ),
+        "af": (
+            "Off-On Duty stel jou saal se weeklikse afdiensrooster vir jou op — "
+            "versprei naweke, Sondae en ure eweredig, hou elke skof wettig, en gee "
+            "jou 'n voltooide rooster in minute in plaas van ure."
+        ),
+    },
+    "landing.cta.create": {
+        "en": "Create your free account",
+        "af": "Skep jou gratis rekening",
+    },
+    "landing.cta.nocard": {
+        "en": "No card needed. Set up your team once — then it's one tap a week.",
+        "af": (
+            "Geen kaart nodig nie. Stel jou span een keer op — daarna is dit een "
+            "tik per week."
+        ),
+    },
+    "landing.hero.note": {
+        "en": "For nurses-in-charge at Namibian MoHSS health facilities.",
+        "af": (
+            "Vir verpleegkundiges-in-beheer by Namibiese "
+            "MoHSS-gesondheidsfasiliteite."
+        ),
+    },
+    "landing.value.title": {
+        "en": "Off-On Duty measures and improves three things",
+        "af": "Off-On Duty meet en verbeter drie dinge",
+    },
+    "landing.value.fair.title": {
+        "en": "Fairness, settled",
+        "af": "Billikheid, opgelos",
+    },
+    "landing.value.fair.body": {
+        "en": (
+            "Weekends, Sundays and total hours are spread evenly across your team "
+            "— so the same people aren't always stuck with the hard shifts, and "
+            "the arguments stop."
+        ),
+        "af": (
+            "Naweke, Sondae en totale ure word eweredig oor jou span versprei — "
+            "sodat dieselfde mense nie altyd met die moeilike skofte sit nie, en "
+            "die rusies ophou."
+        ),
+    },
+    "landing.value.legal.title": {"en": "Always legal", "af": "Altyd wettig"},
+    "landing.value.legal.body": {
+        "en": (
+            "Never breaks the Labour Act. Maximum hours, rest days, and at least "
+            "one registered nurse on every shift are guaranteed — including the "
+            "seam between weeks, where the illegal 8–9-day streaks usually slip "
+            "in."
+        ),
+        "af": (
+            "Breek nooit die Arbeidswet nie. Maksimum ure, rusdae, en ten minste "
+            "een geregistreerde verpleegkundige op elke skof is gewaarborg — "
+            "insluitend die naat tussen weke, waar die onwettige 8–9-dae-rye "
+            "gewoonlik inglip."
+        ),
+    },
+    "landing.value.time.title": {
+        "en": "Minutes, not hours",
+        "af": "Minute, nie ure nie",
+    },
+    "landing.value.time.body": {
+        "en": (
+            "Set up your team once. Each week, mark who's off and press generate "
+            "— a complete roster comes back in seconds, ready to print or share "
+            "with your matron."
+        ),
+        "af": (
+            "Stel jou span een keer op. Elke week, merk wie af is en druk skep — "
+            "'n volledige rooster kom binne sekondes terug, gereed om te druk of "
+            "met jou matrone te deel."
+        ),
+    },
+    "landing.cred.title": {
+        "en": "Built on the law, not guesswork",
+        "af": "Gebou op die wet, nie raaiwerk nie",
+    },
+    "landing.cred.body": {
+        "en": (
+            "Off-On Duty is built directly on the Namibian Labour Act (Act 11 of "
+            "2007) and the real off-duty practices at MoHSS facilities like Aranos "
+            "Health Centre. Every roster it produces is mathematically checked "
+            "against the law — and if a week genuinely can't be staffed legally, "
+            "it tells you which day fails instead of quietly handing you a broken "
+            "roster. You and your matron always have the final say: it supports "
+            "your judgment, it never replaces it."
+        ),
+        "af": (
+            "Off-On Duty is direk gebou op die Namibiese Arbeidswet (Wet 11 van "
+            "2007) en die werklike afdienspraktyke by MoHSS-fasiliteite soos "
+            "Aranos-gesondheidsentrum. Elke rooster wat dit maak, word wiskundig "
+            "teen die wet gekontroleer — en as 'n week werklik nie wettig beman "
+            "kan word nie, sê dit vir jou watter dag faal in plaas daarvan om "
+            "stilweg 'n gebroke rooster te gee. Jy en jou matrone het altyd die "
+            "finale sê: dit ondersteun jou oordeel, dit vervang dit nooit nie."
+        ),
+    },
+    "landing.cred.builtby": {
+        "en": "Made in Namibia, for Namibian nurses.",
+        "af": "In Namibië gemaak, vir Namibiese verpleegkundiges.",
+    },
+    "landing.final.title": {
+        "en": "Get your weekends back.",
+        "af": "Kry jou naweke terug.",
+    },
     # --- facilities list ---
     "facilities.title": {"en": "Facilities", "af": "Fasiliteite"},
     "facilities.empty": {"en": "No facilities yet.", "af": "Nog geen fasiliteite nie."},

@@ -236,8 +236,15 @@ project — completely separate from local dev (which uses the local stack).
   `SECRET_KEY`, `DATABASE_URL` (the **Session pooler** URI — the direct
   connection is IPv6-only), `SUPABASE_URL`, `SUPABASE_ANON_KEY`. With
   `ENV=production` the app refuses to boot unless all are set.
+- **Custom domain:** `off-on-duty.com` (Namecheap DNS → Render). The apex is an
+  `A` record to Render's IP; `www` is a `CNAME` to the service. Setting
+  `CANONICAL_HOST=off-on-duty.com` makes the app 301-redirect `www` and the
+  `*.onrender.com` URL to the apex, so search engines index one address.
 - **Schema:** applied to the hosted project with `supabase db push` (the
   project is linked; migrations live in `supabase/migrations/`).
+- **Supabase Auth:** Site URL + Redirect URLs must include
+  `https://off-on-duty.com` (Dashboard → Authentication → URL Configuration) or
+  confirmation/reset emails point at the wrong host.
 - Auto-deploy: Render redeploys on every push to `main`; a bad release rolls
   back from the service's **Events** tab (previous deploys are one click).
 

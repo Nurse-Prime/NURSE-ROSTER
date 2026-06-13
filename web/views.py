@@ -16,6 +16,7 @@ from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     flash,
@@ -51,11 +52,25 @@ _LANG_COOKIE = "lang"
 
 
 @bp.route("/")
-def facilities() -> str:
-    """Home page: every stored facility, as tappable links."""
-    conn = get_connection()
+def home() -> str:
+    """Public landing for logged-out visitors; the facility list once signed in.
+
+    Registered public (the login wall lets ``/`` through), so off-on-duty.com is a
+    real, indexable page for first-time visitors and search engines instead of an
+    instant bounce to the sign-in screen. A signed-in nurse still lands straight on
+    her own facilities.
+
+    Owner resolution covers both run modes: the login hook sets ``g.owner_id`` when
+    LOGIN_DISABLED (tests) or when a normal gated request ran first; for a real
+    public hit it is unset, so we read the session via ``auth.current_owner()``.
+    No owner either way → the public landing page; otherwise her facilities.
+    """
+    owner = getattr(g, "owner_id", None) or auth.current_owner()
+    if owner is None:
+        return render_template("landing.html", current_year=datetime.date.today().year)
+    g.owner_id = owner
     return render_template(
-        "facilities.html", facilities=store.list_facilities(conn, _owner())
+        "facilities.html", facilities=store.list_facilities(get_connection(), owner)
     )
 
 
@@ -96,6 +111,26 @@ def offline() -> str:
     return render_template("offline.html")
 
 
+# --- SEO: crawler directives (the custom-domain / Google-listing work) --------
+
+
+@bp.route("/robots.txt")
+def robots_txt() -> ResponseReturnValue:
+    """Tell crawlers to index the public pages but skip the private app routes.
+
+    Rendered (not a static file) so the ``Sitemap:`` line carries the canonical
+    host from the same ``site_url`` every template uses — one source of truth.
+    """
+    return Response(render_template("robots.txt"), mimetype="text/plain")
+
+
+@bp.route("/sitemap.xml")
+def sitemap_xml() -> ResponseReturnValue:
+    """List the public, indexable URLs for search engines (just the landing page
+    today; private app pages live behind the login wall and are not listed)."""
+    return Response(render_template("sitemap.xml"), mimetype="application/xml")
+
+
 @bp.route("/language/<code>")
 def set_language(code: str) -> ResponseReturnValue:
     """Set the UI language (a cookie) and return to the page the user came from.
@@ -107,7 +142,7 @@ def set_language(code: str) -> ResponseReturnValue:
     if ref and urlsplit(ref).netloc == request.host:
         target = ref
     else:
-        target = url_for("pages.facilities")
+        target = url_for("pages.home")
     response = redirect(target)
     response.set_cookie(
         _LANG_COOKIE,
@@ -270,7 +305,7 @@ def login() -> ResponseReturnValue:
             "login.html", error_key=exc.key, email=email, next=next_path
         )
     auth.login_session(signed_in)
-    return redirect(next_path or url_for("pages.facilities"))
+    return redirect(next_path or url_for("pages.home"))
 
 
 @bp.route("/signup", methods=["GET", "POST"])
@@ -293,7 +328,7 @@ def signup() -> ResponseReturnValue:
     if result.session is None:  # confirmations on (production): no session yet
         return render_template("login.html", notice_key="auth.confirm_email")
     auth.login_session(result.session)
-    return redirect(url_for("pages.facilities"))
+    return redirect(url_for("pages.home"))
 
 
 @bp.route("/logout", methods=["POST"])

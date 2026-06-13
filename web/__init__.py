@@ -39,12 +39,15 @@ _DEV_SECRET_KEY = "dev-only-session-key-not-for-production"  # noqa: S105
 # shell (a service worker must install before login), and the language toggle.
 _PUBLIC_ENDPOINTS = frozenset(
     {
+        "pages.home",
         "pages.login",
         "pages.signup",
         "pages.service_worker",
         "pages.manifest",
         "pages.offline",
         "pages.set_language",
+        "pages.robots_txt",
+        "pages.sitemap_xml",
         "static",
     }
 )
@@ -110,6 +113,12 @@ def create_app(dsn: str | None = None) -> Flask:
         "SUPABASE_ANON_KEY", _LOCAL_ANON_KEY
     )
     app.secret_key = os.environ.get("SECRET_KEY", _DEV_SECRET_KEY)
+    # The one public hostname the site answers on. Production sets
+    # CANONICAL_HOST=off-on-duty.com; every other host (www, the *.onrender.com
+    # platform URL) is funnelled to it so search engines index a single address
+    # instead of treating www/apex/onrender as duplicate content. Unset locally
+    # → no canonicalisation (dev runs on 127.0.0.1).
+    app.config["CANONICAL_HOST"] = os.environ.get("CANONICAL_HOST") or None
     app.permanent_session_lifetime = auth.SESSION_LIFETIME
     # Tests may disable the login wall; OWNER_ID is then the acting account
     # (mirrors CSRF_PROTECT below). Both are always ON for a real run.
@@ -120,6 +129,32 @@ def create_app(dsn: str | None = None) -> Flask:
     app.config.setdefault("CSRF_PROTECT", True)
     app.teardown_appcontext(close_connection)
     app.register_blueprint(bp)
+
+    @app.before_request
+    def _canonical_host_redirect() -> WerkzeugResponse | None:
+        """Send every request to the one canonical host (the custom-domain task).
+
+        Registered first, so canonicalisation happens before the login wall. A
+        GET/HEAD arriving on any public alias — ``www.`` most importantly — is
+        301-redirected to ``CANONICAL_HOST``, so Google ranks a single URL rather
+        than splitting signal across www/apex. Two deliberate exemptions:
+
+        * Only **GET/HEAD** redirect. A 301 on a POST would drop the form body;
+          in normal use a write only ever leaves an already-canonical page.
+        * The platform ``*.onrender.com`` host is **left alone** — Render's
+          internal health check rides on it and a redirect there can fail the
+          check and block a deploy. It is instead kept out of search results
+          with a ``noindex`` header (see :func:`_security_headers`).
+        """
+        canonical = app.config["CANONICAL_HOST"]
+        if not canonical or request.method not in ("GET", "HEAD"):
+            return None
+        host = request.host.split(":", 1)[0].lower()  # drop any :port
+        if host == canonical or host.endswith(".onrender.com"):
+            return None
+        query = request.query_string.decode("latin-1")
+        target = f"https://{canonical}{request.path}" + (f"?{query}" if query else "")
+        return redirect(target, code=301)
 
     @app.before_request
     def _origin_and_csrf_guard() -> None:
@@ -177,12 +212,27 @@ def create_app(dsn: str | None = None) -> Flask:
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
         response.headers.setdefault("Content-Security-Policy", _CSP)
+        # A response served from any non-canonical host — the *.onrender.com
+        # platform URL chiefly (www is already 301'd away on GET above) — must
+        # not compete with off-on-duty.com in search results.
+        canonical = app.config["CANONICAL_HOST"]
+        if canonical and request.host.split(":", 1)[0].lower() != canonical:
+            response.headers.setdefault("X-Robots-Tag", "noindex")
         return response
 
     @app.context_processor
     def _inject_template_globals() -> dict[str, object]:
-        """Expose the CSRF token and the i18n helpers to every template."""
+        """Expose the CSRF token, i18n helpers, and canonical URLs to templates."""
         lang = getattr(g, "lang", i18n.DEFAULT_LANG)
+        # Absolute base for canonical/OG/sitemap URLs: the canonical host in
+        # production, else whatever host this request came in on (so dev and
+        # preview deploys still emit correct, self-referential links).
+        canonical_host = app.config["CANONICAL_HOST"]
+        site_url = (
+            f"https://{canonical_host}"
+            if canonical_host
+            else request.url_root.rstrip("/")
+        )
         return {
             "csrf_token": lambda: getattr(g, "csrf_token", ""),
             "t": lambda key: i18n.translate(key, lang),
@@ -191,6 +241,8 @@ def create_app(dsn: str | None = None) -> Flask:
             # Signed-in state for the chrome (logout button, account email).
             "logged_in": getattr(g, "owner_id", None) is not None,
             "account_email": auth.current_email(),
+            "site_url": site_url,
+            "canonical_url": site_url + request.path,
         }
 
     return app

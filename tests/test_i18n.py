@@ -21,8 +21,10 @@ def test_day_names_cover_the_week_in_every_language() -> None:
 
 
 def test_translate_prefers_language_then_english_then_key() -> None:
-    assert i18n.translate("nav.brand", "af") == "Roosters"
-    assert i18n.translate("nav.brand", "zz") == "Rosters"  # unknown lang → English
+    # Uses a key whose languages genuinely differ (the brand name is the same in
+    # both, so it can't demonstrate language preference).
+    assert i18n.translate("lang.label", "af") == "Taal"
+    assert i18n.translate("lang.label", "zz") == "Language"  # unknown lang → English
     assert i18n.translate("no.such.key", "en") == "no.such.key"  # unknown key → key
 
 

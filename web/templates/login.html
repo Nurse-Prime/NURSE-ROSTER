@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ t('auth.login.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
 {% block content %}
   <h1>{{ t('auth.login.title') }}</h1>
 
