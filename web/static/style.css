@@ -474,6 +474,28 @@ thead .name-col {
 
 .action-bar {
   margin-top: 1.2rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* Success/info confirmation after an action (Flask flash). role="status" so a
+ * screen reader announces it. Sits at the top of <main>, above the page. */
+.flash {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  margin-bottom: var(--space-4);
+  font-weight: 600;
+}
+
+.flash-success {
+  background: #e7f4ea;
+  color: #1f6b3a; /* ~7:1 on the green tint — comfortably AA */
+}
+
+.flash-info {
+  background: var(--color-info-bg);
+  color: var(--blue-800);
 }
 
 .section-head {
@@ -593,7 +615,7 @@ thead .name-col {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 1.9rem;
+  min-height: 44px; /* WCAG/HIG minimum touch target */
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   font-size: 0.72rem;

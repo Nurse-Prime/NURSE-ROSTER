@@ -242,6 +242,30 @@ def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
 
 
+def test_add_nurse_shows_success_message(client: FlaskClient) -> None:
+    # System Visibility / Feedback: a saved action confirms itself, it doesn't go
+    # silent. Following the redirect renders the flashed success banner.
+    resp = client.post(
+        "/facility/Aranos/team/add",
+        data={"nurse_name": "Flash Nurse", "rank": "EN"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "Nurse added" in resp.get_data(as_text=True)
+
+
+def test_forms_offer_an_exit(client: FlaskClient) -> None:
+    # User Control: every form has an obvious way out, not just a submit button.
+    for path in (
+        "/facility/new",
+        "/facility/Aranos/team/add",
+        "/facility/Aranos/team/SRN1/edit",
+        "/facility/Aranos/settings",
+    ):
+        body = client.get(path).get_data(as_text=True)
+        assert "Cancel" in body or "back-link" in body, f"no exit on {path}"
+
+
 def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
     # "SRN1" is already on the team — friendly message, no crash.
     resp = client.post(
