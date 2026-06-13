@@ -190,6 +190,24 @@ def save_facility(
     return facility_id
 
 
+def update_facility_config(
+    conn: Connection, facility_id: int, config: FacilityConfig
+) -> None:
+    """Update a facility's editable coverage settings (target + floor).
+
+    Only the two coverage columns exist to change — the legal envelope is never a
+    facility column (see the migration's B1 note), so there is structurally no way
+    for this (or any settings screen) to weaken the law. Raises ``KeyError`` if the
+    facility is unknown.
+    """
+    cursor = conn.execute(
+        "UPDATE facility SET coverage_target = %s, coverage_floor = %s WHERE id = %s",
+        (config.coverage_target, config.coverage_floor, facility_id),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"no facility with id {facility_id}")
+
+
 def add_nurse(conn: Connection, facility_id: int, nurse: Nurse) -> None:
     """Add one nurse to an existing facility (how a team is built incrementally).
 

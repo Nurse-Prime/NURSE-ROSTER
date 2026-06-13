@@ -70,5 +70,10 @@
       <span class="tile-label">{{ t('saved_weeks.heading') }}</span>
       <span class="tile-meta">{{ weeks | length }} {{ t('saved_weeks.count') }}</span>
     </a>
+    <a class="tile" href="{{ url_for('pages.settings', name=facility.name) }}">
+      <span class="tile-ico" aria-hidden="true">{{ icon('sliders', 24) }}</span>
+      <span class="tile-label">{{ t('settings.title') }}</span>
+      <span class="tile-meta">{{ t('settings.tile_meta') }}</span>
+    </a>
   </div>
 {% endblock %}

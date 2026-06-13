@@ -344,21 +344,62 @@ def facility_new() -> ResponseReturnValue:
 
     if not name:
         return reshow(i18n.translate("error.enter_name", g.lang))
-    try:
-        target_n, floor_n = int(target), int(floor)
-    except ValueError:
-        return reshow(i18n.translate("error.numbers_whole", g.lang))
-    if floor_n < 1:
-        return reshow(i18n.translate("error.floor_min", g.lang))
-    if floor_n > target_n:
-        return reshow(i18n.translate("error.floor_gt_target", g.lang))
-
-    config = FacilityConfig(coverage_target=target_n, coverage_floor=floor_n)
+    config, error = _parse_coverage(target, floor)
+    if config is None:
+        return reshow(error or "")
     try:
         store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
     return redirect(url_for("pages.facility", name=name))
+
+
+@bp.route("/facility/<name>/settings", methods=["GET", "POST"])
+def settings(name: str) -> ResponseReturnValue:
+    """Edit a facility's coverage settings (target + floor).
+
+    Only the editable coverage numbers live here. The legal envelope (hour cap,
+    max consecutive days) is fixed in code and has no field — there is deliberately
+    no settings path that can store a weakened law (B1), mirroring facility_new.
+    """
+    fac = _load_facility_or_404(name)
+    if request.method != "POST":
+        return render_template(
+            "settings.html",
+            facility=fac,
+            target=fac.config.coverage_target,
+            floor=fac.config.coverage_floor,
+        )
+
+    target = request.form.get("target", "").strip()
+    floor = request.form.get("floor", "").strip()
+    config, error = _parse_coverage(target, floor)
+    if config is None:
+        return render_template(
+            "settings.html", facility=fac, error=error, target=target, floor=floor
+        )
+    store.update_facility_config(get_connection(), fac.id, config)
+    return redirect(url_for("pages.facility", name=name))
+
+
+def _parse_coverage(
+    target: str, floor: str
+) -> tuple[FacilityConfig | None, str | None]:
+    """Validate the editable coverage settings, the one place those rules live.
+
+    Returns ``(config, None)`` when valid, or ``(None, error_message)`` — the floor
+    must be a whole number ≥ 1 and never exceed the target. Used by both facility
+    creation and the settings screen so the rule has a single source of truth.
+    """
+    try:
+        target_n, floor_n = int(target), int(floor)
+    except ValueError:
+        return None, i18n.translate("error.numbers_whole", g.lang)
+    if floor_n < 1:
+        return None, i18n.translate("error.floor_min", g.lang)
+    if floor_n > target_n:
+        return None, i18n.translate("error.floor_gt_target", g.lang)
+    return FacilityConfig(coverage_target=target_n, coverage_floor=floor_n), None
 
 
 @bp.route("/facility/<name>/team/add", methods=["GET", "POST"])

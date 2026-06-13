@@ -63,6 +63,21 @@ def test_carry_over_streaks_unknown_facility_raises(conn: store.Connection) -> N
         store.set_carry_over_streaks(conn, 999, {"X": 1})
 
 
+def test_update_facility_config_round_trips(conn: store.Connection) -> None:
+    """The editable coverage settings can be changed and reload exactly."""
+    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
+    store.update_facility_config(
+        conn, fid, FacilityConfig(coverage_target=5, coverage_floor=2)
+    )
+    reloaded = store.load_facility(conn, fid).config
+    assert reloaded == FacilityConfig(coverage_target=5, coverage_floor=2)
+
+
+def test_update_facility_config_unknown_facility_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.update_facility_config(conn, 999, FacilityConfig())
+
+
 def test_save_then_load_round_trips(conn: store.Connection) -> None:
     """A saved facility reloads with the identical config and team."""
     config = FacilityConfig(coverage_target=4, coverage_floor=3)

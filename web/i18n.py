@@ -247,6 +247,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Stel verlede week se diens",
     },
     "action.back": {"en": "Back", "af": "Terug"},
+    # --- settings ---
+    "settings.title": {"en": "Settings", "af": "Instellings"},
+    "settings.tile_meta": {"en": "Coverage", "af": "Dekking"},
+    "action.save_settings": {"en": "Save settings", "af": "Stoor instellings"},
     "generate.working": {"en": "Generating roster…", "af": "Rooster word geskep…"},
     "generate.working_hint": {
         "en": "This can take up to a minute. Please keep this page open.",

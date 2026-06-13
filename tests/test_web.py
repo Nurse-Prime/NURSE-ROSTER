@@ -658,3 +658,42 @@ def test_carry_over_post_ignored_when_locked(client: FlaskClient) -> None:
     # has closed); it just returns the page, never a 500.
     resp = client.post("/facility/Aranos/carry-over", data={"worked": ["RN1|5"]})
     assert resp.status_code == 200
+
+
+# --- C2: facility settings ---------------------------------------------------
+
+
+def test_hub_links_to_settings(client: FlaskClient) -> None:
+    assert "/facility/Aranos/settings" in client.get("/facility/Aranos").get_data(
+        as_text=True
+    )
+
+
+def test_settings_form_shows_current_coverage(dsn: str) -> None:
+    conn = store.connect(dsn)
+    store.save_facility(
+        conn, OWNER, "F", FacilityConfig(coverage_target=5, coverage_floor=2), []
+    )
+    body = _client_for(dsn).get("/facility/F/settings").get_data(as_text=True)
+    assert 'value="5"' in body and 'value="2"' in body
+
+
+def test_settings_post_updates_coverage(dsn: str) -> None:
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post(
+        "/facility/Fresh/settings", data={"target": "6", "floor": "2"}
+    )
+    assert resp.status_code == 302
+    assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig(
+        coverage_target=6, coverage_floor=2
+    )
+
+
+def test_settings_rejects_floor_above_target(dsn: str) -> None:
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post(
+        "/facility/Fresh/settings", data={"target": "3", "floor": "5"}
+    )
+    assert resp.status_code == 200  # re-shown with an error, not saved
+    # The stored config is unchanged (still the default).
+    assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig()
