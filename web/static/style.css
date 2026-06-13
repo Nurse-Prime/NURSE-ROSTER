@@ -521,6 +521,58 @@ thead .name-col {
   display: none;
 }
 
+/* "Generating…" cover shown during the synchronous solve (generate.html). */
+.gen-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 32, 0.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: var(--space-4);
+}
+
+.gen-overlay[hidden] {
+  display: none;
+}
+
+.gen-overlay__box {
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-8) var(--space-6);
+  max-width: 320px;
+  width: 100%;
+  text-align: center;
+  box-shadow: 0 10px 40px rgba(15, 23, 32, 0.25);
+}
+
+.gen-overlay__title {
+  margin: var(--space-4) 0 var(--space-2);
+  font-weight: 600;
+}
+
+.gen-overlay__hint {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.spinner {
+  width: 36px;
+  height: 36px;
+  margin: 0 auto;
+  border: 3px solid var(--color-primary-tint);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .sheet {
   width: 100%;
   max-width: 480px;

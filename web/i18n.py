@@ -207,6 +207,11 @@ _CATALOG: dict[str, dict[str, str]] = {
             "agtereenvolgens geskeduleer word nie."
         ),
     },
+    "generate.working": {"en": "Generating roster…", "af": "Rooster word geskep…"},
+    "generate.working_hint": {
+        "en": "This can take up to a minute. Please keep this page open.",
+        "af": "Dit kan tot 'n minuut neem. Hou asseblief hierdie bladsy oop.",
+    },
     "generate.anyone_off": {"en": "Anyone off?", "af": "Iemand af?"},
     "generate.optional": {"en": "(optional)", "af": "(opsioneel)"},
     "generate.tap_help": {

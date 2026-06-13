@@ -228,7 +228,9 @@ Production runs on **Render** (Web Service) against the **hosted Supabase**
 project — completely separate from local dev (which uses the local stack).
 
 - **Build command:** `pip install -r requirements.txt`
-- **Start command:** `gunicorn "web:create_app()"` (binds Render's `PORT`)
+- **Start command:** `gunicorn -c gunicorn.conf.py "web:create_app()"` (binds
+  Render's `PORT`; sets a 120s worker timeout so a legitimate ~30s solve is never
+  killed mid-request — see `gunicorn.conf.py`)
 - **Python version:** pinned by `.python-version`
 - **Environment variables** (Render → service → Environment): `ENV=production`,
   `SECRET_KEY`, `DATABASE_URL` (the **Session pooler** URI — the direct
