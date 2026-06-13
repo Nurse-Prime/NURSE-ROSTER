@@ -1,0 +1,4746 @@
+[
+  {
+    "name": "!Karas Regional Health Office",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "11970"
+  },
+  {
+    "name": "!Nami#nus District Health Office",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "12006"
+  },
+  {
+    "name": "#BeFree Youth Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "TM001"
+  },
+  {
+    "name": "#BeFree Youth Clinic Outreach",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "TM016"
+  },
+  {
+    "name": "#BeFree Youth Clinic PHC",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "TM017"
+  },
+  {
+    "name": "African TCM Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10294"
+  },
+  {
+    "name": "Aib Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okahandja",
+    "ownership": "Public",
+    "code": "10528"
+  },
+  {
+    "name": "Alpha Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Private",
+    "code": "10491"
+  },
+  {
+    "name": "Amarika Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10416"
+  },
+  {
+    "name": "Amilema Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10492"
+  },
+  {
+    "name": "Aminuis Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10400"
+  },
+  {
+    "name": "Anamulenge Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10417"
+  },
+  {
+    "name": "Andara Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10554"
+  },
+  {
+    "name": "Andara District Data",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "TM002"
+  },
+  {
+    "name": "Andara District Health Office",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "11996"
+  },
+  {
+    "name": "Andara District Hospital",
+    "type": "Hospital",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10234"
+  },
+  {
+    "name": "Anichab Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10335"
+  },
+  {
+    "name": "Anker Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10336"
+  },
+  {
+    "name": "Anne's Baby Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10295"
+  },
+  {
+    "name": "Arandis Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10133"
+  },
+  {
+    "name": "Arandis New Clinic Site",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "12172"
+  },
+  {
+    "name": "Aranos Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Aranos",
+    "ownership": "Public",
+    "code": "10182"
+  },
+  {
+    "name": "Aranos District Health Office",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Aranos",
+    "ownership": "Public",
+    "code": "11997"
+  },
+  {
+    "name": "Aranos Health Centre",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Aranos",
+    "ownership": "Public",
+    "code": "10183"
+  },
+  {
+    "name": "Ariamsvlei Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10205"
+  },
+  {
+    "name": "Aroab Health Centre",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10206"
+  },
+  {
+    "name": "Aus Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "10207"
+  },
+  {
+    "name": "Aussenker Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10208"
+  },
+  {
+    "name": "Badenhorst Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10517"
+  },
+  {
+    "name": "Baramasoni Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10235"
+  },
+  {
+    "name": "Batubaja Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10101"
+  },
+  {
+    "name": "Baumgartsbrunn Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10296"
+  },
+  {
+    "name": "Bergsig Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10337"
+  },
+  {
+    "name": "Bernard North Camp New Start Centre",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "10298"
+  },
+  {
+    "name": "Berseba Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10209"
+  },
+  {
+    "name": "Bethanien Health Centre",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10210"
+  },
+  {
+    "name": "Bethesda Medical Centre",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10297"
+  },
+  {
+    "name": "Biro Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10236"
+  },
+  {
+    "name": "Bismarck Health Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10135"
+  },
+  {
+    "name": "Blouberg Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "12236"
+  },
+  {
+    "name": "Borderpost Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10568"
+  },
+  {
+    "name": "Brukaros Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10211"
+  },
+  {
+    "name": "Bukalo Health Centre",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10102"
+  },
+  {
+    "name": "Bunya Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10237"
+  },
+  {
+    "name": "Cadilu Fishing Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10136"
+  },
+  {
+    "name": "Care Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10320"
+  },
+  {
+    "name": "Central Business District New Start Centre",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "10299"
+  },
+  {
+    "name": "Central Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10301"
+  },
+  {
+    "name": "Chetto Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10103"
+  },
+  {
+    "name": "Chinchimani Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10104"
+  },
+  {
+    "name": "Choi Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10105"
+  },
+  {
+    "name": "Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Private",
+    "code": "10138"
+  },
+  {
+    "name": "Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Private",
+    "code": "10544"
+  },
+  {
+    "name": "Coastal Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10137"
+  },
+  {
+    "name": "Coblenz Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10518"
+  },
+  {
+    "name": "Community Health Services",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "10560"
+  },
+  {
+    "name": "Corridor Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10401"
+  },
+  {
+    "name": "Council of Churches in Namibia New Start Cent",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "10300"
+  },
+  {
+    "name": "Daan Viljoen Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10212"
+  },
+  {
+    "name": "Daktari Rehab Centre",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Private",
+    "code": "10519"
+  },
+  {
+    "name": "DAPP Outapi",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "NGO",
+    "code": "12187"
+  },
+  {
+    "name": "De Lange Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10238"
+  },
+  {
+    "name": "Divundu Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10239"
+  },
+  {
+    "name": "Divundu Correctional Facility",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "12175"
+  },
+  {
+    "name": "Donkerhoek Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10302"
+  },
+  {
+    "name": "Dordabis Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10303"
+  },
+  {
+    "name": "Dr Craven Consulting",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Private",
+    "code": "12168"
+  },
+  {
+    "name": "Dr Gabi Consulting",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Private",
+    "code": "10637"
+  },
+  {
+    "name": "Dr Ihemba Consulting",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Private",
+    "code": "10633"
+  },
+  {
+    "name": "Dr Opperman Consulting",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Private",
+    "code": "10628"
+  },
+  {
+    "name": "Dr. Jia Fan (T.C.M.) Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10304"
+  },
+  {
+    "name": "Dr. Sam Nuyoma Health Centre",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10139"
+  },
+  {
+    "name": "DRC Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "FBO",
+    "code": "10630"
+  },
+  {
+    "name": "Drs. Olivier Partners Health Centre",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Private",
+    "code": "10184"
+  },
+  {
+    "name": "Edundja Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10364"
+  },
+  {
+    "name": "Eendombe Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10418"
+  },
+  {
+    "name": "Eengolo Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10419"
+  },
+  {
+    "name": "Eenhana Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10365"
+  },
+  {
+    "name": "Eenhana District Health Office",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "11998"
+  },
+  {
+    "name": "Eenhana District Hospital",
+    "type": "Hospital",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10366"
+  },
+  {
+    "name": "Eenhana New Start Centre",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "NGO",
+    "code": "10367"
+  },
+  {
+    "name": "Ehafo Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "10470"
+  },
+  {
+    "name": "Eheke Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "10471"
+  },
+  {
+    "name": "Eheke Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "30004"
+  },
+  {
+    "name": "Eiseb Block Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10402"
+  },
+  {
+    "name": "Ekamba Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10472"
+  },
+  {
+    "name": "Ekoka Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "10368"
+  },
+  {
+    "name": "Elavi Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "12216"
+  },
+  {
+    "name": "Elim Health Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "FBO",
+    "code": "10420"
+  },
+  {
+    "name": "Elizabeth Bay Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "10213"
+  },
+  {
+    "name": "Elizabeth Nepemba Correctional Facility",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "12176"
+  },
+  {
+    "name": "Elombe Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10493"
+  },
+  {
+    "name": "Eloolo Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "12218"
+  },
+  {
+    "name": "Eluwa Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10473"
+  },
+  {
+    "name": "Endola Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10369"
+  },
+  {
+    "name": "Engela Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10370"
+  },
+  {
+    "name": "Engela District Health Office",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "11999"
+  },
+  {
+    "name": "Engela District Hospital",
+    "type": "Hospital",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10371"
+  },
+  {
+    "name": "Engela WBCG Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "NGO",
+    "code": "12186"
+  },
+  {
+    "name": "Enkono Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10474"
+  },
+  {
+    "name": "Epako Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10403"
+  },
+  {
+    "name": "Epembe Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10372"
+  },
+  {
+    "name": "Epinga Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10373"
+  },
+  {
+    "name": "Epoko Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10421"
+  },
+  {
+    "name": "Epukiro Post 3 Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10404"
+  },
+  {
+    "name": "Epupa Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10338"
+  },
+  {
+    "name": "Erago Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Ncamangoro",
+    "ownership": "Public",
+    "code": "10555"
+  },
+  {
+    "name": "Erongo Imaging Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10140"
+  },
+  {
+    "name": "Erongo Regional Health Office",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "11968"
+  },
+  {
+    "name": "Erwee Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10339"
+  },
+  {
+    "name": "Etale Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10141"
+  },
+  {
+    "name": "Etanga Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10340"
+  },
+  {
+    "name": "Etilyasa Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10422"
+  },
+  {
+    "name": "Etoto Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10341"
+  },
+  {
+    "name": "Etunda Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "12245"
+  },
+  {
+    "name": "Eudafano Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10374"
+  },
+  {
+    "name": "Eunda Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10423"
+  },
+  {
+    "name": "Evaristus Shikongo Correctional Facility",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "12235"
+  },
+  {
+    "name": "Eya Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10429"
+  },
+  {
+    "name": "Fransfontein Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10342"
+  },
+  {
+    "name": "Gabis Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10553"
+  },
+  {
+    "name": "Gam Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10520"
+  },
+  {
+    "name": "Gcaruhwa Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10240"
+  },
+  {
+    "name": "Gcwatjinga Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10241"
+  },
+  {
+    "name": "Gendor Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10142"
+  },
+  {
+    "name": "Gibeon Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10185"
+  },
+  {
+    "name": "Gobabis Correctional Facility",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "12324"
+  },
+  {
+    "name": "Gobabis District Health Office",
+    "type": "Health Centre",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "12000"
+  },
+  {
+    "name": "Gobabis District Hospital",
+    "type": "Hospital",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10406"
+  },
+  {
+    "name": "Gobabis Health Centre",
+    "type": "Health Centre",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10405"
+  },
+  {
+    "name": "Gochas Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Aranos",
+    "ownership": "Public",
+    "code": "10186"
+  },
+  {
+    "name": "Good Health Medical Health Centre",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Private",
+    "code": "10106"
+  },
+  {
+    "name": "Groot Aub Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10305"
+  },
+  {
+    "name": "Grootfontein Correctional Facility",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "12182"
+  },
+  {
+    "name": "Grootfontein District Health Office",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "12001"
+  },
+  {
+    "name": "Grootfontein District Hospital",
+    "type": "Hospital",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10522"
+  },
+  {
+    "name": "Grootfontein Medi Health Centre",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Private",
+    "code": "10626"
+  },
+  {
+    "name": "Grootfontein Poly Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10521"
+  },
+  {
+    "name": "Grootfontein Private Hospital",
+    "type": "Hospital",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Private",
+    "code": "10523"
+  },
+  {
+    "name": "Guinas Health Centre",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "31008"
+  },
+  {
+    "name": "HAART Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10552"
+  },
+  {
+    "name": "Hakahana Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10306"
+  },
+  {
+    "name": "Hakhaseb Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10144"
+  },
+  {
+    "name": "Hamukoto Wakapa Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10565"
+  },
+  {
+    "name": "Hangana Seafood Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10145"
+  },
+  {
+    "name": "Hansa Brauerei Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Private",
+    "code": "10146"
+  },
+  {
+    "name": "Hardap Prison Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10187"
+  },
+  {
+    "name": "Hardap Regional Health Office",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "11969"
+  },
+  {
+    "name": "Harnas Lifeline Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "NGO",
+    "code": "10407"
+  },
+  {
+    "name": "Health 4 You Primary Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10307"
+  },
+  {
+    "name": "Hedimbi Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10572"
+  },
+  {
+    "name": "Henties Bay Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10147"
+  },
+  {
+    "name": "Highland Primary Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10308"
+  },
+  {
+    "name": "Hoachanas Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10189"
+  },
+  {
+    "name": "Hope Medical Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Private",
+    "code": "10570"
+  },
+  {
+    "name": "Hyperbalic Oxygen Treatment Centre",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10148"
+  },
+  {
+    "name": "HZH Private Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Private",
+    "code": "10242"
+  },
+  {
+    "name": "Ibbu Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10107"
+  },
+  {
+    "name": "Iipanddayamiti Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10424"
+  },
+  {
+    "name": "Ilyateko Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10425"
+  },
+  {
+    "name": "Impalila Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10108"
+  },
+  {
+    "name": "Indira Gandhi Health Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10426"
+  },
+  {
+    "name": "Isize Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10109"
+  },
+  {
+    "name": "Itomba Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10110"
+  },
+  {
+    "name": "Kabbe Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10111"
+  },
+  {
+    "name": "Kaenda Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "12246"
+  },
+  {
+    "name": "Kaisosi Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10243"
+  },
+  {
+    "name": "Kalkfeld Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10524"
+  },
+  {
+    "name": "Kalkrand Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10190"
+  },
+  {
+    "name": "Kamanjab Health Centre",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "10343"
+  },
+  {
+    "name": "Kandjara Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10244"
+  },
+  {
+    "name": "Kangongo Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10245"
+  },
+  {
+    "name": "Kanono Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10112"
+  },
+  {
+    "name": "Kapako Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10246"
+  },
+  {
+    "name": "Kapia Health Center",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "12243"
+  },
+  {
+    "name": "Kapupahedi Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10247"
+  },
+  {
+    "name": "Karasburg Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10214"
+  },
+  {
+    "name": "Karasburg District Health Office",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "12002"
+  },
+  {
+    "name": "Karasburg District Hospital",
+    "type": "Hospital",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10215"
+  },
+  {
+    "name": "Karibib Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10549"
+  },
+  {
+    "name": "Karukuta Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10248"
+  },
+  {
+    "name": "Kasheshe Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10113"
+  },
+  {
+    "name": "Katere Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10249"
+  },
+  {
+    "name": "Katima District Hospital",
+    "type": "Hospital",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10114"
+  },
+  {
+    "name": "Katima Family Practice",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Private",
+    "code": "10627"
+  },
+  {
+    "name": "Katima Medical Centre",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Private",
+    "code": "10632"
+  },
+  {
+    "name": "Katima Mulilo Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10115"
+  },
+  {
+    "name": "Katima Mulilo District Health Office",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "12003"
+  },
+  {
+    "name": "Katima Mulilo NAPPA Youth Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10123"
+  },
+  {
+    "name": "Katima Mulilo NRCS",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "NGO",
+    "code": "12174"
+  },
+  {
+    "name": "Katima Mulilo WBCG Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "NGO",
+    "code": "10548"
+  },
+  {
+    "name": "Katjinakatji Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10250"
+  },
+  {
+    "name": "Katutura Health Centre",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10309"
+  },
+  {
+    "name": "Katutura Intermediate Hospital",
+    "type": "Hospital",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10310"
+  },
+  {
+    "name": "Katutura Paediatric Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "12217"
+  },
+  {
+    "name": "Kavango East Regional Health Office",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "11971"
+  },
+  {
+    "name": "Kavango West Regional Health Office",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "11972"
+  },
+  {
+    "name": "Kayengona Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10251"
+  },
+  {
+    "name": "Keetmanshoop Correctional Facility",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "12180"
+  },
+  {
+    "name": "Keetmanshoop District Health Office",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "12004"
+  },
+  {
+    "name": "Keetmanshoop District Hospital",
+    "type": "Hospital",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10218"
+  },
+  {
+    "name": "Keetmanshoop NAPPA Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "NGO",
+    "code": "12221"
+  },
+  {
+    "name": "Keetmanshoop Private Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Private",
+    "code": "10216"
+  },
+  {
+    "name": "Keetmanshoop Tseiblaagte Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10217"
+  },
+  {
+    "name": "Khabuser Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10219"
+  },
+  {
+    "name": "Khomas Medical Center",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10312"
+  },
+  {
+    "name": "Khomas Regional Health Office",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "11973"
+  },
+  {
+    "name": "Khomasdal Health Centre",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10313"
+  },
+  {
+    "name": "Khorixas Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10344"
+  },
+  {
+    "name": "Khorixas District Health Office",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "12005"
+  },
+  {
+    "name": "Khorixas District Hospital",
+    "type": "Hospital",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10345"
+  },
+  {
+    "name": "Khorixas Private Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Private",
+    "code": "10562"
+  },
+  {
+    "name": "Klein Aub Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Public",
+    "code": "10191"
+  },
+  {
+    "name": "Koes Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10220"
+  },
+  {
+    "name": "Kombat Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10525"
+  },
+  {
+    "name": "Kuisebmund Health Centre",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10149"
+  },
+  {
+    "name": "Kunene Regional Health Office",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "11974"
+  },
+  {
+    "name": "Kuvukiland Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "12227"
+  },
+  {
+    "name": "Leonardville Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10408"
+  },
+  {
+    "name": "Linyanti Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10116"
+  },
+  {
+    "name": "Lisikili Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10117"
+  },
+  {
+    "name": "Lombard Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Private",
+    "code": "10494"
+  },
+  {
+    "name": "Luderitz Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "10222"
+  },
+  {
+    "name": "Luderitz Correctional Facility",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "12323"
+  },
+  {
+    "name": "Luderitz District Hospital",
+    "type": "Hospital",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "10221"
+  },
+  {
+    "name": "Lusese Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10118"
+  },
+  {
+    "name": "Mabushe Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10252"
+  },
+  {
+    "name": "Mafuta Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10132"
+  },
+  {
+    "name": "Mahenene Health Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10427"
+  },
+  {
+    "name": "Maltahohe Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10192"
+  },
+  {
+    "name": "Maltahohe Health Centre",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10193"
+  },
+  {
+    "name": "Mangetti Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10253"
+  },
+  {
+    "name": "Mangetti Dune Health Centre",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10526"
+  },
+  {
+    "name": "Mariental Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10194"
+  },
+  {
+    "name": "Mariental District Health Office",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "12007"
+  },
+  {
+    "name": "Mariental District Hospital",
+    "type": "Hospital",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10195"
+  },
+  {
+    "name": "Mashare Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10254"
+  },
+  {
+    "name": "Masokotwane Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10119"
+  },
+  {
+    "name": "Mavuluma Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10120"
+  },
+  {
+    "name": "Maxuilili Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "12214"
+  },
+  {
+    "name": "Mayara Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10255"
+  },
+  {
+    "name": "Mbalasinte Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10121"
+  },
+  {
+    "name": "Mbambi East Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10256"
+  },
+  {
+    "name": "Mbambi West Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10257"
+  },
+  {
+    "name": "Meatco Okahandja Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okahandja",
+    "ownership": "Private",
+    "code": "10527"
+  },
+  {
+    "name": "Med Medical Health Centre",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Private",
+    "code": "10158"
+  },
+  {
+    "name": "Medical Centre",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10328"
+  },
+  {
+    "name": "Medical Imaging Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Private",
+    "code": "10150"
+  },
+  {
+    "name": "Medixx Occupational Health Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10151"
+  },
+  {
+    "name": "Merlus Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10152"
+  },
+  {
+    "name": "Merromed Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10315"
+  },
+  {
+    "name": "Mile 10 Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10259"
+  },
+  {
+    "name": "Mile 30 Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10260"
+  },
+  {
+    "name": "Mondesa Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10635"
+  },
+  {
+    "name": "Mpora Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Ncamangoro",
+    "ownership": "Public",
+    "code": "10556"
+  },
+  {
+    "name": "Mpungu Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10261"
+  },
+  {
+    "name": "Muparara Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10262"
+  },
+  {
+    "name": "Mupini Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10263"
+  },
+  {
+    "name": "Mutjiku Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10264"
+  },
+  {
+    "name": "Muveve Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10265"
+  },
+  {
+    "name": "Muyako Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10122"
+  },
+  {
+    "name": "Namdeb Hospital",
+    "type": "Hospital",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Private",
+    "code": "10223"
+  },
+  {
+    "name": "Namibia Health Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Private",
+    "code": "10266"
+  },
+  {
+    "name": "Namibia Planned Parenthood Association",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "NGO",
+    "code": "10316"
+  },
+  {
+    "name": "Namibia Primary Health Care Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Private",
+    "code": "10495"
+  },
+  {
+    "name": "Namport Health Centre",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10154"
+  },
+  {
+    "name": "Nampower Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Private",
+    "code": "10428"
+  },
+  {
+    "name": "Namutoni Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "31010"
+  },
+  {
+    "name": "Nankudu Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10267"
+  },
+  {
+    "name": "Nankudu District Hospital",
+    "type": "Hospital",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10268"
+  },
+  {
+    "name": "Narraville Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10155"
+  },
+  {
+    "name": "Natural Health Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10317"
+  },
+  {
+    "name": "Navachab Gold Mine Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Private",
+    "code": "10156"
+  },
+  {
+    "name": "Ncamangoro District Health Office",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Ncamangoro",
+    "ownership": "Public",
+    "code": "12034"
+  },
+  {
+    "name": "Ncaute Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10269"
+  },
+  {
+    "name": "Ncuncuni Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10270"
+  },
+  {
+    "name": "Ndama Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10271"
+  },
+  {
+    "name": "Ndamono Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10496"
+  },
+  {
+    "name": "Ndilimani Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10475"
+  },
+  {
+    "name": "Ndonga Iinena Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10272"
+  },
+  {
+    "name": "Nepara Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10273"
+  },
+  {
+    "name": "Ngoma Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10124"
+  },
+  {
+    "name": "Ngweze Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10125"
+  },
+  {
+    "name": "NIMT Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10157"
+  },
+  {
+    "name": "Nkarapamwe Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10274"
+  },
+  {
+    "name": "Nkurenkuru District Health Office",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "12035"
+  },
+  {
+    "name": "Nkurenkuru Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10275"
+  },
+  {
+    "name": "Noordoewer Health Centre",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10224"
+  },
+  {
+    "name": "North Star Alliance Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "NGO",
+    "code": "10126"
+  },
+  {
+    "name": "Nyangana Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10277"
+  },
+  {
+    "name": "Nyangana District Health Office",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "12009"
+  },
+  {
+    "name": "Nyangana District Hospital",
+    "type": "Hospital",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10276"
+  },
+  {
+    "name": "Nzinze Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10278"
+  },
+  {
+    "name": "Ocnam Health Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10159"
+  },
+  {
+    "name": "Odibo Health Centre",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10375"
+  },
+  {
+    "name": "Odimbwa Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10430"
+  },
+  {
+    "name": "Ogongo Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10431"
+  },
+  {
+    "name": "Ohalushu Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10376"
+  },
+  {
+    "name": "Ohandungu Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10347"
+  },
+  {
+    "name": "Ohangwena Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10377"
+  },
+  {
+    "name": "Ohangwena NAPPA Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "NGO",
+    "code": "12184"
+  },
+  {
+    "name": "Ohangwena Regional Health Office",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "11975"
+  },
+  {
+    "name": "Ohaukelo Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10378"
+  },
+  {
+    "name": "Ohorongo Cement Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Private",
+    "code": "10529"
+  },
+  {
+    "name": "Oikokola Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "12319"
+  },
+  {
+    "name": "Okahandja District Health Office",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Okahandja",
+    "ownership": "Public",
+    "code": "12010"
+  },
+  {
+    "name": "Okahandja District Hospital",
+    "type": "Hospital",
+    "region": "Otjozondjupa",
+    "district": "Okahandja",
+    "ownership": "Public",
+    "code": "10530"
+  },
+  {
+    "name": "Okahao Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10433"
+  },
+  {
+    "name": "Okahao District Health Office",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "12011"
+  },
+  {
+    "name": "Okahao District Hospital",
+    "type": "Hospital",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10432"
+  },
+  {
+    "name": "Okahao Medical Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Private",
+    "code": "10434"
+  },
+  {
+    "name": "Okakarara Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10531"
+  },
+  {
+    "name": "Okakarara District Health Office",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "12012"
+  },
+  {
+    "name": "Okakarara District Hospital",
+    "type": "Hospital",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10532"
+  },
+  {
+    "name": "Okakarara Private Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Private",
+    "code": "10533"
+  },
+  {
+    "name": "Okaku Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "10476"
+  },
+  {
+    "name": "Okalongo Health Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10435"
+  },
+  {
+    "name": "Okamatapati Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10534"
+  },
+  {
+    "name": "Okambebe Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10379"
+  },
+  {
+    "name": "Okandjegedi Medical Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Private",
+    "code": "10477"
+  },
+  {
+    "name": "Okando Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10436"
+  },
+  {
+    "name": "Okangwati Health Centre",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10348"
+  },
+  {
+    "name": "Okankolo Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "31009"
+  },
+  {
+    "name": "Okankolo Health Centre",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10497"
+  },
+  {
+    "name": "Okarondu Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10535"
+  },
+  {
+    "name": "Okatana Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "30003"
+  },
+  {
+    "name": "Okatana Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10478"
+  },
+  {
+    "name": "Okathitu Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10437"
+  },
+  {
+    "name": "Okatope Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10380"
+  },
+  {
+    "name": "Okatseidhi Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10438"
+  },
+  {
+    "name": "Okaukamasheshe Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10479"
+  },
+  {
+    "name": "Okaukuejo Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10480"
+  },
+  {
+    "name": "Okombahe Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10160"
+  },
+  {
+    "name": "Okondjatu Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10536"
+  },
+  {
+    "name": "Okongo Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "10381"
+  },
+  {
+    "name": "Okongo District Health Office",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "12013"
+  },
+  {
+    "name": "Okongo District Hospital",
+    "type": "Hospital",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "10382"
+  },
+  {
+    "name": "Okongwe Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10161"
+  },
+  {
+    "name": "Okorusu Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10537"
+  },
+  {
+    "name": "Okuryangava Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10318"
+  },
+  {
+    "name": "Old Bagani Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10279"
+  },
+  {
+    "name": "Olukonda Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10498"
+  },
+  {
+    "name": "Olukonda Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "30009"
+  },
+  {
+    "name": "Olukula Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "10383"
+  },
+  {
+    "name": "Oluno Correctional Facility",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "12241"
+  },
+  {
+    "name": "Olupandu Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10439"
+  },
+  {
+    "name": "Oluteyi Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10440"
+  },
+  {
+    "name": "Olutsiidhi Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10441"
+  },
+  {
+    "name": "Omagalanga Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10442"
+  },
+  {
+    "name": "Omagano Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10481"
+  },
+  {
+    "name": "Omaheke Regional Health Office",
+    "type": "Health Centre",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "11976"
+  },
+  {
+    "name": "Omakange Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10443"
+  },
+  {
+    "name": "Omaruru Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10162"
+  },
+  {
+    "name": "Omaruru Correctional Facility",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "12189"
+  },
+  {
+    "name": "Omaruru District Health Office",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "12014"
+  },
+  {
+    "name": "Omaruru District Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10163"
+  },
+  {
+    "name": "Omaruru Maternity Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10638"
+  },
+  {
+    "name": "Omatako Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10538"
+  },
+  {
+    "name": "Omatjete Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10164"
+  },
+  {
+    "name": "Omauni Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "12318"
+  },
+  {
+    "name": "Ombili Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "12242"
+  },
+  {
+    "name": "Omboloka Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Okongo",
+    "ownership": "Public",
+    "code": "10385"
+  },
+  {
+    "name": "Ombombo Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10629"
+  },
+  {
+    "name": "Omega Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10280"
+  },
+  {
+    "name": "Omitara Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10409"
+  },
+  {
+    "name": "Omona Watjihozu Health Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10444"
+  },
+  {
+    "name": "Ompundja Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10482"
+  },
+  {
+    "name": "Omuhongo Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "12234"
+  },
+  {
+    "name": "Omundaungilo Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10386"
+  },
+  {
+    "name": "Omundudu Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "12185"
+  },
+  {
+    "name": "Omungwelume Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10387"
+  },
+  {
+    "name": "Omuntele Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10499"
+  },
+  {
+    "name": "Omusati Regional Health Office",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "11977"
+  },
+  {
+    "name": "Omuthitugwonyama Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10445"
+  },
+  {
+    "name": "Omuthiya Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "31005"
+  },
+  {
+    "name": "Omuthiya Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10500"
+  },
+  {
+    "name": "Omuthiya District Health Office",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "12015"
+  },
+  {
+    "name": "Omuthiya District Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10574"
+  },
+  {
+    "name": "Omuthiya District Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "31004"
+  },
+  {
+    "name": "Omuthiya NAPPA",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "NGO",
+    "code": "12244"
+  },
+  {
+    "name": "Omutundungu Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10446"
+  },
+  {
+    "name": "Onaanda Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10447"
+  },
+  {
+    "name": "Onakazizi Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10501"
+  },
+  {
+    "name": "Onamandongo Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10448"
+  },
+  {
+    "name": "Onamatanga Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10449"
+  },
+  {
+    "name": "Onambutu Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10388"
+  },
+  {
+    "name": "Onamishu Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10502"
+  },
+  {
+    "name": "Onamukulo Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10389"
+  },
+  {
+    "name": "Onamutayi Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10483"
+  },
+  {
+    "name": "Onandjokwe Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "12239"
+  },
+  {
+    "name": "Onandjokwe District Health Office",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "12016"
+  },
+  {
+    "name": "Onandjokwe District Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10503"
+  },
+  {
+    "name": "Onandjokwe Lutheran Intermediate Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Ondangwa",
+    "ownership": "FBO",
+    "code": "31001"
+  },
+  {
+    "name": "Onandjokwe NAPPA",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "NGO",
+    "code": "12247"
+  },
+  {
+    "name": "Onangolo Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10390"
+  },
+  {
+    "name": "Onanke Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10504"
+  },
+  {
+    "name": "Onawa Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10450"
+  },
+  {
+    "name": "Onayena Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "31006"
+  },
+  {
+    "name": "Onayena Health Centre",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10505"
+  },
+  {
+    "name": "Ondangwa District Health Office",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "12032"
+  },
+  {
+    "name": "Ondangwa Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "10484"
+  },
+  {
+    "name": "Ondangwa Lutheran Medical Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "FBO",
+    "code": "30006"
+  },
+  {
+    "name": "Ondangwa State Hospital",
+    "type": "Hospital",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "30007"
+  },
+  {
+    "name": "Onderombapa Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10410"
+  },
+  {
+    "name": "Ondobe Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10391"
+  },
+  {
+    "name": "Onekwaya Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10392"
+  },
+  {
+    "name": "Onesi Health Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10451"
+  },
+  {
+    "name": "Onethindi Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "30008"
+  },
+  {
+    "name": "Ongenga Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10393"
+  },
+  {
+    "name": "Ongha Health Centre",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "Public",
+    "code": "10394"
+  },
+  {
+    "name": "Ongongo Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10349"
+  },
+  {
+    "name": "Ongula yaNetanga Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10395"
+  },
+  {
+    "name": "Ongulumbashe Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10452"
+  },
+  {
+    "name": "Ongwari Consulting Room",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Private",
+    "code": "10634"
+  },
+  {
+    "name": "Ongwediva Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "30002"
+  },
+  {
+    "name": "Ongwediva Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10571"
+  },
+  {
+    "name": "Ongwediva Medipark",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Private",
+    "code": "30005"
+  },
+  {
+    "name": "Ongwediva Medipark Hospital",
+    "type": "Hospital",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Private",
+    "code": "10486"
+  },
+  {
+    "name": "Onheleiwa Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10453"
+  },
+  {
+    "name": "Oniipa Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "31007"
+  },
+  {
+    "name": "Onjuva Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "12240"
+  },
+  {
+    "name": "Onkani Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10454"
+  },
+  {
+    "name": "Onkumbula Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10506"
+  },
+  {
+    "name": "Ontananga Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10507"
+  },
+  {
+    "name": "Ontunda Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "12173"
+  },
+  {
+    "name": "Onyaanya Health Centre",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10509"
+  },
+  {
+    "name": "Onyuulaye Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10510"
+  },
+  {
+    "name": "Opuwo Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10350"
+  },
+  {
+    "name": "Opuwo District Health Office",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "12017"
+  },
+  {
+    "name": "Opuwo District Hospital",
+    "type": "Hospital",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10351"
+  },
+  {
+    "name": "Oranjemund Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Public",
+    "code": "10233"
+  },
+  {
+    "name": "Oranjemund PHC Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Private",
+    "code": "10225"
+  },
+  {
+    "name": "Orumana Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10352"
+  },
+  {
+    "name": "Oruvandjei Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10353"
+  },
+  {
+    "name": "Orwetoveni Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10539"
+  },
+  {
+    "name": "Oshaala Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10455"
+  },
+  {
+    "name": "Oshaango Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10396"
+  },
+  {
+    "name": "Oshakati District Health Office",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "12018"
+  },
+  {
+    "name": "Oshakati Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10487"
+  },
+  {
+    "name": "Oshakati Intermediate Hospital",
+    "type": "Hospital",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10488"
+  },
+  {
+    "name": "Oshakati State Hospital",
+    "type": "Hospital",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "30001"
+  },
+  {
+    "name": "Oshalongo Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "10573"
+  },
+  {
+    "name": "Oshana Regional Health Office",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "11978"
+  },
+  {
+    "name": "Oshandi Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10397"
+  },
+  {
+    "name": "Oshigambo Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Onandjokwe",
+    "ownership": "Public",
+    "code": "10511"
+  },
+  {
+    "name": "Oshikango New Start Centre",
+    "type": "Health Centre",
+    "region": "Ohangwena",
+    "district": "Engela",
+    "ownership": "NGO",
+    "code": "10398"
+  },
+  {
+    "name": "Oshikoto Regional Health Office",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Omuthiya",
+    "ownership": "Public",
+    "code": "11979"
+  },
+  {
+    "name": "Oshikuku District Health Office",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "12019"
+  },
+  {
+    "name": "Oshikuku St Martin District Hospital",
+    "type": "Hospital",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "FBO",
+    "code": "10456"
+  },
+  {
+    "name": "Oshikunde Clinic",
+    "type": "Clinic",
+    "region": "Ohangwena",
+    "district": "Eenhana",
+    "ownership": "Public",
+    "code": "10399"
+  },
+  {
+    "name": "Oshitudha Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10457"
+  },
+  {
+    "name": "Oshitutuma (St. Benedict) Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "FBO",
+    "code": "10458"
+  },
+  {
+    "name": "Oshivelo Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "10512"
+  },
+  {
+    "name": "Osire Health Centre",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10540"
+  },
+  {
+    "name": "Otamanzi Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10459"
+  },
+  {
+    "name": "Otavi Health Centre",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10541"
+  },
+  {
+    "name": "Othika Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10460"
+  },
+  {
+    "name": "Otjimanangombe Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10411"
+  },
+  {
+    "name": "Otjimbingwe Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10165"
+  },
+  {
+    "name": "Otjimuhaka Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10354"
+  },
+  {
+    "name": "Otjinene Health Centre",
+    "type": "Health Centre",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10412"
+  },
+  {
+    "name": "Otjituuo Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10542"
+  },
+  {
+    "name": "Otjiu Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10355"
+  },
+  {
+    "name": "Otjiwarongo District Health Office",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "12020"
+  },
+  {
+    "name": "Otjiwarongo District Hospital",
+    "type": "Hospital",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "10543"
+  },
+  {
+    "name": "Otjokavare Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10356"
+  },
+  {
+    "name": "Otjomuise Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10319"
+  },
+  {
+    "name": "Otjomuru Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "12232"
+  },
+  {
+    "name": "Otjondeka Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10357"
+  },
+  {
+    "name": "Otjozondjupa Regional Health Office",
+    "type": "Health Centre",
+    "region": "Otjozondjupa",
+    "district": "Otjiwarongo",
+    "ownership": "Public",
+    "code": "11980"
+  },
+  {
+    "name": "Otjozondu Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okahandja",
+    "ownership": "Public",
+    "code": "10563"
+  },
+  {
+    "name": "Otuani Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10358"
+  },
+  {
+    "name": "Ou Nick Health Centre",
+    "type": "Health Centre",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "10489"
+  },
+  {
+    "name": "Outapi Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10462"
+  },
+  {
+    "name": "Outapi District Health Office",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "12021"
+  },
+  {
+    "name": "Outapi District Hospital",
+    "type": "Hospital",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10461"
+  },
+  {
+    "name": "Outapi Medical Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Private",
+    "code": "10464"
+  },
+  {
+    "name": "Outapi NAPPA Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "NGO",
+    "code": "12223"
+  },
+  {
+    "name": "Outapi New Start Centre",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "NGO",
+    "code": "10463"
+  },
+  {
+    "name": "Outjo Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "10359"
+  },
+  {
+    "name": "Outjo District Health Office",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "12022"
+  },
+  {
+    "name": "Outjo District Hospital",
+    "type": "Hospital",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "10360"
+  },
+  {
+    "name": "Outjo Maternity Hospital",
+    "type": "Hospital",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "10564"
+  },
+  {
+    "name": "Ovitoto Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okahandja",
+    "ownership": "Public",
+    "code": "10545"
+  },
+  {
+    "name": "Packaging Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10153"
+  },
+  {
+    "name": "Park Primary Health Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10321"
+  },
+  {
+    "name": "PathCare Labs",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10636"
+  },
+  {
+    "name": "Patric Iyambo Police",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10322"
+  },
+  {
+    "name": "Pocket Beaches Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Private",
+    "code": "10226"
+  },
+  {
+    "name": "Polytechnic of Namibia Health Services",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10323"
+  },
+  {
+    "name": "Queen Sophia Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "12171"
+  },
+  {
+    "name": "Reho Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Private",
+    "code": "10196"
+  },
+  {
+    "name": "Rehoboth Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Public",
+    "code": "10197"
+  },
+  {
+    "name": "Rehoboth District Health Office",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Public",
+    "code": "12023"
+  },
+  {
+    "name": "Rehoboth ELCIN AIDS Program",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "FBO",
+    "code": "10200"
+  },
+  {
+    "name": "Rehoboth Health Centre",
+    "type": "Health Centre",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Public",
+    "code": "10198"
+  },
+  {
+    "name": "Rehoboth Private Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Private",
+    "code": "10199"
+  },
+  {
+    "name": "Rhino Park Primary Health Care Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10324"
+  },
+  {
+    "name": "Rietoog Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Public",
+    "code": "10201"
+  },
+  {
+    "name": "Riverside Medical Centre",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Private",
+    "code": "10631"
+  },
+  {
+    "name": "Robert Mugabe Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10325"
+  },
+  {
+    "name": "Roman Catholic Hospital",
+    "type": "Hospital",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "FBO",
+    "code": "10326"
+  },
+  {
+    "name": "Roschem Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Private",
+    "code": "10227"
+  },
+  {
+    "name": "Rosh Care Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Rosh Pinah",
+    "ownership": "Private",
+    "code": "10228"
+  },
+  {
+    "name": "Rosh Pinah Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Rosh Pinah",
+    "ownership": "Public",
+    "code": "10229"
+  },
+  {
+    "name": "Rosh Pinah District Health Office",
+    "type": "Health Centre",
+    "region": "!Karas",
+    "district": "Rosh Pinah",
+    "ownership": "Public",
+    "code": "12031"
+  },
+  {
+    "name": "Ruacana Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Outapi",
+    "ownership": "Public",
+    "code": "10465"
+  },
+  {
+    "name": "Rundu Child Line Life Line Centre",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "NGO",
+    "code": "12177"
+  },
+  {
+    "name": "Rundu Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10281"
+  },
+  {
+    "name": "Rundu District Health Office",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "12024"
+  },
+  {
+    "name": "Rundu District Hospital",
+    "type": "Intermediate Hospital",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10282"
+  },
+  {
+    "name": "Rundu NAPPA",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "NGO",
+    "code": "12224"
+  },
+  {
+    "name": "Rupara Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10283"
+  },
+  {
+    "name": "Sachona Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10127"
+  },
+  {
+    "name": "Sambyu Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10284"
+  },
+  {
+    "name": "Sangwali Health Centre",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10128"
+  },
+  {
+    "name": "Sauyemwa Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10285"
+  },
+  {
+    "name": "Schlip Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "Public",
+    "code": "10202"
+  },
+  {
+    "name": "Schuckmansburg Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10129"
+  },
+  {
+    "name": "Sedadic Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "!Nami#nus",
+    "ownership": "Private",
+    "code": "10230"
+  },
+  {
+    "name": "Sendingplaas Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10413"
+  },
+  {
+    "name": "Seringkop Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "12233"
+  },
+  {
+    "name": "Sesfontein Health Centre",
+    "type": "Health Centre",
+    "region": "Kunene",
+    "district": "Opuwo",
+    "ownership": "Public",
+    "code": "10362"
+  },
+  {
+    "name": "Sesheke Clinic",
+    "type": "Clinic",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10130"
+  },
+  {
+    "name": "Sesriem Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10551"
+  },
+  {
+    "name": "Shadikongoro Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10286"
+  },
+  {
+    "name": "Shamaturu Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Andara",
+    "ownership": "Public",
+    "code": "10287"
+  },
+  {
+    "name": "Sharukwe Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10288"
+  },
+  {
+    "name": "Sheetekela Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Oshikuku",
+    "ownership": "Public",
+    "code": "10466"
+  },
+  {
+    "name": "Shinyungwe Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10289"
+  },
+  {
+    "name": "Sibbinda Health Centre",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "10131"
+  },
+  {
+    "name": "Sikarosompo Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10290"
+  },
+  {
+    "name": "Southern Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10327"
+  },
+  {
+    "name": "Spangenberg Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10166"
+  },
+  {
+    "name": "Spitzkoppe Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10167"
+  },
+  {
+    "name": "St. Marys Rehoboth Hospital",
+    "type": "Hospital",
+    "region": "Hardap",
+    "district": "Rehoboth",
+    "ownership": "FBO",
+    "code": "10203"
+  },
+  {
+    "name": "Stampriet Clinic",
+    "type": "Clinic",
+    "region": "Hardap",
+    "district": "Mariental",
+    "ownership": "Public",
+    "code": "10204"
+  },
+  {
+    "name": "Swakopmund District Health Office",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "12025"
+  },
+  {
+    "name": "Swakopmund District Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10168"
+  },
+  {
+    "name": "Swakopmund Medical Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Private",
+    "code": "10169"
+  },
+  {
+    "name": "Swakopmund Prison Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10170"
+  },
+  {
+    "name": "Swamed Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10329"
+  },
+  {
+    "name": "Takawasa Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Rundu",
+    "ownership": "Public",
+    "code": "10291"
+  },
+  {
+    "name": "Tallismanus/Rietfontein Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10414"
+  },
+  {
+    "name": "Tamariskia Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Swakopmund",
+    "ownership": "Public",
+    "code": "10171"
+  },
+  {
+    "name": "Terrace Bay Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Khorixas",
+    "ownership": "Public",
+    "code": "10363"
+  },
+  {
+    "name": "Thaddeus Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "FBO",
+    "code": "10172"
+  },
+  {
+    "name": "Thomas Adam Sheya Clinic",
+    "type": "Clinic",
+    "region": "Kunene",
+    "district": "Outjo",
+    "ownership": "Public",
+    "code": "12237"
+  },
+  {
+    "name": "Tonateni New Start Site",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "NGO",
+    "code": "12179"
+  },
+  {
+    "name": "Tondoro Health Centre",
+    "type": "Health Centre",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10292"
+  },
+  {
+    "name": "Tsandi Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10468"
+  },
+  {
+    "name": "Tsandi District Health Office",
+    "type": "Health Centre",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "12026"
+  },
+  {
+    "name": "Tsandi District Hospital",
+    "type": "Hospital",
+    "region": "Omusati",
+    "district": "Tsandi",
+    "ownership": "Public",
+    "code": "10467"
+  },
+  {
+    "name": "Tses Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Keetmanshoop",
+    "ownership": "Public",
+    "code": "10231"
+  },
+  {
+    "name": "Tsintsabis Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "10513"
+  },
+  {
+    "name": "Tsumeb Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "31003"
+  },
+  {
+    "name": "Tsumeb Clinic",
+    "type": "Clinic",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "10514"
+  },
+  {
+    "name": "Tsumeb District Health Office",
+    "type": "Health Centre",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "12027"
+  },
+  {
+    "name": "Tsumeb District Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "10515"
+  },
+  {
+    "name": "Tsumeb District Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Public",
+    "code": "31002"
+  },
+  {
+    "name": "Tsumeb Private Hospital",
+    "type": "Hospital",
+    "region": "Oshikoto",
+    "district": "Tsumeb",
+    "ownership": "Private",
+    "code": "10516"
+  },
+  {
+    "name": "Tsumkwe Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Grootfontein",
+    "ownership": "Public",
+    "code": "10546"
+  },
+  {
+    "name": "Tubusis Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10173"
+  },
+  {
+    "name": "Uis Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Omaruru",
+    "ownership": "Public",
+    "code": "10174"
+  },
+  {
+    "name": "Uitkoms Clinic",
+    "type": "Clinic",
+    "region": "Otjozondjupa",
+    "district": "Okakarara",
+    "ownership": "Public",
+    "code": "10188"
+  },
+  {
+    "name": "UNAM Primary Health Care Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10330"
+  },
+  {
+    "name": "uru Clinic",
+    "type": "Clinic",
+    "region": "Kavango East",
+    "district": "Nyangana",
+    "ownership": "Public",
+    "code": "10258"
+  },
+  {
+    "name": "Usakos District Health Office",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "12028"
+  },
+  {
+    "name": "Usakos District Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Usakos",
+    "ownership": "Public",
+    "code": "10175"
+  },
+  {
+    "name": "Utuseb Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10176"
+  },
+  {
+    "name": "Uukwangula Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Oshakati",
+    "ownership": "Public",
+    "code": "30010"
+  },
+  {
+    "name": "Uukwiyuushona Clinic",
+    "type": "Clinic",
+    "region": "Oshana",
+    "district": "Ondangwa",
+    "ownership": "Public",
+    "code": "10490"
+  },
+  {
+    "name": "Uutsathima Clinic",
+    "type": "Clinic",
+    "region": "Omusati",
+    "district": "Okahao",
+    "ownership": "Public",
+    "code": "10469"
+  },
+  {
+    "name": "Van Eck Power Station Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10331"
+  },
+  {
+    "name": "Walvis Bay Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10177"
+  },
+  {
+    "name": "Walvis Bay District Health Office",
+    "type": "Health Centre",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "12029"
+  },
+  {
+    "name": "Walvis Bay District Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10178"
+  },
+  {
+    "name": "Walvis Bay NAPPA Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "NGO",
+    "code": "10550"
+  },
+  {
+    "name": "Walvis Bay Prison Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Public",
+    "code": "10179"
+  },
+  {
+    "name": "Wanaheda Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10332"
+  },
+  {
+    "name": "Warmbad Clinic",
+    "type": "Clinic",
+    "region": "!Karas",
+    "district": "Karasburg",
+    "ownership": "Public",
+    "code": "10232"
+  },
+  {
+    "name": "Welwitchia Hospital Immunization Clinic",
+    "type": "Clinic",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10180"
+  },
+  {
+    "name": "Welwitschia Private Hospital",
+    "type": "Hospital",
+    "region": "Erongo",
+    "district": "Walvis Bay",
+    "ownership": "Private",
+    "code": "10181"
+  },
+  {
+    "name": "Windhoek Central Hospital",
+    "type": "Tertiary Hospital",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10333"
+  },
+  {
+    "name": "Windhoek District Health Office",
+    "type": "Health Centre",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "12030"
+  },
+  {
+    "name": "Windhoek Female Correctional Facility",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "12326"
+  },
+  {
+    "name": "Windhoek Hospitals Personnel Health Clinic",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10561"
+  },
+  {
+    "name": "Windhoek Male Correctional Facility",
+    "type": "Clinic",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "12188"
+  },
+  {
+    "name": "Windhoek Medi Clinic Private Hospital",
+    "type": "Hospital",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Private",
+    "code": "10314"
+  },
+  {
+    "name": "Windhoek Military Hospital",
+    "type": "Hospital",
+    "region": "Khomas",
+    "district": "Windhoek",
+    "ownership": "Public",
+    "code": "10334"
+  },
+  {
+    "name": "Witvlei Clinic",
+    "type": "Clinic",
+    "region": "Omaheke",
+    "district": "Gobabis",
+    "ownership": "Public",
+    "code": "10415"
+  },
+  {
+    "name": "Yinsu Clinic",
+    "type": "Clinic",
+    "region": "Kavango West",
+    "district": "Nkurenkuru",
+    "ownership": "Public",
+    "code": "10293"
+  },
+  {
+    "name": "Zambezi Regional Health Office",
+    "type": "Health Centre",
+    "region": "Zambezi",
+    "district": "Katima Mulilo",
+    "ownership": "Public",
+    "code": "11981"
+  }
+]

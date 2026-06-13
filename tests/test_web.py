@@ -213,6 +213,16 @@ def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
     assert b"Outapi" in client.get("/").data
 
 
+def test_new_facility_page_offers_directory_suggestions(client: FlaskClient) -> None:
+    # Batch D: the name field is backed by a datalist of real MoHSS facilities,
+    # so the nurse can pick hers instead of typing it blind. Free text still
+    # works — the list only suggests.
+    body = client.get("/facility/new").get_data(as_text=True)
+    assert 'list="facility-directory"' in body
+    assert '<datalist id="facility-directory">' in body
+    assert "Aranos Health Centre" in body
+
+
 def test_create_facility_duplicate_name_is_friendly(client: FlaskClient) -> None:
     # "Aranos" already exists (the fixture) — a plain message, no 500/stack trace.
     resp = client.post(

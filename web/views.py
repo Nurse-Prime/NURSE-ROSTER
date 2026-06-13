@@ -40,7 +40,7 @@ from engine import (
     RosterOutput,
     SolverTimedOut,
 )
-from web import auth, i18n
+from web import auth, directory, i18n
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, roster_rows
 
@@ -327,7 +327,9 @@ def facility_new() -> ResponseReturnValue:
     here — there is deliberately no path that can store a weakened law (B1).
     """
     if request.method != "POST":
-        return render_template("facility_new.html")
+        return render_template(
+            "facility_new.html", directory=directory.all_facilities()
+        )
 
     name = request.form.get("name", "").strip()
     target = request.form.get("target", "").strip()
@@ -340,7 +342,12 @@ def facility_new() -> ResponseReturnValue:
         collides with a keyword like ``error`` would otherwise crash the handler.
         """
         return render_template(
-            "facility_new.html", error=error, name=name, target=target, floor=floor
+            "facility_new.html",
+            error=error,
+            name=name,
+            target=target,
+            floor=floor,
+            directory=directory.all_facilities(),
         )
 
     if not name:
