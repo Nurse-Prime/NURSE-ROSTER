@@ -1,0 +1,107 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='landing.css') }}" />
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "Off-On Duty",
+      "applicationCategory": "BusinessApplication",
+      "operatingSystem": "Web",
+      "url": "{{ site_url }}/",
+      "description": "{{ t('meta.description') }}",
+      "audience": {
+        "@type": "Audience",
+        "audienceType": "Nurses-in-charge at Namibian MoHSS health facilities"
+      }
+    }
+  </script>
+{% endblock %}
+
+{% block topbar %}
+  <header class="topbar landing-topbar">
+    <a class="home-link" href="{{ url_for('pages.home') }}">
+      {{ icon('hospital', 22) }} Off-On Duty
+    </a>
+    <nav class="landing-nav" aria-label="{{ t('lang.label') }}">
+      <span class="lang-switch">
+        {% for code, label in languages.items() %}
+          {%- if code == current_lang -%}
+            <span class="lang-current" aria-current="true">{{ label }}</span>
+          {%- else -%}
+            <a href="{{ url_for('pages.set_language', code=code) }}">{{ label }}</a>
+          {%- endif -%}
+        {% endfor %}
+      </span>
+      <a class="landing-signin" href="{{ url_for('pages.login') }}">
+        {{ t('action.login') }}
+      </a>
+      <a class="btn btn-primary" href="{{ url_for('pages.signup') }}">
+        {{ t('action.signup') }}
+      </a>
+    </nav>
+  </header>
+{% endblock %}
+
+{% block content %}
+  <div class="landing">
+    {# ① Hook — names the frustration (chosen: fairness). #}
+    <section class="hero">
+      <h1>{{ t('landing.hero.title') }}</h1>
+      <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
+      <div class="hero-cta">
+        <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
+          {{ t('landing.cta.create') }}
+        </a>
+        <a class="btn btn-secondary btn-lg" href="{{ url_for('pages.login') }}">
+          {{ t('action.login') }}
+        </a>
+      </div>
+      <p class="hero-note">{{ t('landing.hero.note') }}</p>
+    </section>
+
+    {# ② Value proposition — the three things it measures and improves. #}
+    <section class="features">
+      <h2>{{ t('landing.value.title') }}</h2>
+      <div class="feature-grid">
+        <article class="feature">
+          <span class="feature-ico">{{ icon('users', 26) }}</span>
+          <h3>{{ t('landing.value.fair.title') }}</h3>
+          <p>{{ t('landing.value.fair.body') }}</p>
+        </article>
+        <article class="feature">
+          <span class="feature-ico">{{ icon('check', 26) }}</span>
+          <h3>{{ t('landing.value.legal.title') }}</h3>
+          <p>{{ t('landing.value.legal.body') }}</p>
+        </article>
+        <article class="feature">
+          <span class="feature-ico">{{ icon('calendar', 26) }}</span>
+          <h3>{{ t('landing.value.time.title') }}</h3>
+          <p>{{ t('landing.value.time.body') }}</p>
+        </article>
+      </div>
+    </section>
+
+    {# ③ Credibility — real law + real practice, no invented statistics. #}
+    <section class="credibility">
+      <h2>{{ t('landing.cred.title') }}</h2>
+      <p>{{ t('landing.cred.body') }}</p>
+      <p class="cred-builtby">{{ t('landing.cred.builtby') }}</p>
+    </section>
+
+    {# ④ Call to action — straight to a free account. #}
+    <section class="final-cta">
+      <h2>{{ t('landing.final.title') }}</h2>
+      <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
+        {{ t('landing.cta.create') }}
+      </a>
+      <p class="final-note">{{ t('landing.cta.nocard') }}</p>
+    </section>
+
+    <footer class="landing-footer">
+      <p>&copy; {{ current_year }} Off-On Duty</p>
+    </footer>
+  </div>
+{% endblock %}

@@ -65,6 +65,77 @@ def client(db: str) -> FlaskClient:
     return app.test_client()
 
 
+def test_canonical_host_redirect(db: str) -> None:
+    """Non-canonical hosts route to the one canonical apex (custom-domain task).
+
+    www → apex is a permanent 301 preserving path + query over https; the apex
+    serves normally; the *.onrender.com platform host is never redirected (its
+    health check rides on it) but is kept out of search results with noindex.
+    """
+    app = create_app(db)
+    app.config["LOGIN_DISABLED"] = True
+    app.config["CANONICAL_HOST"] = "off-on-duty.com"
+    client = app.test_client()
+
+    moved = client.get("/login?x=1&y=2", base_url="http://www.off-on-duty.com/")
+    assert moved.status_code == 301
+    assert moved.headers["Location"] == "https://off-on-duty.com/login?x=1&y=2"
+
+    served = client.get("/", base_url="http://off-on-duty.com/")
+    assert served.status_code == 200
+    assert "X-Robots-Tag" not in served.headers
+
+    platform = client.get("/", base_url="http://nurse-roster.onrender.com/")
+    assert platform.status_code == 200
+    assert platform.headers.get("X-Robots-Tag") == "noindex"
+
+
+def test_robots_txt(client: FlaskClient) -> None:
+    """robots.txt is public, plain-text, shields the private app, points at the map."""
+    resp = client.get("/robots.txt")
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/plain"
+    body = resp.get_data(as_text=True)
+    assert "Disallow: /facility/" in body
+    assert "/sitemap.xml" in body
+
+
+def test_sitemap_xml(client: FlaskClient) -> None:
+    """sitemap.xml is public, well-formed, and lists the homepage."""
+    resp = client.get("/sitemap.xml")
+    assert resp.status_code == 200
+    assert resp.mimetype == "application/xml"
+    body = resp.get_data(as_text=True)
+    assert "<urlset" in body
+    assert "<loc>" in body
+
+
+def test_seo_head_tags(client: FlaskClient) -> None:
+    """Every page carries the SEO essentials; thin auth pages opt out of indexing."""
+    home = client.get("/", base_url="http://off-on-duty.com/")
+    body = home.get_data(as_text=True)
+    assert '<html lang="en"' in body
+    assert '<link rel="canonical" href="http://off-on-duty.com/"' in body
+    assert 'property="og:title"' in body
+    assert 'property="og:image"' in body
+
+    login = client.get("/login").get_data(as_text=True)
+    assert '<meta name="robots" content="noindex, follow"' in login
+
+
+def test_landing_page_for_logged_out_visitor(db: str) -> None:
+    """A logged-out visitor gets the public, indexable landing page at / —
+    not a bounce to login. (LOGIN_DISABLED left at its real default here.)"""
+    app = create_app(db)
+    resp = app.test_client().get("/")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "who works every weekend" in body  # the fairness hook (English default)
+    assert "Create your free account" in body  # signup CTA, not a quiz
+    assert "application/ld+json" in body  # structured data for search engines
+    assert '<meta name="robots" content="index, follow"' in body
+
+
 def test_home_lists_facilities(client: FlaskClient) -> None:
     resp = client.get("/")
     assert resp.status_code == 200

@@ -49,7 +49,9 @@ def _signup(client: FlaskClient, email: str) -> None:
 
 
 def test_anonymous_user_is_redirected_to_login(client: FlaskClient) -> None:
-    resp = client.get("/")
+    # A protected page bounces anonymous users to login. ("/" is now the public
+    # landing page — see test_web.test_landing_page_for_logged_out_visitor.)
+    resp = client.get("/facility/new")
     assert resp.status_code == 302
     assert "/login" in resp.headers["Location"]
 
@@ -119,7 +121,7 @@ def test_login_then_logout_round_trip(client: FlaskClient) -> None:
     assert client.get("/").status_code == 200
 
     client.post("/logout")
-    resp = client.get("/")
+    resp = client.get("/facility/new")  # a protected page; "/" is now public
     assert resp.status_code == 302
     assert "/login" in resp.headers["Location"]
 

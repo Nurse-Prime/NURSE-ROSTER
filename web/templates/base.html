@@ -1,9 +1,31 @@
 {% from "_icons.html" import icon %}<!doctype html>
-<html lang="en">
+<html lang="{{ current_lang }}">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>{% block title %}Roster{% endblock %}</title>
+    <title>{% block title %}{{ t('meta.title') }}{% endblock %}</title>
+    <meta
+      name="description"
+      content="{% block meta_description %}{{ t('meta.description') }}{% endblock %}"
+    />
+    <meta name="robots" content="{% block robots %}index, follow{% endblock %}" />
+    <link rel="canonical" href="{{ canonical_url }}" />
+
+    <!-- Social / search link previews (Open Graph + Twitter card). -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Off-On Duty" />
+    <meta property="og:title" content="{{ self.title() }}" />
+    <meta property="og:description" content="{{ self.meta_description() }}" />
+    <meta property="og:url" content="{{ canonical_url }}" />
+    <meta property="og:image" content="{{ site_url }}/static/og-image.png" />
+    <meta
+      property="og:locale"
+      content="{{ 'af_NA' if current_lang == 'af' else 'en_NA' }}"
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="{{ self.title() }}" />
+    <meta name="twitter:description" content="{{ self.meta_description() }}" />
+    <meta name="twitter:image" content="{{ site_url }}/static/og-image.png" />
 
     <!-- PWA: installable to a phone home screen, runs full-screen (build-plan W4). -->
     <link rel="manifest" href="/manifest.webmanifest" />
@@ -14,7 +36,7 @@
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="Rosters" />
+    <meta name="apple-mobile-web-app-title" content="Off-On Duty" />
 
     <link
       rel="stylesheet"
@@ -27,10 +49,12 @@
         });
       }
     </script>
+    {% block head_extra %}{% endblock %}
   </head>
   <body>
+    {% block topbar %}
     <header class="topbar">
-      <a class="home-link" href="{{ url_for('pages.facilities') }}">
+      <a class="home-link" href="{{ url_for('pages.home') }}">
         {{ icon('hospital', 22) }} {{ t('nav.brand') }}
       </a>
       <nav class="lang-switch" aria-label="{{ t('lang.label') }}">
@@ -54,6 +78,7 @@
         </form>
       {% endif %}
     </header>
+    {% endblock %}
     <main>
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}

@@ -1,0 +1,149 @@
+/* Public landing page (off-on-duty.com for logged-out visitors).
+   Built on the design tokens in style.css; only the marketing-page layout
+   lives here, loaded just on the landing page (base.html head_extra block). */
+
+/* --- Top bar: brand left, language + sign-in + get-started right --------- */
+.landing-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+.landing-signin {
+  color: var(--color-primary);
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.landing-signin:hover {
+  text-decoration: underline;
+}
+/* The shared .btn is full-width by default; in the chrome it must hug its label. */
+.landing-topbar .btn {
+  width: auto;
+  min-height: var(--tap-min);
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-md);
+}
+
+/* --- Shared section rhythm ---------------------------------------------- */
+.landing section {
+  padding: var(--space-8) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.landing section:last-of-type {
+  border-bottom: none;
+}
+.landing h2 {
+  font-size: 1.4rem;
+  margin: 0 0 var(--space-4);
+}
+.landing p {
+  color: var(--color-ink-muted);
+  line-height: 1.6;
+  margin: 0 0 var(--space-3);
+  max-width: 60ch;
+}
+
+/* --- Hero ---------------------------------------------------------------- */
+.landing .hero {
+  text-align: center;
+  padding: var(--space-8) 0 var(--space-8);
+  border-bottom: none;
+}
+.landing .hero h1 {
+  font-size: clamp(1.8rem, 6vw, 2.6rem);
+  line-height: 1.15;
+  margin: 0 auto var(--space-4);
+  max-width: 16ch;
+}
+.hero-sub {
+  font-size: 1.05rem;
+  margin: 0 auto var(--space-6) !important;
+  max-width: 52ch !important;
+}
+.hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  justify-content: center;
+}
+.hero-note {
+  margin-top: var(--space-6) !important;
+  font-size: 0.9rem;
+}
+
+/* The shared .btn is full-width; on the landing buttons sit inline and grow. */
+.landing .btn {
+  width: auto;
+}
+.btn-lg {
+  min-height: 56px;
+  padding: 0.9rem 1.8rem;
+  font-size: 1.05rem;
+}
+
+/* --- Feature grid -------------------------------------------------------- */
+.feature-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-4);
+}
+@media (min-width: 600px) {
+  .feature-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.feature {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+}
+.feature h3 {
+  margin: var(--space-3) 0 var(--space-2);
+  font-size: 1.1rem;
+}
+.feature p {
+  margin: 0;
+}
+.feature-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+}
+
+/* --- Final call-to-action ----------------------------------------------- */
+.final-cta {
+  text-align: center;
+  background: var(--color-primary-tint);
+  border-radius: var(--radius-lg);
+  margin-top: var(--space-6);
+  padding: var(--space-8) var(--space-4) !important;
+}
+.final-cta h2 {
+  margin-bottom: var(--space-6);
+}
+
+.final-note {
+  margin: var(--space-4) auto 0 !important;
+  font-size: 0.9rem;
+}
+
+/* --- Credibility --------------------------------------------------------- */
+.cred-builtby {
+  font-weight: 600;
+  color: var(--color-ink);
+}
+
+/* --- Footer -------------------------------------------------------------- */
+.landing-footer {
+  padding: var(--space-6) 0 var(--space-2);
+  text-align: center;
+  color: var(--color-ink-muted);
+  font-size: 0.9rem;
+}

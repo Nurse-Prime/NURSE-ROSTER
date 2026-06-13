@@ -1,6 +1,6 @@
 {
-  "name": "Nurse Roster",
-  "short_name": "Rosters",
+  "name": "Off-On Duty",
+  "short_name": "Off-On Duty",
   "description": "Generate legal, fair weekly nurse rosters from your phone.",
   "lang": "en",
   "dir": "ltr",
