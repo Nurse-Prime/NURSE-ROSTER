@@ -267,6 +267,20 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Stel verlede week se diens",
     },
     "action.back": {"en": "Back", "af": "Terug"},
+    "action.cancel": {"en": "Cancel", "af": "Kanselleer"},
+    # --- success confirmations (shown briefly after an action) ---
+    "flash.nurse_added": {"en": "Nurse added.", "af": "Verpleegkundige bygevoeg."},
+    "flash.nurse_updated": {"en": "Changes saved.", "af": "Veranderinge gestoor."},
+    "flash.nurse_removed": {
+        "en": "Nurse removed from the team.",
+        "af": "Verpleegkundige uit die span verwyder.",
+    },
+    "flash.settings_saved": {"en": "Settings saved.", "af": "Instellings gestoor."},
+    "flash.carry_saved": {
+        "en": "Last week's duty saved.",
+        "af": "Verlede week se diens gestoor.",
+    },
+    "flash.facility_created": {"en": "Facility created.", "af": "Fasiliteit geskep."},
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
     "settings.tile_meta": {"en": "Coverage", "af": "Dekking"},

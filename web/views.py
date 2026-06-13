@@ -18,6 +18,7 @@ from flask import (
     Blueprint,
     abort,
     current_app,
+    flash,
     g,
     redirect,
     render_template,
@@ -351,6 +352,7 @@ def facility_new() -> ResponseReturnValue:
         store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
+    flash(i18n.translate("flash.facility_created", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
 
@@ -379,6 +381,7 @@ def settings(name: str) -> ResponseReturnValue:
             "settings.html", facility=fac, error=error, target=target, floor=floor
         )
     store.update_facility_config(get_connection(), fac.id, config)
+    flash(i18n.translate("flash.settings_saved", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
 
@@ -438,6 +441,7 @@ def nurse_add(name: str) -> ResponseReturnValue:
             rank=rank.value,
             midwife=is_midwife,
         )
+    flash(i18n.translate("flash.nurse_added", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
 
@@ -461,6 +465,7 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     conn = get_connection()
     if request.form.get("action") == "remove":
         store.remove_nurse(conn, fac.id, nurse)
+        flash(i18n.translate("flash.nurse_removed", g.lang), "success")
         return redirect(url_for("pages.facility", name=name))
 
     rank = _parse_rank(request.form.get("rank", ""))
@@ -485,6 +490,7 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
         target = new_name
 
     store.update_nurse(conn, fac.id, target, rank=rank, is_midwife=is_midwife)
+    flash(i18n.translate("flash.nurse_updated", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
 
@@ -514,6 +520,7 @@ def carry_over(name: str) -> ResponseReturnValue:
         store.set_carry_over_streaks(
             conn, fac.id, _streaks_from_form(fac, request.form.getlist("worked"))
         )
+        flash(i18n.translate("flash.carry_saved", g.lang), "success")
         return redirect(url_for("pages.facility", name=name))
 
     worked = _worked_prefill(store.load_carry_over_streaks(conn, fac.id))
