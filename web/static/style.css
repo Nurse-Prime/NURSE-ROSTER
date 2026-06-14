@@ -48,11 +48,23 @@
   --space-4: 1rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
+  /* Larger steps on the same 4px grid. The app screens are dense and stop at
+     --space-8; the public landing is a marketing page that needs more generous
+     vertical rhythm between sections. Kept here so spacing stays one source of
+     truth (landing.css must not invent raw rem gaps). */
+  --space-12: 3rem;
+  --space-16: 4rem;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 14px;
+  /* Big surfaces (the hero phone frame, the final CTA band) need a larger,
+     more intentional corner than the 14px app cards. */
+  --radius-xl: 22px;
   --shadow-1: 0 1px 3px rgba(31, 41, 51, 0.12);
   --shadow-2: 0 2px 6px rgba(22, 104, 184, 0.35);
+  /* Deep, soft, brand-tinted float for the one hero object (the landing phone).
+     --shadow-1/2 are too tight to make the product read as elevated. */
+  --shadow-3: 0 24px 60px -20px rgba(22, 104, 184, 0.3);
   --dur-fast: 150ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --focus-ring: 0 0 0 3px rgba(22, 104, 184, 0.45);
@@ -73,6 +85,13 @@
   --office: #e4d6f5; /* SRN 4–7 — violet */
   --rest: #e7eaee; /* rest day — grey */
   --leave: #ffd9b0; /* on leave — peach */
+
+  /* Readable label-text colours on the shift tints — darker shades of the same
+     hue. Used by the landing roster preview so each tag reads in its own colour
+     (not flat grey), keeping landing.css free of raw hex (one source of truth). */
+  --am-ink: #8a6300; /* on --am  (amber) */
+  --pm-ink: #245bbf; /* on --pm  (blue)  */
+  --full-ink: #1c7a45; /* on --full (green) */
 }
 
 * {

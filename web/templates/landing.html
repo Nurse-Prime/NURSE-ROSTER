@@ -22,26 +22,28 @@
 
 {% block topbar %}
   <header class="topbar landing-topbar">
-    <a class="home-link" href="{{ url_for('pages.home') }}">
-      {{ icon('hospital', 22) }} Off-On Duty
-    </a>
-    <nav class="landing-nav" aria-label="{{ t('lang.label') }}">
-      <span class="lang-switch">
-        {% for code, label in languages.items() %}
-          {%- if code == current_lang -%}
-            <span class="lang-current" aria-current="true">{{ label }}</span>
-          {%- else -%}
-            <a href="{{ url_for('pages.set_language', code=code) }}">{{ label }}</a>
-          {%- endif -%}
-        {% endfor %}
-      </span>
-      <a class="landing-signin" href="{{ url_for('pages.login') }}">
-        {{ t('action.login') }}
+    <div class="landing-topbar-inner">
+      <a class="home-link" href="{{ url_for('pages.home') }}">
+        {{ icon('hospital', 22) }} Off-On Duty
       </a>
-      <a class="btn btn-primary" href="{{ url_for('pages.signup') }}">
-        {{ t('action.signup') }}
-      </a>
-    </nav>
+      <nav class="landing-nav" aria-label="{{ t('lang.label') }}">
+        <span class="lang-switch">
+          {% for code, label in languages.items() %}
+            {%- if code == current_lang -%}
+              <span class="lang-current" aria-current="true">{{ label }}</span>
+            {%- else -%}
+              <a href="{{ url_for('pages.set_language', code=code) }}">{{ label }}</a>
+            {%- endif -%}
+          {% endfor %}
+        </span>
+        <a class="landing-signin" href="{{ url_for('pages.login') }}">
+          {{ t('action.login') }}
+        </a>
+        <a class="btn btn-primary" href="{{ url_for('pages.signup') }}">
+          {{ t('action.signup') }}
+        </a>
+      </nav>
+    </div>
   </header>
 {% endblock %}
 
@@ -50,6 +52,11 @@
     {# ① Hook + the product, shown side by side. #}
     <section class="hero">
       <div class="hero-copy">
+        {# Quiet trust eyebrow above the headline — reuses landing.hero.note
+           ("For nurses-in-charge at Namibian MoHSS health facilities."). #}
+        <p class="hero-eyebrow">
+          {{ icon('hospital', 15) }} {{ t('landing.hero.note') }}
+        </p>
         <h1>{{ t('landing.hero.title') }}</h1>
         <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
         <div class="hero-cta">
@@ -60,7 +67,10 @@
             {{ t('action.login') }}
           </a>
         </div>
-        <p class="hero-note">{{ t('landing.hero.note') }}</p>
+        {# Trust line under the CTAs — reuses landing.cta.nocard. #}
+        <p class="hero-note">
+          {{ icon('check', 16) }} {{ t('landing.cta.nocard') }}
+        </p>
       </div>
 
       <div class="hero-art">
@@ -78,13 +88,23 @@
           ('L. David',   ['off','full','am','off','pm','am','full']),
         ] %}
         <figure class="phone" aria-hidden="true">
-          <div class="phone-bar">
-            {{ icon('hospital', 16) }} <span>Off-On Duty</span>
+          {# Decorative device chrome — sells the product shot as a real phone
+             screen. All sample data, inside the aria-hidden figure. #}
+          <div class="phone-status">
+            <span>08:30</span>
+            <span class="dots"><i></i><i></i><i></i></span>
+          </div>
+          <div class="phone-app">
+            <span class="pa-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
+            <span class="pa-week">7–13 Jun</span>
+            <span class="pa-legal">{{ icon('check', 12) }}</span>
           </div>
           <div class="mini-roster">
             <div class="mr-grid">
               <span class="mr-corner"></span>
-              {% for d in day_initials %}<span class="mr-day">{{ d }}</span>{% endfor %}
+              {% for d in day_initials %}
+                <span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>
+              {%- endfor %}
               {% for name, week in rows %}
                 <span class="mr-name">{{ name }}</span>
                 {% for c in week %}
