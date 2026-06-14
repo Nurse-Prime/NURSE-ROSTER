@@ -1,236 +1,647 @@
 /* Public landing page (off-on-duty.com for logged-out visitors).
    Built on the design tokens in style.css; loaded only on the landing page
    (base.html head_extra). Mobile-first, fast (no images — the product shot is
-   rendered as inline HTML/CSS), high-contrast, one obvious action. */
+   rendered as inline HTML/CSS), high-contrast, one obvious action.
 
-.landing { padding-bottom: var(--space-4); }
+   Refined pass (2026-06): a calm white marketing header, an elevated phone as
+   the single eye-magnet, deliberate section rhythm, and a confident closing
+   band. Everything reads from the tokens in style.css — no raw hex below. */
 
-/* --- Top bar: brand left, language + sign-in + get-started right --------- */
+:root {
+  /* Shared content measure for the landing. The app shell caps <main> at
+     900px; a marketing hero wants a little more room to breathe. */
+  --landing-max: 1080px;
+}
+
+/* The landing is the one page where <main> acts as a marketing canvas, not the
+   narrow app shell. Scoped because landing.css only loads here. */
+.landing {
+  padding-bottom: var(--space-12);
+}
+main:has(.landing) {
+  max-width: var(--landing-max);
+}
+
+/* =========================================================================
+   Top bar — a clean, light marketing header (Linear/Calendly lane).
+   Overrides the app's blue .topbar ONLY on the landing: a blue primary button
+   on a blue bar is invisible, so the header goes white and the blue CTA pops.
+   ========================================================================= */
+.landing-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  padding: 0;
+}
+.landing-topbar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: var(--landing-max);
+  margin: 0 auto;
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+}
+/* Brand mark: dark ink + a blue glyph, instead of the app's white-on-blue. */
+.landing-topbar .home-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink);
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.landing-topbar .home-link .icon {
+  color: var(--color-primary);
+}
+
 .landing-nav {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
 }
-.landing-signin {
+
+/* Language toggle, restyled for a light bar: a quiet pill of small links. */
+.landing-topbar .lang-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  margin-right: var(--space-1);
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.landing-topbar .lang-switch a,
+.landing-topbar .lang-switch .lang-current {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding-inline: var(--space-3);
+  border-radius: 999px;
+  text-decoration: none;
+  line-height: 1;
+}
+.landing-topbar .lang-switch a {
+  color: var(--color-ink-muted);
+}
+.landing-topbar .lang-switch a:hover {
+  color: var(--color-ink);
+}
+.landing-topbar .lang-switch .lang-current {
+  background: var(--color-surface);
   color: var(--color-primary);
-  font-weight: 600;
+  box-shadow: var(--shadow-1);
+}
+
+.landing-signin {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  padding-inline: var(--space-3);
+  color: var(--color-ink);
+  font-weight: 700;
   text-decoration: none;
   white-space: nowrap;
 }
-.landing-signin:hover { text-decoration: underline; }
+.landing-signin:hover {
+  color: var(--color-primary);
+}
 .landing-topbar .btn {
   width: auto;
   min-height: var(--tap-min);
-  padding: 0.5rem 1rem;
+  padding: 0.55rem 1.15rem;
   border-radius: var(--radius-md);
+  font-size: 0.98rem;
 }
 
-/* Shared button behaviour on the landing: hug content, gentle lift. */
-.landing .btn { width: auto; transition: transform var(--dur-fast) var(--ease-out),
-                box-shadow var(--dur-fast) var(--ease-out); }
-.landing .btn:hover { transform: translateY(-1px); box-shadow: var(--shadow-2); }
-.btn-lg { min-height: 56px; padding: 0.95rem 1.8rem; font-size: 1.05rem; }
+/* Shared landing button behaviour: hug content, gentle lift on hover. */
+.landing .btn {
+  width: auto;
+  transition: transform var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+.landing .btn-primary:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-2);
+}
+.btn-lg {
+  min-height: 56px;
+  padding: 1rem 1.9rem;
+  font-size: 1.05rem;
+}
 
-/* --- Section rhythm ------------------------------------------------------ */
-.landing section { padding: var(--space-8) 0; }
+/* =========================================================================
+   Section rhythm — deliberate, generous, no flat hairlines between every block.
+   ========================================================================= */
+.landing section {
+  padding: var(--space-16) 0;
+}
 .landing h2 {
-  font-size: clamp(1.4rem, 4vw, 1.8rem);
-  margin: 0 0 var(--space-6);
-  letter-spacing: -0.01em;
+  font-size: clamp(1.5rem, 4vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--color-ink);
+  margin: 0 0 var(--space-8);
 }
-.landing p { color: var(--color-ink-muted); line-height: 1.6; }
+.landing p {
+  color: var(--color-ink-muted);
+  line-height: 1.6;
+}
 
-/* --- Hero: copy + product, side by side on wide screens ----------------- */
+/* =========================================================================
+   Hero — copy left, the product right. The phone is the thing the eye lands on.
+   ========================================================================= */
 .hero {
   display: grid;
-  gap: var(--space-8);
+  gap: var(--space-12);
   align-items: center;
-  padding-top: var(--space-6);
+  padding-top: var(--space-12) !important;
+  padding-bottom: var(--space-16);
 }
-@media (min-width: 820px) {
-  .hero { grid-template-columns: 1.05fr 0.95fr; }
+@media (min-width: 860px) {
+  .hero {
+    grid-template-columns: 1.02fr 0.98fr;
+    gap: var(--space-16);
+  }
 }
+
+/* Small credibility eyebrow above the headline (reuses landing.hero.note).
+   A tinted icon-chip + muted label — reads as a quiet trust mark and never
+   looks awkward when it wraps on a narrow phone. */
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-5);
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--color-ink-muted);
+}
+.hero-eyebrow .icon {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+}
+
 .hero-copy h1 {
-  font-size: clamp(1.9rem, 5.2vw, 2.7rem);
-  line-height: 1.12;
-  letter-spacing: -0.02em;
+  font-size: clamp(2rem, 5.4vw, 2.85rem);
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  color: var(--color-ink);
+  text-wrap: balance;
   margin: 0 0 var(--space-4);
 }
 .hero-sub {
-  font-size: 1.1rem;
-  margin: 0 0 var(--space-6);
-  max-width: 52ch;
+  font-size: clamp(1.05rem, 1.6vw, 1.18rem);
+  line-height: 1.55;
+  margin: 0 0 var(--space-8);
+  max-width: 50ch;
 }
-.hero-cta { display: flex; flex-wrap: wrap; gap: var(--space-3); }
-.hero-note { margin-top: var(--space-4); font-size: 0.9rem; }
 
-/* --- Hero product shot: a phone showing the real roster grid ------------ */
-.hero-art { display: flex; flex-direction: column; align-items: center; }
+/* One obvious primary action; sign-in recedes to a quiet ghost button. */
+.hero-cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+.hero .btn-secondary {
+  border-color: var(--color-border);
+  color: var(--color-ink);
+}
+.hero .btn-secondary:hover {
+  border-color: var(--color-primary);
+  color: var(--color-primary);
+}
+
+.hero-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-6);
+  font-size: 0.92rem;
+  color: var(--color-ink-muted);
+}
+.hero-note .icon {
+  color: var(--color-primary);
+  flex-shrink: 0;
+}
+
+/* =========================================================================
+   Hero product shot — a phone showing the real roster grid. Premium framing.
+   ========================================================================= */
+.hero-art {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
 .phone {
-  width: min(330px, 100%);
+  position: relative;
+  width: min(340px, 100%);
   margin: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: 26px;
-  box-shadow: 0 16px 40px rgba(22, 104, 184, 0.18);
-  padding: var(--space-3);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-3);
+  padding: var(--space-2);
   overflow: hidden;
 }
-.phone-bar {
+/* Faux device status bar — sells it as a real phone screen, costs nothing. */
+.phone-status {
   display: flex;
   align-items: center;
-  gap: 6px;
-  color: var(--color-primary);
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-3) 0;
+  color: var(--color-ink-muted);
+  font-size: 0.62rem;
   font-weight: 700;
-  font-size: 0.85rem;
-  padding: var(--space-1) var(--space-2) var(--space-3);
+  letter-spacing: 0.02em;
 }
-.mini-roster { font-size: 0.62rem; }
+.phone-status .dots {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+.phone-status .dots i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: currentColor;
+  display: inline-block;
+}
+/* App header inside the phone: brand + the week + a "legal" check. */
+.phone-app {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+}
+.phone-app .pa-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-primary);
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+.phone-app .pa-week {
+  margin-left: auto;
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--color-ink-muted);
+}
+.phone-app .pa-legal {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--full);
+  color: var(--full-ink);
+  font-size: 0.62rem;
+  font-weight: 800;
+}
+
+.mini-roster {
+  padding: var(--space-3) var(--space-2) var(--space-2);
+  font-size: 0.64rem;
+}
 .mr-grid {
   display: grid;
   grid-template-columns: 4.2rem repeat(7, 1fr);
   gap: 3px;
   align-items: stretch;
 }
-.mr-corner { }
+.mr-corner {
+}
 .mr-day {
   text-align: center;
-  font-weight: 700;
+  font-weight: 800;
   color: var(--color-ink-muted);
-  padding-bottom: 2px;
+  padding-bottom: var(--space-1);
+  text-transform: uppercase;
+}
+.mr-day.is-weekend {
+  color: var(--color-primary);
 }
 .mr-name {
-  font-weight: 600;
+  font-weight: 700;
   color: var(--color-ink);
   align-self: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-right: 3px;
+  padding-right: var(--space-2);
 }
 .mr-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 22px;
-  border-radius: 5px;
-  font-weight: 700;
-  color: #3a3f47;
+  min-height: 24px;
+  border-radius: 6px;
+  font-weight: 800;
+  color: var(--color-ink);
+  letter-spacing: 0.01em;
 }
-.c-am   { background: var(--am); }
-.c-pm   { background: var(--pm); }
-.c-full { background: var(--full); }
-.c-off  { background: var(--rest); color: var(--color-ink-muted); }
+/* Working shifts carry the validated colour vocabulary; rest recedes to quiet
+   text so the eye reads the pattern of who-works, not a wall of grey. */
+.c-am {
+  background: var(--am);
+  color: var(--am-ink);
+}
+.c-pm {
+  background: var(--pm);
+  color: var(--pm-ink);
+}
+.c-full {
+  background: var(--full);
+  color: var(--full-ink);
+}
+.c-off {
+  background: transparent;
+  color: var(--color-border);
+  font-weight: 700;
+}
 .mr-legend {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   justify-content: center;
   margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
   color: var(--color-ink-muted);
+  font-weight: 700;
 }
-.mr-legend span { display: inline-flex; align-items: center; gap: 4px; }
-.mr-legend .sw { width: 12px; height: 12px; border-radius: 3px; }
+.mr-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.mr-legend .sw {
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+.mr-legend .sw.c-off {
+  background: var(--color-bg);
+  border: 1px solid var(--color-border);
+}
 .hero-art-caption {
-  margin-top: var(--space-3);
-  font-size: 0.85rem;
+  margin-top: var(--space-4);
+  font-size: 0.88rem;
   text-align: center;
   color: var(--color-ink-muted) !important;
 }
 
-/* --- How it works: three numbered steps --------------------------------- */
-.how { border-top: 1px solid var(--color-border); }
+/* =========================================================================
+   How it works — three numbered steps with a connecting rail on wide screens.
+   ========================================================================= */
+.how {
+  border-top: 1px solid var(--color-border);
+}
 .how-steps {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: var(--space-6);
+  gap: var(--space-8);
+  counter-reset: step;
 }
-@media (min-width: 700px) {
-  .how-steps { grid-template-columns: repeat(3, 1fr); }
+@media (min-width: 760px) {
+  .how-steps {
+    grid-template-columns: repeat(3, 1fr);
+    gap: var(--space-6);
+  }
 }
-.how-steps li { margin: 0; }
+.how-steps li {
+  position: relative;
+  margin: 0;
+  padding-top: var(--space-2);
+}
 .how-num {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 999px;
-  background: var(--color-primary);
-  color: #fff;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--color-primary-tint);
+  color: var(--color-primary);
+  border: 1.5px solid var(--color-primary);
   font-weight: 800;
-  margin-bottom: var(--space-3);
+  font-size: 1.05rem;
+  margin-bottom: var(--space-4);
 }
-.how-steps h3 { margin: 0 0 var(--space-2); font-size: 1.05rem; }
-.how-steps p { margin: 0; max-width: 36ch; }
+/* Thin rail bridging the gap between step circles (wide screens only,
+   decorative). Starts just past this circle and runs to the next one; the
+   opaque circles sit above it (z-index) so it reads as connecting, not crossing. */
+@media (min-width: 760px) {
+  .how-steps li:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    z-index: 0;
+    top: calc(var(--space-2) + 22px);
+    left: calc(44px + var(--space-3));
+    width: calc(100% - 44px);
+    height: 2px;
+    transform: translateY(-50%);
+    background: var(--color-border);
+  }
+}
+.how-steps h3 {
+  margin: 0 0 var(--space-2);
+  font-size: 1.12rem;
+  color: var(--color-ink);
+}
+.how-steps p {
+  margin: 0;
+  max-width: 34ch;
+}
 
-/* --- Value proposition: three cards ------------------------------------- */
-.features { border-top: 1px solid var(--color-border); }
+/* =========================================================================
+   Value proposition — three cards, consistent elevation + hover/focus.
+   ========================================================================= */
+.features {
+  border-top: 1px solid var(--color-border);
+}
 .feature-grid {
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--space-4);
 }
-@media (min-width: 720px) {
-  .feature-grid { grid-template-columns: repeat(3, 1fr); }
+@media (min-width: 760px) {
+  .feature-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 .feature {
+  position: relative;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  padding: var(--space-6);
+  padding: var(--space-8) var(--space-6);
   transition: transform var(--dur-fast) var(--ease-out),
-              box-shadow var(--dur-fast) var(--ease-out);
+    box-shadow var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out);
 }
-.feature:hover { transform: translateY(-2px); box-shadow: var(--shadow-1); }
-.feature h3 { margin: var(--space-3) 0 var(--space-2); font-size: 1.1rem; }
-.feature p { margin: 0; }
+.feature:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-1);
+  border-color: var(--color-primary);
+}
+.feature:focus-within {
+  border-color: var(--color-primary);
+}
+.feature h3 {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: 1.18rem;
+  color: var(--color-ink);
+  letter-spacing: -0.01em;
+}
+.feature p {
+  margin: 0;
+}
 .feature-ico {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 48px;
-  height: 48px;
+  width: 52px;
+  height: 52px;
   border-radius: var(--radius-md);
   background: var(--color-primary-tint);
   color: var(--color-primary);
 }
 
-/* --- Credibility -------------------------------------------------------- */
-.credibility { border-top: 1px solid var(--color-border); }
+/* =========================================================================
+   Credibility — a calm, authoritative card.
+   ========================================================================= */
+.credibility {
+  border-top: 1px solid var(--color-border);
+}
 .cred-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-8) var(--space-6);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-1);
+  padding: var(--space-12) var(--space-8);
+  max-width: 820px;
+  margin: 0 auto;
 }
-.cred-card h2 { margin: var(--space-4) 0 var(--space-3); }
-.cred-card p { max-width: 70ch; }
+.cred-card .feature-ico {
+  width: 56px;
+  height: 56px;
+}
+.cred-card h2 {
+  margin: var(--space-6) 0 var(--space-4);
+}
+.cred-card p {
+  font-size: 1.05rem;
+  max-width: 64ch;
+}
 .cred-builtby {
-  margin-top: var(--space-4);
-  font-weight: 700;
+  margin-top: var(--space-6);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+  font-weight: 800;
+  font-size: 1.02rem;
   color: var(--color-ink) !important;
 }
 
-/* --- Final call to action ----------------------------------------------- */
+/* =========================================================================
+   Final call to action — a confident deep-blue closing band.
+   ========================================================================= */
 .final-cta {
   text-align: center;
-  background: var(--color-primary-tint);
-  border-radius: var(--radius-lg);
-  margin-top: var(--space-6);
-  padding: var(--space-8) var(--space-4) !important;
+  background: var(--color-primary);
+  border-radius: var(--radius-xl);
+  margin-top: var(--space-8);
+  padding: var(--space-16) var(--space-6) !important;
+  box-shadow: var(--shadow-2);
 }
-.final-cta h2 { margin-bottom: var(--space-6); }
+.final-cta h2 {
+  color: var(--color-on-primary);
+  margin: 0 auto var(--space-12);
+  max-width: 18ch;
+  font-size: clamp(1.7rem, 4.5vw, 2.4rem);
+}
+/* White button on the blue band — a blue-on-blue primary would vanish. Base
+   .btn is display:flex (block-level → fills width); inline-flex hugs content
+   so the CTA reads as a button, not a bar. */
+.final-cta .btn-primary {
+  display: inline-flex;
+  width: auto;
+  background: var(--color-on-primary);
+  color: var(--color-primary);
+  box-shadow: var(--shadow-1);
+}
+.final-cta .btn-primary:hover {
+  background: var(--color-on-primary);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+}
 .final-note {
-  margin: var(--space-4) auto 0;
-  font-size: 0.9rem;
+  margin: var(--space-6) auto 0;
+  font-size: 0.95rem;
+  color: var(--color-primary-tint) !important;
+  max-width: 44ch;
 }
 
-/* --- Footer ------------------------------------------------------------- */
+/* =========================================================================
+   Mobile polish — stack the hero CTAs into full-width tap targets, and let the
+   closing CTA fill the band on a narrow phone.
+   ========================================================================= */
+@media (max-width: 640px) {
+  /* The 4rem section rhythm is luxurious on desktop but wastes a phone's
+     limited height — tighten it so more of the page is reachable per scroll. */
+  .landing section {
+    padding: var(--space-12) 0;
+  }
+  .hero {
+    padding-top: var(--space-8) !important;
+    padding-bottom: var(--space-12);
+  }
+  .cred-card {
+    padding: var(--space-8) var(--space-6);
+  }
+  .final-cta {
+    padding: var(--space-12) var(--space-6) !important;
+  }
+}
+
+@media (max-width: 520px) {
+  .hero-cta {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .hero .btn-lg {
+    width: 100%;
+  }
+  .final-cta .btn-primary {
+    width: 100%;
+  }
+}
+
+/* =========================================================================
+   Footer
+   ========================================================================= */
 .landing-footer {
-  padding: var(--space-6) 0 var(--space-2);
+  padding: var(--space-8) 0 var(--space-2);
   text-align: center;
   color: var(--color-ink-muted);
   font-size: 0.9rem;
