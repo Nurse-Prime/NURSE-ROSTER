@@ -140,6 +140,29 @@ _CATALOG: dict[str, dict[str, str]] = {
             "met jou matrone te deel."
         ),
     },
+    "landing.grid.caption": {
+        "en": "A finished week — fair, legal, ready to share.",
+        "af": "'n Voltooide week — billik, wettig, gereed om te deel.",
+    },
+    "landing.how.title": {"en": "How it works", "af": "Hoe dit werk"},
+    "landing.how.s1.title": {
+        "en": "Add your team — once",
+        "af": "Voeg jou span by — een keer",
+    },
+    "landing.how.s1.body": {
+        "en": "Names, ranks, who's a midwife. You only do this once.",
+        "af": "Name, range, wie 'n vroedvrou is. Jy doen dit net een keer.",
+    },
+    "landing.how.s2.title": {"en": "Mark who's off", "af": "Merk wie af is"},
+    "landing.how.s2.body": {
+        "en": "Tap in requested days off and leave for the week.",
+        "af": "Tik versoekte afdae en verlof vir die week in.",
+    },
+    "landing.how.s3.title": {"en": "Press generate", "af": "Druk skep"},
+    "landing.how.s3.body": {
+        "en": "A complete, legal, fair roster in seconds — print or share.",
+        "af": "'n Volledige, wettige, billike rooster in sekondes — druk of deel.",
+    },
     "landing.cred.title": {
         "en": "Built on the law, not guesswork",
         "af": "Gebou op die wet, nie raaiwerk nie",
