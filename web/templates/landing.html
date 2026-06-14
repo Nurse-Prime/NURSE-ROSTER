@@ -47,19 +47,83 @@
 
 {% block content %}
   <div class="landing">
-    {# ① Hook — names the frustration (chosen: fairness). #}
+    {# ① Hook + the product, shown side by side. #}
     <section class="hero">
-      <h1>{{ t('landing.hero.title') }}</h1>
-      <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
-      <div class="hero-cta">
-        <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
-          {{ t('landing.cta.create') }}
-        </a>
-        <a class="btn btn-secondary btn-lg" href="{{ url_for('pages.login') }}">
-          {{ t('action.login') }}
-        </a>
+      <div class="hero-copy">
+        <h1>{{ t('landing.hero.title') }}</h1>
+        <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
+        <div class="hero-cta">
+          <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
+            {{ t('landing.cta.create') }}
+          </a>
+          <a class="btn btn-secondary btn-lg" href="{{ url_for('pages.login') }}">
+            {{ t('action.login') }}
+          </a>
+        </div>
+        <p class="hero-note">{{ t('landing.hero.note') }}</p>
       </div>
-      <p class="hero-note">{{ t('landing.hero.note') }}</p>
+
+      <div class="hero-art">
+        {# Inline roster grid — the real output format, rendered as crisp HTML
+           (no heavy image) so it loads instantly on weak connections. #}
+        {% set cells = {
+          'am': t('shift.am.label'), 'pm': t('shift.pm.label'),
+          'full': t('shift.full.label'), 'off': t('shift.rest.label')
+        } %}
+        {% set rows = [
+          ('S. Amukwa',  ['am','full','pm','off','off','am','full']),
+          ('T. Nashongo',['full','off','am','pm','full','off','pm']),
+          ('M. Iipinge', ['off','pm','full','am','full','pm','off']),
+          ('K. Shilongo',['pm','am','off','full','off','full','am']),
+          ('L. David',   ['off','full','am','off','pm','am','full']),
+        ] %}
+        <figure class="phone" aria-hidden="true">
+          <div class="phone-bar">
+            {{ icon('hospital', 16) }} <span>Off-On Duty</span>
+          </div>
+          <div class="mini-roster">
+            <div class="mr-grid">
+              <span class="mr-corner"></span>
+              {% for d in day_initials %}<span class="mr-day">{{ d }}</span>{% endfor %}
+              {% for name, week in rows %}
+                <span class="mr-name">{{ name }}</span>
+                {% for c in week %}
+                  <span class="mr-cell c-{{ c }}">{{ cells[c] }}</span>
+                {% endfor %}
+              {% endfor %}
+            </div>
+            <div class="mr-legend">
+              <span><i class="sw c-am"></i>{{ cells['am'] }}</span>
+              <span><i class="sw c-pm"></i>{{ cells['pm'] }}</span>
+              <span><i class="sw c-full"></i>{{ cells['full'] }}</span>
+              <span><i class="sw c-off"></i>{{ cells['off'] }}</span>
+            </div>
+          </div>
+        </figure>
+        <figcaption class="hero-art-caption">{{ t('landing.grid.caption') }}</figcaption>
+      </div>
+    </section>
+
+    {# How it works — three steps. #}
+    <section class="how">
+      <h2>{{ t('landing.how.title') }}</h2>
+      <ol class="how-steps">
+        <li>
+          <span class="how-num">1</span>
+          <h3>{{ t('landing.how.s1.title') }}</h3>
+          <p>{{ t('landing.how.s1.body') }}</p>
+        </li>
+        <li>
+          <span class="how-num">2</span>
+          <h3>{{ t('landing.how.s2.title') }}</h3>
+          <p>{{ t('landing.how.s2.body') }}</p>
+        </li>
+        <li>
+          <span class="how-num">3</span>
+          <h3>{{ t('landing.how.s3.title') }}</h3>
+          <p>{{ t('landing.how.s3.body') }}</p>
+        </li>
+      </ol>
     </section>
 
     {# ② Value proposition — the three things it measures and improves. #}
@@ -86,12 +150,15 @@
 
     {# ③ Credibility — real law + real practice, no invented statistics. #}
     <section class="credibility">
-      <h2>{{ t('landing.cred.title') }}</h2>
-      <p>{{ t('landing.cred.body') }}</p>
-      <p class="cred-builtby">{{ t('landing.cred.builtby') }}</p>
+      <div class="cred-card">
+        <span class="feature-ico">{{ icon('check', 26) }}</span>
+        <h2>{{ t('landing.cred.title') }}</h2>
+        <p>{{ t('landing.cred.body') }}</p>
+        <p class="cred-builtby">{{ t('landing.cred.builtby') }}</p>
+      </div>
     </section>
 
-    {# ④ Call to action — straight to a free account. #}
+    {# ④ Call to action. #}
     <section class="final-cta">
       <h2>{{ t('landing.final.title') }}</h2>
       <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">

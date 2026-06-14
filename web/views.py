@@ -67,7 +67,11 @@ def home() -> str:
     """
     owner = getattr(g, "owner_id", None) or auth.current_owner()
     if owner is None:
-        return render_template("landing.html", current_year=datetime.date.today().year)
+        return render_template(
+            "landing.html",
+            current_year=datetime.date.today().year,
+            day_initials=[name[0] for name in i18n.day_names(g.lang)],
+        )
     g.owner_id = owner
     return render_template(
         "facilities.html", facilities=store.list_facilities(get_connection(), owner)
