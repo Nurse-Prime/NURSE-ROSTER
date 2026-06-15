@@ -3,9 +3,10 @@
    (base.html head_extra). Mobile-first, fast (no images — the product shot is
    rendered as inline HTML/CSS), high-contrast, one obvious action.
 
-   Refined pass (2026-06): a calm white marketing header, an elevated phone as
-   the single eye-magnet, deliberate section rhythm, and a confident closing
-   band. Everything reads from the tokens in style.css — no raw hex below. */
+   Refined pass (2026-06): a floating white marketing header, an elevated
+   phone as the single eye-magnet, deliberate section rhythm, and a confident
+   closing band. Everything reads from the tokens in style.css — no raw hex
+   below. */
 
 :root {
   /* Shared content measure for the landing. The app shell caps <main> at
@@ -23,16 +24,25 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   Top bar — a clean, light marketing header (Linear/Calendly lane).
+   Top bar — a floating marketing header (Linear/Calendly lane).
    Overrides the app's blue .topbar ONLY on the landing: a blue primary button
-   on a blue bar is invisible, so the header goes white and the blue CTA pops.
+   on a blue bar is invisible, so the header becomes an inset, rounded card
+   that floats above the page — white surface, hairline border, soft shadow —
+   letting the blue CTA pop against the page's own background.
    ========================================================================= */
 .landing-topbar {
   position: sticky;
-  top: 0;
+  top: var(--space-3);
   z-index: 20;
+  margin-top: var(--space-3);
+  /* Aligns the bar's edges with main's content edges (same --space-4 gutter)
+     below --landing-max, then centers the bar once the viewport grows past it. */
+  margin-left: max(var(--space-4), calc((100% - var(--landing-max)) / 2));
+  margin-right: max(var(--space-4), calc((100% - var(--landing-max)) / 2));
   background: var(--color-surface);
-  border-bottom: 1px solid var(--color-border);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-2);
   padding: 0;
 }
 .landing-topbar-inner {
@@ -40,8 +50,6 @@ main:has(.landing) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-4);
-  max-width: var(--landing-max);
-  margin: 0 auto;
   width: 100%;
   padding: var(--space-3) var(--space-4);
 }
@@ -145,8 +153,10 @@ main:has(.landing) {
   padding: var(--space-16) 0;
 }
 .landing h2 {
-  font-size: clamp(1.5rem, 4vw, 2rem);
-  line-height: 1.15;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: clamp(1.6rem, 4vw, 2.1rem);
+  line-height: 1.12;
   letter-spacing: -0.02em;
   color: var(--color-ink);
   margin: 0 0 var(--space-8);
@@ -154,6 +164,17 @@ main:has(.landing) {
 .landing p {
   color: var(--color-ink-muted);
   line-height: 1.6;
+}
+
+/* A quiet section eyebrow used above section headings. */
+.section-eyebrow {
+  display: block;
+  margin: 0 0 var(--space-2);
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-primary);
 }
 
 /* =========================================================================
@@ -197,8 +218,10 @@ main:has(.landing) {
 }
 
 .hero-copy h1 {
-  font-size: clamp(2rem, 5.4vw, 2.85rem);
-  line-height: 1.1;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: clamp(2.1rem, 5.6vw, 3rem);
+  line-height: 1.08;
   letter-spacing: -0.025em;
   color: var(--color-ink);
   text-wrap: balance;
@@ -607,6 +630,18 @@ main:has(.landing) {
    closing CTA fill the band on a narrow phone.
    ========================================================================= */
 @media (max-width: 640px) {
+  /* A tighter float on small screens: the bar still reads as inset and
+     rounded, but keeps almost as much width for its contents as the old
+     edge-to-edge bar had. */
+  .landing-topbar {
+    top: var(--space-2);
+    margin: var(--space-2) var(--space-2) 0;
+    border-radius: var(--radius-lg);
+  }
+  .landing-topbar-inner {
+    padding: var(--space-2) var(--space-3);
+  }
+
   /* The 4rem section rhythm is luxurious on desktop but wastes a phone's
      limited height — tighten it so more of the page is reachable per scroll. */
   .landing section {
@@ -639,7 +674,7 @@ main:has(.landing) {
 
 /* =========================================================================
    Footer
-   ========================================================================= */
+   =========================================================================== */
 .landing-footer {
   padding: var(--space-8) 0 var(--space-2);
   text-align: center;
