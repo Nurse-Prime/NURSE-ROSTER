@@ -52,8 +52,6 @@
     {# ① Hook + the product, shown side by side. #}
     <section class="hero">
       <div class="hero-copy">
-        {# Quiet trust eyebrow above the headline — reuses landing.hero.note
-           ("For nurses-in-charge at Namibian MoHSS health facilities."). #}
         <p class="hero-eyebrow">
           {{ icon('hospital', 15) }} {{ t('landing.hero.note') }}
         </p>
@@ -67,7 +65,6 @@
             {{ t('action.login') }}
           </a>
         </div>
-        {# Trust line under the CTAs — reuses landing.cta.nocard. #}
         <p class="hero-note">
           {{ icon('check', 16) }} {{ t('landing.cta.nocard') }}
         </p>
@@ -88,8 +85,6 @@
           ('L. David',   ['off','full','am','off','pm','am','full']),
         ] %}
         <figure class="phone" aria-hidden="true">
-          {# Decorative device chrome — sells the product shot as a real phone
-             screen. All sample data, inside the aria-hidden figure. #}
           <div class="phone-status">
             <span>08:30</span>
             <span class="dots"><i></i><i></i><i></i></span>
@@ -102,9 +97,7 @@
           <div class="mini-roster">
             <div class="mr-grid">
               <span class="mr-corner"></span>
-              {% for d in day_initials %}
-                <span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>
-              {%- endfor %}
+              {% for d in day_initials %}<span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>{% endfor %}
               {% for name, week in rows %}
                 <span class="mr-name">{{ name }}</span>
                 {% for c in week %}
