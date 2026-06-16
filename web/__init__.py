@@ -17,7 +17,7 @@ from flask import Flask, Response, abort, g, redirect, request, url_for
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from app import store
-from web import auth, i18n
+from web import auth, i18n, logging_config, observability
 from web.db import close_connection
 from web.views import bp
 
@@ -102,6 +102,12 @@ def create_app(dsn: str | None = None) -> Flask:
     can never silently run with the local demo keys or a known session key.
     """
     _require_production_config()
+    # Observability (P6, §8): structured JSON logging to stdout, and Sentry only
+    # when SENTRY_DSN is set (inert otherwise). Both are safe to call on every
+    # app build — configure_logging is idempotent and init_sentry no-ops with no
+    # DSN — so tests that spin up many apps don't stack handlers or need the SDK.
+    logging_config.configure_logging()
+    observability.init_sentry()
     app = Flask(__name__)
     app.config["DATABASE_URL"] = (
         dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
@@ -129,6 +135,11 @@ def create_app(dsn: str | None = None) -> Flask:
     app.config.setdefault("CSRF_PROTECT", True)
     app.teardown_appcontext(close_connection)
     app.register_blueprint(bp)
+    # Per-request id + request log, and the friendly translated error pages that
+    # replace stack traces (P6, §7/§8/§11). Registered here so the request-log
+    # after_request sees g.owner_id once the login wall below has set it.
+    observability.register_request_logging(app)
+    observability.register_error_handlers(app)
 
     @app.before_request
     def _canonical_host_redirect() -> WerkzeugResponse | None:

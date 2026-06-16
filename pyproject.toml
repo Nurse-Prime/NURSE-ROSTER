@@ -19,3 +19,11 @@ select = ["E", "F", "I"]
 [tool.mypy]
 python_version = "3.14"
 strict = true
+
+# sentry-sdk is an OPTIONAL, production-only dependency (P6, §8). It is imported
+# lazily inside web/observability.init_sentry, only when SENTRY_DSN is set, so the
+# package need not be installed for local dev, tests, or type-checking. This
+# override keeps mypy clean when it isn't present.
+[[tool.mypy.overrides]]
+module = ["sentry_sdk.*"]
+ignore_missing_imports = true

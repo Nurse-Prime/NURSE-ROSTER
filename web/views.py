@@ -44,6 +44,7 @@ from engine import (
 from web import auth, directory, i18n
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, roster_rows
+from web.logging_config import log_audit
 
 bp = Blueprint("pages", __name__)
 
@@ -269,6 +270,9 @@ def generate(name: str) -> ResponseReturnValue:
                 "generate.html", **_generate_context(fac, week, error=str(exc))
             )
         if isinstance(result, RosterOutput):
+            # Audit only the path that actually persisted a roster (§8 [T2]); an
+            # infeasible week or an already-generated one saved nothing.
+            _audit("roster.generate", fac.id, week)
             return redirect(url_for("pages.roster", name=name, week=week.isoformat()))
         return render_template(
             "infeasible.html", facility=fac, week=week, result=result
@@ -395,9 +399,10 @@ def facility_new() -> ResponseReturnValue:
     if config is None:
         return reshow(error or "")
     try:
-        store.save_facility(get_connection(), _owner(), name, config, [])
+        facility_id = store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
+    _audit("facility.create", facility_id)
     flash(i18n.translate("flash.facility_created", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -427,6 +432,7 @@ def settings(name: str) -> ResponseReturnValue:
             "settings.html", facility=fac, error=error, target=target, floor=floor
         )
     store.update_facility_config(get_connection(), fac.id, config)
+    _audit("facility.config_update", fac.id)
     flash(i18n.translate("flash.settings_saved", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -487,6 +493,7 @@ def nurse_add(name: str) -> ResponseReturnValue:
             rank=rank.value,
             midwife=is_midwife,
         )
+    _audit("nurse.add", fac.id)
     flash(i18n.translate("flash.nurse_added", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -511,6 +518,7 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     conn = get_connection()
     if request.form.get("action") == "remove":
         store.remove_nurse(conn, fac.id, nurse)
+        _audit("nurse.remove", fac.id)
         flash(i18n.translate("flash.nurse_removed", g.lang), "success")
         return redirect(url_for("pages.facility", name=name))
 
@@ -534,8 +542,10 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
         except ValueError as exc:  # blank or duplicate name
             return reshow(str(exc))
         target = new_name
+        _audit("nurse.rename", fac.id)  # the name itself is never logged
 
     store.update_nurse(conn, fac.id, target, rank=rank, is_midwife=is_midwife)
+    _audit("nurse.update", fac.id)
     flash(i18n.translate("flash.nurse_updated", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -726,6 +736,22 @@ def _owner() -> uuid.UUID:
     """
     owner: uuid.UUID = g.owner_id
     return owner
+
+
+def _audit(action: str, facility_id: int, week: datetime.date | None = None) -> None:
+    """Emit a structured audit event for a successful mutation (§8 [T2]).
+
+    A single funnel so every audited write logs the same shape: the acting owner
+    (from :func:`_owner`), the facility id, the action verb, and the week when
+    relevant — identifiers only, never a nurse name or facility name. Log-based
+    for now; a DB-backed audit table is a deliberate follow-up.
+    """
+    log_audit(
+        action=action,
+        owner_id=_owner(),
+        facility_id=facility_id,
+        week=week.isoformat() if week is not None else None,
+    )
 
 
 def _load_facility_or_404(name: str) -> store.StoredFacility:
