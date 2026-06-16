@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('delete_info.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  {# Public account-deletion information page (checklist §13): reachable without
+     logging in, stating what is deleted, what is retained and why, how long it
+     takes, and linking to start deletion. The destructive action itself lives
+     behind the login wall. #}
+  <article class="legal">
+    <h1>{{ t('delete_info.title') }}</h1>
+    <p class="muted">Off-On Duty</p>
+
+    <h2>{{ t('delete_info.what_deleted_title') }}</h2>
+    <p>{{ t('delete_info.what_deleted_body') }}</p>
+
+    <h2>{{ t('delete_info.retained_title') }}</h2>
+    <p>{{ t('delete_info.retained_body') }}</p>
+
+    <h2>{{ t('delete_info.how_long_title') }}</h2>
+    <p>{{ t('delete_info.how_long_body') }}</p>
+
+    <h2>{{ t('delete_info.how_to_title') }}</h2>
+    <p>{{ t('delete_info.how_to_body') }}</p>
+
+    <div class="action-bar">
+      <a class="btn btn-primary" href="{{ url_for('pages.login', next='/account/delete') }}">
+        {{ t('delete_info.cta') }}
+      </a>
+    </div>
+  </article>
+{% endblock %}

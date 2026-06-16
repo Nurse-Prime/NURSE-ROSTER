@@ -13,7 +13,7 @@ import pytest
 from flask import Flask, session
 from flask.testing import FlaskClient
 
-from app import cli
+from app import cli, store
 from web import auth, create_app
 
 # Local GoTrue accepts any syntactically valid address (confirmations are off).
@@ -215,3 +215,62 @@ def test_cli_seeded_data_appears_for_that_owner_only(app: Flask, dsn: str) -> No
     client_b = app.test_client()
     _signup(client_b, _fresh_email())
     assert "Mine" not in client_b.get("/").get_data(as_text=True)
+
+
+# --- account deletion: the real round-trip (checklist §6 / §13) --------------
+
+
+def test_account_deletion_removes_data_and_signs_out(app: Flask, dsn: str) -> None:
+    """The end-to-end erasure: a real account, a facility, then a confirmed delete.
+
+    Proves the productized data right: after deletion the owner's data is gone
+    from the database AND her session is cleared (a protected page bounces her to
+    login). Uses the real local GoTrue admin delete via the service-role key.
+    """
+    client = app.test_client()
+    email = _fresh_email()
+    _signup(client, email)
+    signed_in = auth.AuthClient(
+        app.config["SUPABASE_URL"], app.config["SUPABASE_ANON_KEY"]
+    ).sign_in(email, _PASSWORD)
+    owner_id = signed_in.user_id
+
+    client.post(
+        "/facility/new",
+        data={"name": "Aranos HC", "target": "4", "floor": "3"},
+        follow_redirects=False,
+    )
+    conn = store.connect(dsn)
+    assert [n for _i, n in store.list_facilities(conn, owner_id)] == ["Aranos HC"]
+
+    # Re-typing the exact account email confirms the irreversible action.
+    resp = client.post("/account/delete", data={"confirm_email": email})
+    assert resp.status_code == 200
+    assert "deleted" in resp.get_data(as_text=True).lower()
+
+    # Her data is gone, and she is signed out (a protected page → login).
+    assert store.list_facilities(store.connect(dsn), owner_id) == []
+    after = client.get("/facility/new")
+    assert after.status_code == 302 and "/login" in after.headers["Location"]
+
+
+def test_account_deletion_needs_the_matching_email(app: Flask, dsn: str) -> None:
+    """A wrong typed email deletes nothing and keeps the owner signed in."""
+    client = app.test_client()
+    email = _fresh_email()
+    _signup(client, email)
+    signed_in = auth.AuthClient(
+        app.config["SUPABASE_URL"], app.config["SUPABASE_ANON_KEY"]
+    ).sign_in(email, _PASSWORD)
+    owner_id = signed_in.user_id
+    client.post("/facility/new", data={"name": "Keep", "target": "4", "floor": "3"})
+
+    resp = client.post("/account/delete", data={"confirm_email": "wrong@example.com"})
+    assert resp.status_code == 200
+    assert "match" in resp.get_data(as_text=True).lower()
+
+    # Nothing deleted; still signed in (the facility list still loads).
+    assert [n for _i, n in store.list_facilities(store.connect(dsn), owner_id)] == [
+        "Keep"
+    ]
+    assert client.get("/facility/new").status_code == 200

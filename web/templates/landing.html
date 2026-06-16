@@ -182,6 +182,14 @@
 
     <footer class="landing-footer">
       <p>&copy; {{ current_year }} Off-On Duty</p>
+      <p class="landing-footer-links">
+        <a href="{{ url_for('pages.privacy') }}">{{ t('footer.privacy') }}</a>
+        <a href="{{ url_for('pages.terms') }}">{{ t('footer.terms') }}</a>
+      </p>
     </footer>
   </div>
 {% endblock %}
+
+{# The landing page carries its own footer (above) inside the hero layout, so
+   suppress the shared site footer to avoid showing two. #}
+{% block footer %}{% endblock %}

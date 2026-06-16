@@ -9,7 +9,15 @@ import pytest
 
 from web import create_app
 
-_REQUIRED = ("SECRET_KEY", "DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY")
+_REQUIRED = (
+    "SECRET_KEY",
+    "DATABASE_URL",
+    "SUPABASE_URL",
+    "SUPABASE_ANON_KEY",
+    # The account-deletion path calls the GoTrue admin API with this — it must be
+    # set explicitly in production, never falling back to the local demo key (§13).
+    "SUPABASE_SERVICE_ROLE_KEY",
+)
 
 
 def _set_all(monkeypatch: pytest.MonkeyPatch, dsn: str) -> None:
@@ -18,6 +26,7 @@ def _set_all(monkeypatch: pytest.MonkeyPatch, dsn: str) -> None:
     monkeypatch.setenv("DATABASE_URL", dsn)
     monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     monkeypatch.setenv("SUPABASE_ANON_KEY", "a-real-anon-key")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "a-real-service-role-key")
 
 
 def test_production_with_all_secrets_boots(

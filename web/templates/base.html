@@ -87,5 +87,11 @@
       {% endwith %}
       {% block content %}{% endblock %}
     </main>
+    {% block footer %}
+    <footer class="site-footer">
+      <a href="{{ url_for('pages.privacy') }}">{{ t('footer.privacy') }}</a>
+      <a href="{{ url_for('pages.terms') }}">{{ t('footer.terms') }}</a>
+    </footer>
+    {% endblock %}
   </body>
 </html>

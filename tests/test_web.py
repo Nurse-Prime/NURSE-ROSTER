@@ -10,6 +10,7 @@ malformed date) is a clean 404 rather than a stack trace.
 import datetime
 import json
 import re
+import uuid
 from pathlib import Path
 
 import pytest
@@ -818,3 +819,118 @@ def test_settings_rejects_floor_above_target(dsn: str) -> None:
     assert resp.status_code == 200  # re-shown with an error, not saved
     # The stored config is unchanged (still the default).
     assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig()
+
+
+# --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------
+
+
+def _public_client(dsn: str) -> FlaskClient:
+    """A client with the login wall ON (its real default) — to prove a page is
+    reachable WITHOUT signing in, not merely reachable when the wall is disabled."""
+    app = create_app(dsn)
+    return app.test_client()
+
+
+@pytest.mark.parametrize("path", ["/privacy", "/terms", "/account/delete-info"])
+def test_legal_pages_are_reachable_without_login(dsn: str, path: str) -> None:
+    """Privacy, Terms, and the deletion-info page load for anonymous visitors
+    (§13 requires the deletion URL reachable without login; §6/§14 the others)."""
+    resp = _public_client(dsn).get(path)
+    assert resp.status_code == 200, path
+
+
+def test_legal_pages_show_the_draft_banner(dsn: str) -> None:
+    """Privacy and Terms carry the visible 'draft — pending legal review' banner."""
+    client = _public_client(dsn)
+    for path in ("/privacy", "/terms"):
+        body = client.get(path).get_data(as_text=True)
+        assert "Draft" in body and "not legal advice" in body, path
+
+
+def test_terms_states_the_scheduling_aid_disclaimer(dsn: str) -> None:
+    """§14: the ToS must say the roster is a suggestion and the in-charge + matron
+    remain responsible for the final approved schedule."""
+    body = _public_client(dsn).get("/terms").get_data(as_text=True)
+    assert "suggestion" in body.lower()
+    assert "matron" in body.lower()
+    assert "responsible" in body.lower()
+
+
+def test_delete_info_explains_and_links_to_deletion(dsn: str) -> None:
+    """§13: the public page states what is deleted/retained and links to start it."""
+    body = _public_client(dsn).get("/account/delete-info").get_data(as_text=True)
+    assert "What is deleted" in body
+    assert "What is kept" in body
+    # It links to sign in and continue to the in-app delete flow.
+    assert "/login" in body and "account/delete" in body
+
+
+def test_footer_links_privacy_and_terms_everywhere(client: FlaskClient) -> None:
+    """Every standard page footer links the Privacy Policy and Terms (§6/§14)."""
+    body = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert 'href="/privacy"' in body and 'href="/terms"' in body
+
+
+def test_export_downloads_only_the_owners_data(client: FlaskClient) -> None:
+    """The export endpoint returns a JSON attachment of just this owner's data.
+
+    The seeded ``client`` runs as the dev owner with one facility (Aranos) and a
+    team; a second owner's facility must never appear in the download.
+    """
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
+    conn.execute(
+        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (other,)
+    )
+    store.save_facility(conn, other, "Theirs", FacilityConfig(), [])
+
+    resp = client.get("/account/export")
+    assert resp.status_code == 200
+    assert resp.mimetype == "application/json"
+    assert "attachment" in resp.headers.get("Content-Disposition", "")
+    data = json.loads(resp.get_data())
+    names = {f["name"] for f in data["facilities"]}
+    assert names == {"Aranos"}  # mine only
+    assert "Theirs" not in resp.get_data(as_text=True)  # never the other owner's
+
+
+def test_export_is_walled_for_anonymous_users(dsn: str) -> None:
+    """Without a session the export bounces to login — never a leak."""
+    resp = _public_client(dsn).get("/account/export")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_delete_confirm_page_renders(client: FlaskClient) -> None:
+    """The in-app delete page shows the warning and the typed-confirm field."""
+    body = client.get("/account/delete").get_data(as_text=True)
+    assert "cannot be undone" in body.lower()
+    assert 'name="confirm_email"' in body
+
+
+def test_delete_rejects_a_wrong_typed_email(client: FlaskClient) -> None:
+    """A confirmation that doesn't match the account email deletes nothing.
+
+    Under LOGIN_DISABLED the session has no email, so any typed value mismatches —
+    which is exactly the safe outcome: the destructive path needs a real match.
+    """
+    resp = client.post("/account/delete", data={"confirm_email": "not-mine@x.com"})
+    assert resp.status_code == 200  # the confirm page is re-shown, with an error
+    assert "match" in resp.get_data(as_text=True).lower()
+    # The owner's facility is untouched.
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    assert [n for _i, n in store.list_facilities(conn, OWNER)] == ["Aranos"]
+
+
+def test_delete_post_requires_a_csrf_token(dsn: str) -> None:
+    """The destructive POST is refused without the CSRF token (defence in depth).
+
+    CSRF_PROTECT defaults on here; a POST with no issued token is a 403 before any
+    deletion logic runs.
+    """
+    app = create_app(dsn)
+    app.config["LOGIN_DISABLED"] = True  # isolate the CSRF guard from the login wall
+    resp = app.test_client().post(
+        "/account/delete", data={"confirm_email": "x@example.com"}
+    )
+    assert resp.status_code == 403
