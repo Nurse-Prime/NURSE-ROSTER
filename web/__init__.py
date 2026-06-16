@@ -41,7 +41,7 @@ _LOCAL_ANON_KEY = (
 _LOCAL_SERVICE_ROLE_KEY = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4Mzgx"
-    "Mjk5Nn0.EGIM96RAZx35lJimGYGm_d3Egg1mGF1FuyAlOdHCQ_g"
+    "Mjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU"
 )
 _DEV_SECRET_KEY = "dev-only-session-key-not-for-production"  # noqa: S105
 
