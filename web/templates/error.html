@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{#
+  The friendly error page (build-plan P6, checklist §7 [T1], §11).
+
+  A nurse never sees a stack trace or developer jargon — just a calm, translated
+  message and a way home. The same template serves 404 / 403 / 500: the view
+  passes a `message_key` (an i18n key) and the request_id. Rendering is wrapped
+  defensively in web.observability._render_error, which falls back to a static
+  bilingual page if even this template can't render — so the error page can never
+  itself error.
+#}
+{% block title %}{{ t(message_key) }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <h1>{{ t(message_key ~ '.title') }}</h1>
+
+  <div class="banner-warn">
+    <span class="ico">{{ icon("alert", 22) }}</span>
+    <span>{{ t(message_key) }}</span>
+  </div>
+
+  {% if request_id %}
+    {# Quotable reference: lets a nurse who reports a problem name the exact
+       request so we can find its traceback in the logs. No personal data. #}
+    <p class="muted">{{ t('error.page.reference') }} {{ request_id }}</p>
+  {% endif %}
+
+  <div class="action-bar">
+    <a class="btn btn-primary" href="{{ url_for('pages.home') }}">
+      {{ t('error.page.home') }}
+    </a>
+  </div>
+{% endblock %}

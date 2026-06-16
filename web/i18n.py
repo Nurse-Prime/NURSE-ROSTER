@@ -550,6 +550,50 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Herverbind, en probeer dan weer.",
     },
     "action.try_again": {"en": "Try again", "af": "Probeer weer"},
+    # --- friendly error pages (P6, §7/§11: plain language, never a stack trace) ---
+    "error.page.home": {"en": "Go home", "af": "Gaan tuis"},
+    "error.page.reference": {
+        "en": "Reference:",
+        "af": "Verwysing:",  # review
+    },
+    # 404 — a page/roster/facility that isn't there.
+    "error.page.not_found": {
+        "en": "We couldn't find that page. It may have been moved or removed.",
+        "af": (  # review
+            "Ons kon nie daardie bladsy vind nie. Dit is dalk geskuif of verwyder."
+        ),
+    },
+    "error.page.not_found.title": {
+        "en": "Page not found",
+        "af": "Bladsy nie gevind nie",  # review
+    },
+    # 403 — signed in, but not allowed to see this (e.g. another owner's data).
+    "error.page.forbidden": {
+        "en": "You don't have permission to view this. It isn't yours to open.",
+        "af": (  # review
+            "Jy het nie toestemming om dit te sien nie. Dit is nie joune om oop "
+            "te maak nie."
+        ),
+    },
+    "error.page.forbidden.title": {
+        "en": "Not allowed",
+        "af": "Nie toegelaat nie",  # review
+    },
+    # 500 / uncaught — reassure: their data is safe, just try again.
+    "error.page.server": {
+        "en": (
+            "Something went wrong on our side — not on yours. Your team and saved "
+            "weeks are safe. Please try again in a moment."
+        ),
+        "af": (  # review
+            "Iets het aan ons kant verkeerd geloop — nie aan joune nie. Jou span "
+            "en gestoorde weke is veilig. Probeer asseblief weer oor 'n oomblik."
+        ),
+    },
+    "error.page.server.title": {
+        "en": "Something went wrong",
+        "af": "Iets het verkeerd geloop",  # review
+    },
 }
 
 
