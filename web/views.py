@@ -11,6 +11,7 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 """
 
 import datetime
+import json
 import uuid
 from urllib.parse import urlsplit
 
@@ -340,6 +341,101 @@ def logout() -> ResponseReturnValue:
     """Sign out (POST-only and CSRF-protected like every other mutation)."""
     auth.logout_session()
     return redirect(url_for("pages.login"))
+
+
+# --- Legal pages + account data rights (checklist §6 / §13 / §14) -----------
+
+
+@bp.route("/privacy")
+def privacy() -> str:
+    """The Privacy Policy — public (no login), so anyone can read it before signing
+    up (checklist §6/§14). A draft pending legal review; see the banner in-page."""
+    return render_template("privacy.html", current_year=datetime.date.today().year)
+
+
+@bp.route("/terms")
+def terms() -> str:
+    """The Terms of Service — public (checklist §14). States plainly that the tool
+    produces a *suggested* roster and the in-charge + matron stay responsible."""
+    return render_template("terms.html", current_year=datetime.date.today().year)
+
+
+@bp.route("/account/delete-info")
+def delete_info() -> str:
+    """Public account-deletion information page (checklist §13).
+
+    Reachable WITHOUT login — Google Play requires a public URL that explains what
+    deletion removes, what is retained and why, and how long it takes, and links to
+    start the deletion. The actual destructive action lives behind the login wall
+    (``account_delete``); this page only explains and links to it.
+    """
+    return render_template("delete_info.html")
+
+
+@bp.route("/account/export")
+def account_export() -> ResponseReturnValue:
+    """Download all of the signed-in owner's data as a JSON file (checklist §6).
+
+    Data portability: the export is scoped strictly to ``_owner()`` (the
+    single authorization funnel), so it can only ever contain the caller's own
+    facilities, team, settings, and saved rosters — never another owner's.
+    Served as an attachment so the browser saves a file rather than rendering it.
+    """
+    data = store.export_owner_data(get_connection(), _owner())
+    body = json.dumps(data, indent=2, ensure_ascii=False)
+    response = Response(body, mimetype="application/json")
+    response.headers["Content-Disposition"] = (
+        'attachment; filename="off-on-duty-export.json"'
+    )
+    return response
+
+
+@bp.route("/account/delete", methods=["GET", "POST"])
+def account_delete() -> ResponseReturnValue:
+    """Irreversibly delete the signed-in owner's account and ALL their data (§6/§13).
+
+    GET shows a confirm page. POST runs the deletion only when the owner has typed
+    their own account email (proving intent — a stray click or forged form cannot
+    trigger it) on top of the standard CSRF token. The sequence, all server-side:
+
+    1. Delete every facility (and its team + rosters) via
+       :func:`store.delete_all_owner_data` — explicit belt-and-braces.
+    2. Delete the Supabase Auth user via the GoTrue admin API, which *also*
+       cascades the facilities (so step 1 is redundant-on-purpose, never wrong).
+    3. Clear the Flask session and show the done page.
+
+    If the auth-user delete fails (GoTrue unreachable), we surface a clear error
+    and keep the session — the data rows are already gone, but the account row is
+    not, so the nurse is told to retry rather than left in a half-deleted state.
+    """
+    email = auth.current_email()
+    if request.method != "POST":
+        return render_template("account_delete.html", account_email=email)
+
+    typed = request.form.get("confirm_email", "").strip()
+    # Case-insensitive: emails are not case-sensitive in practice, and the nurse
+    # re-typing her own address shouldn't fail on capitalisation.
+    if not email or typed.lower() != email.lower():
+        return render_template(
+            "account_delete.html",
+            account_email=email,
+            error=i18n.translate("error.delete.confirm_mismatch", g.lang),
+        )
+
+    owner = _owner()
+    store.delete_all_owner_data(get_connection(), owner)
+    try:
+        auth.admin_client_from_config().delete_user(owner)
+    except auth.AuthError:
+        # The app data is gone but the auth account row remains; tell the nurse to
+        # retry rather than pretend the account is deleted. Keep her signed in.
+        return render_template(
+            "account_delete.html",
+            account_email=email,
+            error=i18n.translate("error.delete.failed", g.lang),
+        )
+    auth.logout_session()
+    return render_template("account_deleted.html")
 
 
 def _safe_next(value: str | None) -> str | None:

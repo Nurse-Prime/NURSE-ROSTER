@@ -1051,6 +1051,59 @@ thead .name-col { background: var(--color-sunken); }
 .coverage-note { font-size: 0.85rem; margin-top: var(--space-2); }
 
 /* ===========================================================================
+   Legal pages (privacy / terms / deletion info) — readable prose column.
+   =========================================================================== */
+.legal {
+  line-height: 1.6;
+}
+.legal h2 {
+  margin: var(--space-6) 0 var(--space-2);
+  font-size: 1.1rem;
+}
+.legal h3 {
+  margin: var(--space-4) 0 var(--space-1);
+  font-size: 1rem;
+}
+.legal ul {
+  margin: var(--space-2) 0;
+  padding-left: 1.25rem;
+}
+.legal li { margin-bottom: var(--space-2); }
+.legal-links { margin-top: var(--space-6); }
+
+/* Account-level data rights, shown on the settings page. */
+.account-rights {
+  margin-top: var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--color-border);
+}
+.account-rights h2 {
+  font-size: 1.1rem;
+  margin-bottom: var(--space-4);
+}
+.account-action {
+  margin-bottom: var(--space-6);
+}
+.account-action h3 {
+  font-size: 1rem;
+  margin-bottom: var(--space-1);
+}
+.account-action .btn {
+  margin-top: var(--space-3);
+}
+
+/* Shared site footer (every standard page) — quiet legal links. */
+.site-footer {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  padding: var(--space-8) var(--space-4) var(--space-4);
+  font-size: 0.85rem;
+}
+.site-footer a { color: var(--color-ink-muted); text-decoration: none; }
+.site-footer a:hover { color: var(--color-ink); text-decoration: underline; }
+
+/* ===========================================================================
    Interaction polish & icons
    =========================================================================== */
 @media (prefers-reduced-motion: reduce) {

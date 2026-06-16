@@ -550,6 +550,147 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Herverbind, en probeer dan weer.",
     },
     "action.try_again": {"en": "Try again", "af": "Probeer weer"},
+    # --- legal pages + footer (checklist §6/§14) ---
+    "legal.draft_banner": {
+        "en": "Draft — pending legal review; not legal advice.",
+        "af": ("Konsep — wag op regskontrole; nie regsadvies nie."),  # review
+    },
+    "footer.privacy": {"en": "Privacy", "af": "Privaatheid"},
+    "footer.terms": {"en": "Terms", "af": "Bepalings"},
+    "privacy.title": {"en": "Privacy Policy", "af": "Privaatheidsbeleid"},
+    "terms.title": {"en": "Terms of Service", "af": "Diensbepalings"},
+    # --- account data rights: export + delete (checklist §6/§13) ---
+    "account.heading": {"en": "Your account", "af": "Jou rekening"},
+    "account.export.title": {"en": "Download your data", "af": "Laai jou data af"},
+    "account.export.note": {
+        "en": (
+            "Download everything stored under your account — your facilities, "
+            "teams and saved rosters — as a single file."
+        ),
+        "af": (
+            "Laai alles af wat onder jou rekening gestoor is — jou fasiliteite, "
+            "spanne en gestoorde roosters — as een lêer."
+        ),
+    },
+    "account.export.action": {"en": "Download my data", "af": "Laai my data af"},
+    "account.delete.title": {"en": "Delete your account", "af": "Skrap jou rekening"},
+    "account.delete.note": {
+        "en": (
+            "Permanently delete your account and all of your data. This cannot be "
+            "undone."
+        ),
+        "af": (
+            "Skrap jou rekening en al jou data permanent. Dit kan nie ongedaan "
+            "gemaak word nie."
+        ),
+    },
+    "account.delete.action": {"en": "Delete my account", "af": "Skrap my rekening"},
+    "delete.title": {"en": "Delete your account", "af": "Skrap jou rekening"},
+    "delete.warning": {
+        "en": (
+            "This permanently deletes your account and everything stored under it — "
+            "all your facilities, teams and saved rosters. It cannot be undone."
+        ),
+        "af": (
+            "Dit skrap jou rekening permanent en alles wat daaronder gestoor is — "
+            "al jou fasiliteite, spanne en gestoorde roosters. Dit kan nie ongedaan "
+            "gemaak word nie."
+        ),
+    },
+    "delete.confirm_prompt": {
+        "en": "To confirm, type your account email below:",
+        "af": "Om te bevestig, tik jou rekening se e-pos hieronder:",
+    },
+    "delete.confirm_button": {
+        "en": "Permanently delete my account",
+        "af": "Skrap my rekening permanent",
+    },
+    "error.delete.confirm_mismatch": {
+        "en": "That doesn't match your account email — nothing was deleted.",
+        "af": (
+            "Dit stem nie ooreen met jou rekening se e-pos nie — niks is geskrap "
+            "nie."
+        ),
+    },
+    "error.delete.failed": {
+        "en": (
+            "Your data was removed but the account couldn't be fully deleted just "
+            "now. Please try again."
+        ),
+        "af": (
+            "Jou data is verwyder, maar die rekening kon nie nou ten volle geskrap "
+            "word nie. Probeer asseblief weer."
+        ),
+    },
+    "error.auth.delete_failed": {
+        "en": "Could not delete the account. Please try again.",
+        "af": "Kon nie die rekening skrap nie. Probeer asseblief weer.",
+    },
+    "deleted.title": {"en": "Account deleted", "af": "Rekening geskrap"},
+    "deleted.body": {
+        "en": "Your account and all of your data have been deleted.",
+        "af": "Jou rekening en al jou data is geskrap.",
+    },
+    "deleted.home": {"en": "Back to home", "af": "Terug na tuis"},
+    # --- public deletion-info page (checklist §13) ---
+    "delete_info.title": {
+        "en": "How to delete your account",
+        "af": "Hoe om jou rekening te skrap",
+    },
+    "delete_info.what_deleted_title": {
+        "en": "What is deleted",
+        "af": "Wat geskrap word",
+    },
+    "delete_info.what_deleted_body": {
+        "en": (
+            "Everything: your sign-in account, your facilities, your teams (nurse "
+            "names, ranks and midwife flags) and every roster you have saved."
+        ),
+        "af": (
+            "Alles: jou aanmeldrekening, jou fasiliteite, jou spanne "
+            "(verpleegkundiges se name, range en vroedvrou-vlae) en elke rooster "
+            "wat jy gestoor het."
+        ),
+    },
+    "delete_info.retained_title": {
+        "en": "What is kept",
+        "af": "Wat behou word",
+    },
+    "delete_info.retained_body": {
+        "en": (
+            "Nothing tied to you is kept after deletion. Routine server logs may "
+            "hold a short-lived technical record (no roster data) for security, "
+            "and are rotated automatically."
+        ),
+        "af": (
+            "Niks wat aan jou gekoppel is, word na skrapping behou nie. Roetine- "
+            "bedienerlogs kan 'n kortstondige tegniese rekord hou (geen "
+            "roosterdata nie) vir sekuriteit, en word outomaties uitgevee."
+        ),
+    },
+    "delete_info.how_long_title": {
+        "en": "How long it takes",
+        "af": "Hoe lank dit neem",
+    },
+    "delete_info.how_long_body": {
+        "en": "Deletion happens immediately when you confirm it.",
+        "af": "Skrapping gebeur dadelik wanneer jy dit bevestig.",
+    },
+    "delete_info.how_to_title": {
+        "en": "How to start",
+        "af": "Hoe om te begin",
+    },
+    "delete_info.how_to_body": {
+        "en": (
+            "Sign in, open your account settings, and choose Delete your account. "
+            "You will be asked to confirm before anything is removed."
+        ),
+        "af": (
+            "Meld aan, maak jou rekeninginstellings oop en kies Skrap jou rekening. "
+            "Jy sal gevra word om te bevestig voordat iets verwyder word."
+        ),
+    },
+    "delete_info.cta": {"en": "Sign in to delete", "af": "Meld aan om te skrap"},
 }
 
 

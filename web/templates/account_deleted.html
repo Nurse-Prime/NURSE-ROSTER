@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('deleted.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  {# The session has already been cleared server-side, so the chrome shows the
+     logged-out state. This page only confirms the account is gone. #}
+  <div class="banner-info">
+    <span class="ico">{{ icon("check", 22) }}</span>
+    <span>{{ t('deleted.body') }}</span>
+  </div>
+
+  <h1>{{ t('deleted.title') }}</h1>
+
+  <div class="action-bar">
+    <a class="btn btn-primary" href="{{ url_for('pages.home') }}">
+      {{ t('deleted.home') }}
+    </a>
+  </div>
+{% endblock %}
