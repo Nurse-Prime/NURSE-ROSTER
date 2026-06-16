@@ -521,6 +521,84 @@ def list_roster_weeks(conn: Connection, facility_id: int) -> list[datetime.date]
 
 
 # ---------------------------------------------------------------------------
+# Account-level data rights (export + delete — checklist §6 / §13)
+# ---------------------------------------------------------------------------
+
+
+def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
+    """Return everything ``owner_id`` owns as a plain, JSON-serialisable dict.
+
+    The data-portability half of the user's data rights (§6): one owner's
+    facilities, their coverage settings, their whole team, and every saved week
+    — and *only* that owner's, since every read is scoped by ``owner_id`` (the
+    facility list) and then by the facility ids that list returned. It deliberately
+    re-uses :func:`load_facility` and :func:`load_roster`, so the export carries
+    exactly the data the app itself stores — one source of truth, no parallel
+    SQL that could drift. Dates become ISO strings and enums their string values,
+    so :func:`json.dumps` needs no custom encoder.
+    """
+    facilities: list[dict[str, Any]] = []
+    for facility_id, _name in list_facilities(conn, owner_id):
+        facility = load_facility(conn, facility_id)
+        rosters = [
+            _roster_to_dict(load_roster(conn, facility_id, week))
+            for week in list_roster_weeks(conn, facility_id)
+        ]
+        facilities.append(
+            {
+                "name": facility.name,
+                "coverage_target": facility.config.coverage_target,
+                "coverage_floor": facility.config.coverage_floor,
+                "nurses": [
+                    {
+                        "name": nurse.name,
+                        "rank": nurse.rank.value,
+                        "is_midwife": nurse.is_midwife,
+                    }
+                    for nurse in facility.nurses
+                ],
+                "carry_over_streaks": load_carry_over_streaks(conn, facility_id),
+                "rosters": rosters,
+            }
+        )
+    return {
+        "owner_id": str(owner_id),
+        "exported_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        "facilities": facilities,
+    }
+
+
+def _roster_to_dict(roster: StoredRoster) -> dict[str, Any]:
+    """One stored week as plain JSON: the grid keyed by nurse, plus its summary."""
+    return {
+        "week_start": roster.week_start.isoformat(),
+        "grid": {
+            name: [state.value for state in states]
+            for name, states in roster.grid.items()
+        },
+        "weekly_hours": roster.weekly_hours,
+        "ending_streak": roster.ending_streak,
+    }
+
+
+def delete_all_owner_data(conn: Connection, owner_id: uuid.UUID) -> int:
+    """Delete every facility ``owner_id`` owns; return how many were removed.
+
+    The erasure half of the user's data rights (§6 / §13). Deleting each facility
+    CASCADEs through nurse / roster / roster_nurse / roster_cell (the migration's
+    ``on delete cascade`` FKs), so one DELETE per facility clears all of an owner's
+    app data. This is belt-and-braces: deleting the Supabase Auth user *also*
+    cascades the facilities (``facility.owner_id ... on delete cascade``), but the
+    web layer calls this first so the data is gone even if the later auth-user
+    delete fails. Returns 0 for an owner with nothing stored — a clean no-op, not
+    an error. It does NOT touch ``auth.users``: that row is Supabase's to delete
+    (the web layer does so via the GoTrue admin API).
+    """
+    cursor = conn.execute("DELETE FROM facility WHERE owner_id = %s", (owner_id,))
+    return cursor.rowcount
+
+
+# ---------------------------------------------------------------------------
 # Internal helpers (one source of truth for row <-> object mapping)
 # ---------------------------------------------------------------------------
 

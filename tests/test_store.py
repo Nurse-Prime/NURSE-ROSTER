@@ -7,6 +7,7 @@ test runs against the local Supabase Postgres, truncated per test (the shared
 """
 
 import datetime
+import json
 import uuid
 
 import psycopg
@@ -395,3 +396,119 @@ def test_rename_unknown_nurse_raises_keyerror(conn: store.Connection) -> None:
     fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
     with pytest.raises(KeyError):
         store.rename_nurse(conn, fid, "Ghost", "X")
+
+
+# --- account data rights: export + delete (checklist §6 / §13) ---------------
+
+
+def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
+    """The export carries the owner's facility, settings, team and saved week."""
+    fid = store.save_facility(
+        conn,
+        OWNER,
+        "Aranos HC",
+        FacilityConfig(coverage_target=4, coverage_floor=3),
+        [Nurse("J.P. Fillipus", Rank.RN), Nurse("C.C. Saul", Rank.EN)],
+    )
+    week = datetime.date(2026, 5, 31)
+    store.save_roster(
+        conn,
+        fid,
+        RosterOutput(
+            week_start=week,
+            grid={
+                "J.P. Fillipus": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2,
+                "C.C. Saul": [ShiftState.AM] * 5 + [ShiftState.REST] * 2,
+            },
+            weekly_hours={"J.P. Fillipus": 55, "C.C. Saul": 30},
+            ending_streak={"J.P. Fillipus": 5, "C.C. Saul": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+
+    export = store.export_owner_data(conn, OWNER)
+
+    assert export["owner_id"] == str(OWNER)
+    assert len(export["facilities"]) == 1
+    facility = export["facilities"][0]
+    assert facility["name"] == "Aranos HC"
+    assert facility["coverage_target"] == 4 and facility["coverage_floor"] == 3
+    assert {n["name"] for n in facility["nurses"]} == {"J.P. Fillipus", "C.C. Saul"}
+    assert facility["rosters"][0]["week_start"] == "2026-05-31"
+    assert facility["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
+    # It must be plain JSON — no custom encoder needed (dates/enums are strings).
+    json.dumps(export)
+
+
+def test_export_returns_only_the_requested_owners_data(
+    conn: store.Connection,
+) -> None:
+    """Two owners' data never bleeds across — the export is strictly owner-scoped."""
+    _ensure_other_owner(conn)
+    store.save_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
+    store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
+
+    mine = store.export_owner_data(conn, OWNER)
+    theirs = store.export_owner_data(conn, _OTHER_OWNER)
+
+    assert [f["name"] for f in mine["facilities"]] == ["Mine"]
+    assert [f["name"] for f in theirs["facilities"]] == ["Theirs"]
+    # The whole serialised export of one owner must not mention the other's data.
+    assert "Theirs" not in json.dumps(mine)
+
+
+def test_export_of_an_owner_with_nothing_is_empty_not_an_error(
+    conn: store.Connection,
+) -> None:
+    """A brand-new owner exports cleanly: an empty facilities list, no crash."""
+    export = store.export_owner_data(conn, OWNER)
+    assert export["facilities"] == []
+
+
+def test_delete_removes_only_the_owners_data(conn: store.Connection) -> None:
+    """Deleting one owner's data leaves another owner's facilities untouched."""
+    _ensure_other_owner(conn)
+    store.save_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
+    store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
+
+    removed = store.delete_all_owner_data(conn, OWNER)
+
+    assert removed == 1
+    assert store.list_facilities(conn, OWNER) == []
+    # The other owner's facility (and its team) survive.
+    assert [name for _id, name in store.list_facilities(conn, _OTHER_OWNER)] == [
+        "Theirs"
+    ]
+
+
+def test_delete_cascades_through_team_and_rosters(conn: store.Connection) -> None:
+    """Deleting a facility takes its nurses and saved rosters with it (FK cascade)."""
+    fid = store.save_facility(
+        conn, OWNER, "F", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
+    )
+    week = datetime.date(2026, 1, 4)
+    store.save_roster(
+        conn,
+        fid,
+        RosterOutput(
+            week_start=week,
+            grid={"A. Martin": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+            weekly_hours={"A. Martin": 55},
+            ending_streak={"A. Martin": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+
+    store.delete_all_owner_data(conn, OWNER)
+
+    # No orphaned rows in any child table.
+    for table in ("facility", "nurse", "roster", "roster_nurse", "roster_cell"):
+        count = conn.execute(f"SELECT count(*) FROM {table}").fetchone()  # noqa: S608
+        assert count is not None and count[0] == 0, table
+
+
+def test_delete_of_an_owner_with_nothing_is_a_noop(conn: store.Connection) -> None:
+    """Deleting an owner who stored nothing removes zero facilities, no error."""
+    assert store.delete_all_owner_data(conn, OWNER) == 0

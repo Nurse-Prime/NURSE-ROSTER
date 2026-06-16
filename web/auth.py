@@ -132,6 +132,46 @@ class AuthClient:
         return body
 
 
+class AdminClient:
+    """GoTrue **admin** operations, authorised by the service-role key.
+
+    Kept separate from :class:`AuthClient` on purpose: this client wields the
+    service-role key, which bypasses Row-Level Security and can act on *any*
+    account. It is used by exactly one path — irreversible account deletion — so
+    its blast radius is contained to that one method rather than woven through the
+    everyday sign-in client every request builds.
+    """
+
+    def __init__(self, base_url: str, service_role_key: str) -> None:
+        self._admin_url = base_url.rstrip("/") + "/auth/v1/admin"
+        # The service-role key authorises as both apikey and bearer — GoTrue's
+        # admin endpoints require the elevated role in the Authorization header.
+        self._headers = {
+            "apikey": service_role_key,
+            "Authorization": f"Bearer {service_role_key}",
+        }
+
+    def delete_user(self, user_id: uuid.UUID) -> None:
+        """Delete a Supabase Auth user by id (GoTrue admin endpoint).
+
+        This removes the row in ``auth.users``, which CASCADEs every facility the
+        user owns (``facility.owner_id ... on delete cascade``). Raises
+        ``AuthError`` if GoTrue is unreachable or refuses — the caller surfaces a
+        clear failure rather than telling the nurse her account is gone when it
+        isn't.
+        """
+        try:
+            response = httpx.delete(
+                f"{self._admin_url}/users/{user_id}",
+                headers=self._headers,
+                timeout=_TIMEOUT,
+            )
+        except httpx.HTTPError as exc:
+            raise AuthError("error.auth.unreachable") from exc
+        if response.status_code >= 400:
+            raise AuthError("error.auth.delete_failed")
+
+
 def _error_key(body: dict[str, Any]) -> str:
     """Map a GoTrue error body to an i18n key — never leak the raw message."""
     code = str(body.get("error_code") or body.get("code") or "")
@@ -177,6 +217,19 @@ def client_from_config() -> AuthClient:
     return AuthClient(
         base_url=str(current_app.config["SUPABASE_URL"]),
         anon_key=str(current_app.config["SUPABASE_ANON_KEY"]),
+    )
+
+
+def admin_client_from_config() -> AdminClient:
+    """The AdminClient for this app's Supabase project (service-role key).
+
+    Reads ``SUPABASE_SERVICE_ROLE_KEY`` (set in :func:`web.create_app`). Only the
+    account-deletion path uses it; everything else goes through the anon-key
+    :func:`client_from_config`.
+    """
+    return AdminClient(
+        base_url=str(current_app.config["SUPABASE_URL"]),
+        service_role_key=str(current_app.config["SUPABASE_SERVICE_ROLE_KEY"]),
     )
 
 

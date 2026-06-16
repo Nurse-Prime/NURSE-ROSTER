@@ -17,7 +17,7 @@ from flask import Flask, Response, abort, g, redirect, request, url_for
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from app import store
-from web import auth, i18n
+from web import auth, i18n, logging_config, observability
 from web.db import close_connection
 from web.views import bp
 
@@ -32,6 +32,16 @@ _LOCAL_ANON_KEY = (
     "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
     "eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9."
     "CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0"
+)
+# The well-known service-role key every local Supabase stack ships with (a
+# publicly-documented demo fixture, the same family as _LOCAL_ANON_KEY above).
+# It authorises GoTrue admin operations (account deletion) against the local
+# stack ONLY. Production MUST set SUPABASE_SERVICE_ROLE_KEY explicitly from the
+# host's secret store — _require_production_config() refuses to boot without it.
+_LOCAL_SERVICE_ROLE_KEY = (
+    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9."
+    "eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4Mzgx"
+    "Mjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU"
 )
 _DEV_SECRET_KEY = "dev-only-session-key-not-for-production"  # noqa: S105
 
@@ -48,6 +58,12 @@ _PUBLIC_ENDPOINTS = frozenset(
         "pages.set_language",
         "pages.robots_txt",
         "pages.sitemap_xml",
+        # Legal + data-rights pages must be readable without an account: the
+        # Privacy Policy and Terms (checklist §6/§14) and the public
+        # account-deletion info page Google requires reachable without login (§13).
+        "pages.privacy",
+        "pages.terms",
+        "pages.delete_info",
         "static",
     }
 )
@@ -74,7 +90,15 @@ def _require_production_config() -> None:
     """
     if os.environ.get("ENV", "").strip().lower() != "production":
         return
-    required = ("SECRET_KEY", "DATABASE_URL", "SUPABASE_URL", "SUPABASE_ANON_KEY")
+    required = (
+        "SECRET_KEY",
+        "DATABASE_URL",
+        "SUPABASE_URL",
+        "SUPABASE_ANON_KEY",
+        # The account-deletion path (§6/§13) calls the GoTrue admin API with this;
+        # it must never fall back to the publicly-known local demo key in prod.
+        "SUPABASE_SERVICE_ROLE_KEY",
+    )
     missing = [name for name in required if not os.environ.get(name)]
     if missing:
         raise RuntimeError(
@@ -102,6 +126,12 @@ def create_app(dsn: str | None = None) -> Flask:
     can never silently run with the local demo keys or a known session key.
     """
     _require_production_config()
+    # Observability (P6, §8): structured JSON logging to stdout, and Sentry only
+    # when SENTRY_DSN is set (inert otherwise). Both are safe to call on every
+    # app build — configure_logging is idempotent and init_sentry no-ops with no
+    # DSN — so tests that spin up many apps don't stack handlers or need the SDK.
+    logging_config.configure_logging()
+    observability.init_sentry()
     app = Flask(__name__)
     app.config["DATABASE_URL"] = (
         dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
@@ -111,6 +141,12 @@ def create_app(dsn: str | None = None) -> Flask:
     app.config["SUPABASE_URL"] = os.environ.get("SUPABASE_URL", _LOCAL_SUPABASE_URL)
     app.config["SUPABASE_ANON_KEY"] = os.environ.get(
         "SUPABASE_ANON_KEY", _LOCAL_ANON_KEY
+    )
+    # Used only by the irreversible account-deletion path (GoTrue admin API). The
+    # local default works against `supabase start`; production sets it explicitly
+    # (the production-config guard above requires it when ENV=production).
+    app.config["SUPABASE_SERVICE_ROLE_KEY"] = os.environ.get(
+        "SUPABASE_SERVICE_ROLE_KEY", _LOCAL_SERVICE_ROLE_KEY
     )
     app.secret_key = os.environ.get("SECRET_KEY", _DEV_SECRET_KEY)
     # The one public hostname the site answers on. Production sets
@@ -129,6 +165,11 @@ def create_app(dsn: str | None = None) -> Flask:
     app.config.setdefault("CSRF_PROTECT", True)
     app.teardown_appcontext(close_connection)
     app.register_blueprint(bp)
+    # Per-request id + request log, and the friendly translated error pages that
+    # replace stack traces (P6, §7/§8/§11). Registered here so the request-log
+    # after_request sees g.owner_id once the login wall below has set it.
+    observability.register_request_logging(app)
+    observability.register_error_handlers(app)
 
     @app.before_request
     def _canonical_host_redirect() -> WerkzeugResponse | None:

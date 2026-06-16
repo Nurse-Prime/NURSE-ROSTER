@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('privacy.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <article class="legal">
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ t('legal.draft_banner') }}</span>
+    </div>
+
+    <h1>{{ t('privacy.title') }}</h1>
+    <p class="muted">Last updated {{ current_year }}. Off-On Duty.</p>
+
+    {# This policy is written for what the app ACTUALLY does — no data is
+       collected beyond what is named here (checklist §6 "only the data you
+       need"). It is a draft for legal review, not legal advice. #}
+
+    <h2>Who we are</h2>
+    <p>
+      Off-On Duty is a tool that helps a nurse-in-charge at a Namibian Ministry
+      of Health and Social Services (MoHSS) facility build a weekly staff duty
+      roster. You ("the account holder") are the nurse-in-charge who signs in
+      and uses the tool.
+    </p>
+
+    <h2>What we collect</h2>
+    <p>We collect only what the tool needs to do its job:</p>
+    <ul>
+      <li>
+        <strong>Your account:</strong> the email address and password you use to
+        sign in. Passwords are handled entirely by our authentication provider
+        (Supabase) and are never seen or stored by us in readable form.
+      </li>
+      <li>
+        <strong>Your facility settings:</strong> the facility name and the
+        staffing numbers you choose (staff per shift).
+      </li>
+      <li>
+        <strong>Your team:</strong> for each nurse on your team, their name,
+        rank (SRN / RN / EN) and whether they practise midwifery.
+      </li>
+      <li>
+        <strong>Roster inputs and outputs:</strong> the requested days off and
+        leave you enter each week, and the rosters the tool generates and you
+        save.
+      </li>
+    </ul>
+    <p>
+      We do <strong>not</strong> collect national ID numbers, dates of birth,
+      contact details for team members, pay information, or any clinical or
+      patient data. We do not use tracking or advertising cookies.
+    </p>
+
+    <h2>About your team members' data</h2>
+    <p>
+      The names and ranks you enter are staff scheduling details, recorded so the
+      tool can build a fair, legal roster. As the account holder you are
+      responsible for entering only the information you are permitted to record
+      for rostering, and for handling it in line with your facility's and the
+      MoHSS's rules.
+    </p>
+
+    <h2>How we use it</h2>
+    <p>
+      Your data is used solely to operate the tool for you: to store your team,
+      generate rosters, protect the legal limits (such as the maximum days in a
+      row), and show you your saved weeks. We do not sell your data, and we do
+      not share it with anyone except the service providers below who help us run
+      the app.
+    </p>
+
+    <h2>Where it is stored</h2>
+    <p>
+      Your data is stored in a managed PostgreSQL database (Supabase) and the app
+      runs on a managed hosting provider. These providers process data on our
+      behalf and encrypt it in transit (HTTPS) and at rest. Each account's data
+      is isolated — one nurse-in-charge can only ever see and edit her own
+      facilities.
+    </p>
+
+    <h2>Namibian data protection</h2>
+    <p>
+      We handle staff personal data in line with Namibian data-protection
+      expectations: we collect only what is necessary, keep it for only as long
+      as your account exists, and let you export or delete it at any time. Namibia
+      does not yet have a single comprehensive data-protection statute in force;
+      this policy will be updated to reflect any such law as it comes into effect.
+    </p>
+
+    <h2>Your rights</h2>
+    <ul>
+      <li>
+        <strong>Export:</strong> you can download all of your data at any time
+        from your account settings.
+      </li>
+      <li>
+        <strong>Deletion:</strong> you can permanently delete your account and
+        all associated data from your account settings. See our
+        <a href="{{ url_for('pages.delete_info') }}">account deletion page</a>.
+      </li>
+    </ul>
+
+    <h2>Retention</h2>
+    <p>
+      We keep your data only while your account is active. When you delete your
+      account, your facilities, teams and rosters are removed immediately.
+    </p>
+
+    <h2>Contact</h2>
+    <p>
+      Questions about this policy or your data: contact us at
+      <a href="mailto:support@off-on-duty.com">support@off-on-duty.com</a>.
+    </p>
+
+    <p class="legal-links">
+      <a href="{{ url_for('pages.terms') }}">{{ t('terms.title') }}</a>
+    </p>
+  </article>
+{% endblock %}

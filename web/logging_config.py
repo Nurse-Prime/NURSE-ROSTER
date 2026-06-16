@@ -1,0 +1,174 @@
+"""Structured logging for the web service (build-plan P6, checklist §8 [T1]).
+
+One job: make production legible. Render captures a process's **stdout**, so we
+log there in a machine-parseable shape — one JSON object per line — that a person
+or a log search can reconstruct an incident from. The reliability bar is
+"you can tell what happened when something goes wrong" without a debugger and
+without ever leaking a secret or a person's data.
+
+What we deliberately log and never log
+--------------------------------------
+We record *identifiers*, never *identities*: the ``owner_id`` UUID, a facility
+id, a week date — enough to trace one account's activity — but never a nurse's
+name, an account email, a password, a token, or a session cookie (§8). Personal
+data in logs is the classic privacy leak; keeping names out by construction means
+a log dump is not a data breach.
+
+Two log channels share this format:
+
+* the **request log** — one line per HTTP request (method, path, status,
+  latency, request id, owner id when known), wired by :func:`web.create_app`'s
+  ``after_request`` hook;
+* the **audit log** — a ``"audit"`` event whenever a roster is generated or a
+  team/config is changed (§8 [T2]), emitted from the view call sites.
+
+Both are plain :mod:`logging` records carrying a structured ``extra``; the
+:class:`JsonFormatter` renders the whitelisted fields and drops everything else,
+so a stray ``logger.info("name=%s", nurse.name)`` could never quietly emit a name
+through this formatter — only the named fields below are ever serialised.
+"""
+
+import json
+import logging
+import sys
+import uuid
+from typing import Any
+
+# The single logger every structured event flows through. A fixed name (not
+# ``__name__``) so call sites in any module reach the same configured logger.
+LOGGER_NAME = "web"
+
+logger = logging.getLogger(LOGGER_NAME)
+
+# The ONLY record attributes the formatter will serialise. This is an allow-list
+# on purpose (§8): a field not named here is never written, so logging cannot
+# accidentally leak a name, email, token, or cookie even if one is attached. Add
+# a field here only after confirming it carries an identifier, not identity.
+_ALLOWED_EXTRA_FIELDS = frozenset(
+    {
+        "event",  # "request" | "audit" — what kind of line this is
+        "request_id",  # correlates a request line with its error traceback
+        "owner_id",  # the account UUID (an identifier, never a name/email)
+        "method",  # HTTP method
+        "path",  # URL path (no query string — it can carry input)
+        "status",  # HTTP status code
+        "duration_ms",  # request latency, milliseconds
+        "facility_id",  # audit: which facility (an integer id, not its name)
+        "week",  # audit: which week (ISO date string)
+        "action",  # audit: what changed (e.g. "roster.generate")
+    }
+)
+
+# Attributes present on every LogRecord by default; never treated as "extra".
+_STANDARD_RECORD_ATTRS = frozenset(vars(logging.makeLogRecord({})).keys())
+
+
+class JsonFormatter(logging.Formatter):
+    """Render a log record as one compact JSON line of whitelisted fields.
+
+    Always present: timestamp, level, logger, message. Any record ``extra`` whose
+    key is in :data:`_ALLOWED_EXTRA_FIELDS` is added; everything else is dropped,
+    so an unexpected attribute can never leak through. Exception info is rendered
+    into a ``traceback`` string (server-side only — it is never shown to a user).
+    """
+
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, Any] = {
+            "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        for key, value in record.__dict__.items():
+            if key in _STANDARD_RECORD_ATTRS or key not in _ALLOWED_EXTRA_FIELDS:
+                continue
+            payload[key] = _jsonable(value)
+        if record.exc_info:
+            payload["traceback"] = self.formatException(record.exc_info)
+        return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+
+
+def _jsonable(value: object) -> object:
+    """Coerce a value to something ``json.dumps`` accepts, keeping it lossless.
+
+    UUIDs and dates serialise to their string form; everything else is passed
+    through (it is already a primitive in normal use).
+    """
+    if isinstance(value, uuid.UUID):
+        return str(value)
+    return value
+
+
+def configure_logging() -> None:
+    """Send the structured logger to stdout once, as JSON lines (P6).
+
+    Idempotent: calling it twice (two app factories in one test process) does not
+    stack duplicate handlers. Level is INFO — request and audit lines are
+    operational signal, not debug noise. ``propagate`` is left off the root so we
+    do not double-print through any default handler.
+    """
+    if any(getattr(h, "_roster_json", False) for h in logger.handlers):
+        return
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonFormatter())
+    # Tag our handler so a second configure_logging() call recognises and skips it.
+    handler._roster_json = True  # type: ignore[attr-defined]
+    logger.addHandler(handler)
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+
+def log_request(
+    *,
+    request_id: str,
+    method: str,
+    path: str,
+    status: int,
+    duration_ms: float,
+    owner_id: uuid.UUID | str | None,
+) -> None:
+    """Emit one structured line for a completed request (§8).
+
+    ``owner_id`` is the account UUID when known (an identifier, never an email).
+    The path carries no query string — query parameters can hold user input we do
+    not want in logs. ``request_id`` ties this line to any error traceback logged
+    for the same request.
+    """
+    logger.info(
+        "request",
+        extra={
+            "event": "request",
+            "request_id": request_id,
+            "method": method,
+            "path": path,
+            "status": status,
+            "duration_ms": round(duration_ms, 1),
+            "owner_id": str(owner_id) if owner_id is not None else None,
+        },
+    )
+
+
+def log_audit(
+    *,
+    action: str,
+    owner_id: uuid.UUID | str | None,
+    facility_id: int | None = None,
+    week: str | None = None,
+) -> None:
+    """Emit a structured audit event (§8 [T2]): who changed what, when.
+
+    The timestamp is the log line's own ``ts``; ``owner_id`` and ``facility_id``
+    are identifiers (UUID / integer), never names. ``action`` is a stable verb
+    such as ``"roster.generate"`` or ``"nurse.add"``. Log-based for now — a
+    DB-backed audit table is a follow-up (see the module note and the report).
+    """
+    logger.info(
+        "audit",
+        extra={
+            "event": "audit",
+            "action": action,
+            "owner_id": str(owner_id) if owner_id is not None else None,
+            "facility_id": facility_id,
+            "week": week,
+        },
+    )

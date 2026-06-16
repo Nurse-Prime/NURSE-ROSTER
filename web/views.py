@@ -11,6 +11,7 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 """
 
 import datetime
+import json
 import uuid
 from urllib.parse import urlsplit
 
@@ -44,6 +45,7 @@ from engine import (
 from web import auth, directory, i18n
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, roster_rows
+from web.logging_config import log_audit
 
 bp = Blueprint("pages", __name__)
 
@@ -269,6 +271,9 @@ def generate(name: str) -> ResponseReturnValue:
                 "generate.html", **_generate_context(fac, week, error=str(exc))
             )
         if isinstance(result, RosterOutput):
+            # Audit only the path that actually persisted a roster (§8 [T2]); an
+            # infeasible week or an already-generated one saved nothing.
+            _audit("roster.generate", fac.id, week)
             return redirect(url_for("pages.roster", name=name, week=week.isoformat()))
         return render_template(
             "infeasible.html", facility=fac, week=week, result=result
@@ -342,6 +347,101 @@ def logout() -> ResponseReturnValue:
     return redirect(url_for("pages.login"))
 
 
+# --- Legal pages + account data rights (checklist §6 / §13 / §14) -----------
+
+
+@bp.route("/privacy")
+def privacy() -> str:
+    """The Privacy Policy — public (no login), so anyone can read it before signing
+    up (checklist §6/§14). A draft pending legal review; see the banner in-page."""
+    return render_template("privacy.html", current_year=datetime.date.today().year)
+
+
+@bp.route("/terms")
+def terms() -> str:
+    """The Terms of Service — public (checklist §14). States plainly that the tool
+    produces a *suggested* roster and the in-charge + matron stay responsible."""
+    return render_template("terms.html", current_year=datetime.date.today().year)
+
+
+@bp.route("/account/delete-info")
+def delete_info() -> str:
+    """Public account-deletion information page (checklist §13).
+
+    Reachable WITHOUT login — Google Play requires a public URL that explains what
+    deletion removes, what is retained and why, and how long it takes, and links to
+    start the deletion. The actual destructive action lives behind the login wall
+    (``account_delete``); this page only explains and links to it.
+    """
+    return render_template("delete_info.html")
+
+
+@bp.route("/account/export")
+def account_export() -> ResponseReturnValue:
+    """Download all of the signed-in owner's data as a JSON file (checklist §6).
+
+    Data portability: the export is scoped strictly to ``_owner()`` (the
+    single authorization funnel), so it can only ever contain the caller's own
+    facilities, team, settings, and saved rosters — never another owner's.
+    Served as an attachment so the browser saves a file rather than rendering it.
+    """
+    data = store.export_owner_data(get_connection(), _owner())
+    body = json.dumps(data, indent=2, ensure_ascii=False)
+    response = Response(body, mimetype="application/json")
+    response.headers["Content-Disposition"] = (
+        'attachment; filename="off-on-duty-export.json"'
+    )
+    return response
+
+
+@bp.route("/account/delete", methods=["GET", "POST"])
+def account_delete() -> ResponseReturnValue:
+    """Irreversibly delete the signed-in owner's account and ALL their data (§6/§13).
+
+    GET shows a confirm page. POST runs the deletion only when the owner has typed
+    their own account email (proving intent — a stray click or forged form cannot
+    trigger it) on top of the standard CSRF token. The sequence, all server-side:
+
+    1. Delete every facility (and its team + rosters) via
+       :func:`store.delete_all_owner_data` — explicit belt-and-braces.
+    2. Delete the Supabase Auth user via the GoTrue admin API, which *also*
+       cascades the facilities (so step 1 is redundant-on-purpose, never wrong).
+    3. Clear the Flask session and show the done page.
+
+    If the auth-user delete fails (GoTrue unreachable), we surface a clear error
+    and keep the session — the data rows are already gone, but the account row is
+    not, so the nurse is told to retry rather than left in a half-deleted state.
+    """
+    email = auth.current_email()
+    if request.method != "POST":
+        return render_template("account_delete.html", account_email=email)
+
+    typed = request.form.get("confirm_email", "").strip()
+    # Case-insensitive: emails are not case-sensitive in practice, and the nurse
+    # re-typing her own address shouldn't fail on capitalisation.
+    if not email or typed.lower() != email.lower():
+        return render_template(
+            "account_delete.html",
+            account_email=email,
+            error=i18n.translate("error.delete.confirm_mismatch", g.lang),
+        )
+
+    owner = _owner()
+    store.delete_all_owner_data(get_connection(), owner)
+    try:
+        auth.admin_client_from_config().delete_user(owner)
+    except auth.AuthError:
+        # The app data is gone but the auth account row remains; tell the nurse to
+        # retry rather than pretend the account is deleted. Keep her signed in.
+        return render_template(
+            "account_delete.html",
+            account_email=email,
+            error=i18n.translate("error.delete.failed", g.lang),
+        )
+    auth.logout_session()
+    return render_template("account_deleted.html")
+
+
 def _safe_next(value: str | None) -> str | None:
     """A same-site path to return to after login, or None.
 
@@ -395,9 +495,10 @@ def facility_new() -> ResponseReturnValue:
     if config is None:
         return reshow(error or "")
     try:
-        store.save_facility(get_connection(), _owner(), name, config, [])
+        facility_id = store.save_facility(get_connection(), _owner(), name, config, [])
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
+    _audit("facility.create", facility_id)
     flash(i18n.translate("flash.facility_created", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -427,6 +528,7 @@ def settings(name: str) -> ResponseReturnValue:
             "settings.html", facility=fac, error=error, target=target, floor=floor
         )
     store.update_facility_config(get_connection(), fac.id, config)
+    _audit("facility.config_update", fac.id)
     flash(i18n.translate("flash.settings_saved", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -487,6 +589,7 @@ def nurse_add(name: str) -> ResponseReturnValue:
             rank=rank.value,
             midwife=is_midwife,
         )
+    _audit("nurse.add", fac.id)
     flash(i18n.translate("flash.nurse_added", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -511,6 +614,7 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     conn = get_connection()
     if request.form.get("action") == "remove":
         store.remove_nurse(conn, fac.id, nurse)
+        _audit("nurse.remove", fac.id)
         flash(i18n.translate("flash.nurse_removed", g.lang), "success")
         return redirect(url_for("pages.facility", name=name))
 
@@ -534,8 +638,10 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
         except ValueError as exc:  # blank or duplicate name
             return reshow(str(exc))
         target = new_name
+        _audit("nurse.rename", fac.id)  # the name itself is never logged
 
     store.update_nurse(conn, fac.id, target, rank=rank, is_midwife=is_midwife)
+    _audit("nurse.update", fac.id)
     flash(i18n.translate("flash.nurse_updated", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
 
@@ -726,6 +832,22 @@ def _owner() -> uuid.UUID:
     """
     owner: uuid.UUID = g.owner_id
     return owner
+
+
+def _audit(action: str, facility_id: int, week: datetime.date | None = None) -> None:
+    """Emit a structured audit event for a successful mutation (§8 [T2]).
+
+    A single funnel so every audited write logs the same shape: the acting owner
+    (from :func:`_owner`), the facility id, the action verb, and the week when
+    relevant — identifiers only, never a nurse name or facility name. Log-based
+    for now; a DB-backed audit table is a deliberate follow-up.
+    """
+    log_audit(
+        action=action,
+        owner_id=_owner(),
+        facility_id=facility_id,
+        week=week.isoformat() if week is not None else None,
+    )
 
 
 def _load_facility_or_404(name: str) -> store.StoredFacility:
