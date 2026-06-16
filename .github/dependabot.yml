@@ -1,0 +1,35 @@
+# Dependabot keeps dependencies current and patches known vulnerabilities by
+# opening PRs we review — the companion to the pip-audit step in ci.yml
+# (production-quality-checklist §5 [T2]).
+#
+# Two ecosystems:
+#   - pip            : the Python runtime + dev dependencies (requirements*.txt).
+#   - github-actions : the actions pinned in .github/workflows/ (also a supply
+#                      chain — a compromised action is a compromised build).
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    # Group routine version bumps into one PR per ecosystem to cut review noise;
+    # a real security advisory still comes through as its own PR.
+    groups:
+      python-dependencies:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "deps"
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "ci"

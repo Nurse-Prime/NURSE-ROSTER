@@ -1,0 +1,153 @@
+# Continuous Integration for the nurse-roster app.
+#
+# Closes production-quality-checklist §3 [T2] ("tests run automatically on every
+# push; a red build blocks release") and §5 [T2] ("dependencies scanned for known
+# vulnerabilities").
+#
+# Three jobs, by infrastructure need:
+#   - lint   : black/ruff/mypy. Needs NO services, so it always runs and fails fast.
+#   - test   : the full pytest suite. The store/service/web/auth tests need a live
+#              Supabase stack (Postgres + GoTrue), so this job stands one up with
+#              the Supabase CLI before running pytest.
+#   - audit  : pip-audit for known CVEs. Report-only (see the job for why).
+#
+# Why the Supabase CLI (not a bare Postgres service container): the suite is split
+# by infra — engine/unit tests need nothing, but store/service/web tests need
+# Postgres with supabase/migrations/ applied, AND tests/test_auth.py exercises the
+# *real* GoTrue auth service (sign-up/sign-in/refresh). `supabase start` brings up
+# Postgres (port 54322, migrations auto-applied) and GoTrue (port 54321) together,
+# and the well-known local demo anon key is already the baked-in default in
+# web/__init__.py — so the ENTIRE suite runs green in CI with no skips and no
+# markers. A Postgres-only service container would have forced us to skip every
+# auth test, which is exactly the "fake-green" we're avoiding.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+# Cancel an in-progress run when a newer commit lands on the same branch/PR.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Lint + type check — no services required, so it gates everything cheaply.
+  # ---------------------------------------------------------------------------
+  lint:
+    name: Lint & type-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dev dependencies
+        run: pip install -r requirements-dev.txt
+
+      # Mirror exactly what we run locally (CLAUDE.md code standards).
+      - name: black (format check)
+        run: black --check .
+
+      - name: ruff (lint)
+        run: ruff check .
+
+      - name: mypy (type check)
+        run: mypy engine/ app/ web/
+
+  # ---------------------------------------------------------------------------
+  # Full test suite against a live Supabase stack (Postgres + GoTrue).
+  # ---------------------------------------------------------------------------
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies (app + dev)
+        run: pip install -r requirements-dev.txt
+
+      # The Supabase CLI reads supabase/config.toml and supabase/migrations/.
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Brings up Postgres (54322) with all migrations applied AND GoTrue (54321).
+      # config.toml already disables the analytics container (it needs a Docker
+      # socket bind-mount that the CI runner — like Colima locally — won't give).
+      # We skip the containers the suite doesn't touch to start faster.
+      - name: Start Supabase stack
+        run: supabase start -x studio,imgproxy,inbucket,realtime,storage-api,vector,edge-runtime
+
+      # The whole suite is runnable here: engine/unit tests need nothing; the
+      # store/service/web/auth tests reach the stack started above on the default
+      # local ports that conftest.py and web/__init__.py already point at.
+      # --cov records a coverage number so §3 [T2] ("you know the number") holds.
+      - name: Run pytest with coverage
+        run: pytest --cov=engine --cov=app --cov=web --cov-report=term-missing
+
+      # Surface the stack's logs if anything failed, to debug without re-running.
+      - name: Supabase logs on failure
+        if: failure()
+        run: supabase status || true
+
+      - name: Stop Supabase stack
+        if: always()
+        run: supabase stop || true
+
+  # ---------------------------------------------------------------------------
+  # Dependency vulnerability scan (§5 [T2]).
+  # ---------------------------------------------------------------------------
+  audit:
+    name: Dependency audit (pip-audit)
+    runs-on: ubuntu-latest
+    # Report-only: this job surfaces advisories in its log but does NOT fail the
+    # build. Rationale — a CVE in a *transitive* pin we can't immediately bump
+    # (e.g. an ortools/psycopg sub-dependency) must not block an unrelated merge.
+    # Dependabot (.github/dependabot.yml) opens the PRs that actually fix these,
+    # and we act on them deliberately rather than on a red CI we'd learn to ignore.
+    # Flip continue-on-error to false once we're ready to hard-gate on clean audits.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install pip-audit
+        run: pip install -r requirements-dev.txt
+
+      # Audit the exact pinned runtime + dev dependencies (not the resolved env),
+      # so the report maps straight onto the requirements files we control.
+      - name: pip-audit (runtime deps)
+        run: pip-audit --requirement requirements.txt --requirement requirements-dev.txt --desc
