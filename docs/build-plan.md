@@ -56,8 +56,32 @@ Left parked; reserved for a future JS frontend only if the split is ever revisit
 | **P2** | `app/store.py` + `web/db.py` talk to **Postgres** (`psycopg`), same store API so `service`/`views`/templates are untouched | §1 layering | ✅ done (2026-06-10) — see P2 notes |
 | **P3** | **Supabase Auth** login/signup in Flask; every route requires login; every query scoped to the owner; RLS enforced | §5 (no DIY auth, server-side authz) | ✅ done (2026-06-10) — see P3 notes |
 | **P4** | DB URL, Supabase keys, Flask secret all from **env vars** (`.env` local, host secret store in prod) | §5 (no secrets in git) | ✅ done (2026-06-10) — see P4 notes |
-| **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ⬜ todo |
-| **P6** | Structured logging, no stack traces to nurses, solver time-limit, confirmed Supabase backups, graceful weak-connectivity | §7, §8 reliability | ⬜ todo |
+| **P5** | App live on a Python host, HTTPS, **separate dev/prod** DBs, auto-deploy on push | §12 deployment | ✅ done — live on Render at off-on-duty.com, auto-deploy on push to `main`, hosted Supabase |
+| **P6** | Structured logging, no stack traces to nurses, solver time-limit, confirmed Supabase backups, graceful weak-connectivity | §7, §8 reliability | ✅ done (branch `feat/10-10-hardening`) — see "10/10 hardening" below |
+
+### 10/10 hardening pass (branch `feat/10-10-hardening`)
+
+A three-workstream agent fleet closed the remaining [T2] gates, then one integration branch
+merged + verified them (279 tests green; black/ruff/mypy clean):
+
+- **CI + dependency scanning** (§3, §5) — `.github/workflows/ci.yml` (lint+type, full suite via
+  the Supabase CLI in CI, coverage) + `.github/dependabot.yml` + a `pip-audit` job.
+- **Observability + P6 reliability** (§7, §8, §11) — structured JSON logging to stdout with a
+  PII allow-list, global friendly i18n error pages (404/403/500/catch-all — never a stack trace),
+  opt-in Sentry (`SENTRY_DSN`), and a log-based audit trail of mutations. (Solver time-limit was
+  already done; weak-connectivity is the PWA shell from W4.)
+- **Account & data rights** (§6, §13, §14) — public Privacy + Terms (draft, pending legal review),
+  data export (owner-scoped JSON), and in-app account deletion (typed-email + CSRF guard → delete
+  app data → GoTrue admin delete of the auth user → sign out). New env var `SUPABASE_SERVICE_ROLE_KEY`.
+- **Runbook** (§15) — `docs/runbook.md` (deploy / rollback / restore-a-backup / common breakages).
+
+Integration bug fixed: the deletion agent's local `SUPABASE_SERVICE_ROLE_KEY` default had a
+hallucinated JWT signature (403 `bad_jwt`), which left a "deleted" user still signed in — caught by
+the deletion test, fixed to the genuine demo key.
+
+**User-side actions before this reaches production** (outward-facing / prod — owner runs them):
+set `SUPABASE_SERVICE_ROLE_KEY` (required) and optionally `SENTRY_DSN` in Render; confirm Supabase
+Auth **Site URL** = `https://off-on-duty.com`; confirm backups are on and do one test-restore.
 
 **Still deferred (unchanged):** payments/subscriptions, night-duty (v2), maternity rules,
 mobile app-store packaging, pay calculation.

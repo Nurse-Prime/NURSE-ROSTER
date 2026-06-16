@@ -1,0 +1,87 @@
+# Operations Runbook
+
+How to deploy, roll back, restore a backup, and fix the common breakages.
+Closes production-quality-checklist §15 [T2]. Keep it true as the setup changes.
+
+## Topology (what runs where)
+
+| Piece | Where | Notes |
+|---|---|---|
+| Web app (Flask + engine, one process) | **Render** Web Service | Branch `main`, auto-deploy on push. Start command: `gunicorn -c gunicorn.conf.py "web:create_app()"` |
+| Public domain | **off-on-duty.com** (Namecheap DNS) | Apex is canonical; `www` + `*.onrender.com` redirect to it. Set `CANONICAL_HOST=off-on-duty.com` in Render. |
+| Database + Auth | **Supabase** (hosted, London) | Postgres (RLS per owner) + GoTrue auth. Schema is owned by `supabase/migrations/`. |
+| CI | **GitHub Actions** (`.github/workflows/ci.yml`) | Lint+type, full test suite (Supabase CLI in CI), pip-audit. A red build blocks merge. |
+
+## Environment variables (Render production)
+
+The app **refuses to boot** with `ENV=production` unless every required secret is set
+(it names the missing ones — see `_require_production_config`).
+
+| Variable | Required? | Purpose |
+|---|---|---|
+| `ENV=production` | yes | Turns on the boot-time secret guard |
+| `SECRET_KEY` | yes | Signs the session cookie |
+| `DATABASE_URL` | yes | Supabase Postgres connection string |
+| `SUPABASE_URL` | yes | GoTrue base URL |
+| `SUPABASE_ANON_KEY` | yes | Public client key |
+| `SUPABASE_SERVICE_ROLE_KEY` | **yes (new)** | Admin key for in-app account deletion. Supabase → Settings → API → `service_role`. Secret; server-side only. |
+| `CANONICAL_HOST` | yes | `off-on-duty.com` — single-host canonicalisation |
+| `SENTRY_DSN` | optional (new) | If set, enables Sentry error tracking. Inert when unset. |
+
+Secrets live **only** in Render's secret store, never in the repo (`.env.example` documents each).
+
+## Deploy
+
+Auto-deploy on push to `main`. To ship:
+
+1. Merge the PR to `main` (CI must be green).
+2. **If the change includes a new DB migration** in `supabase/migrations/`, apply it to the
+   hosted database **before** the app code that needs it goes live:
+   `supabase db push` (the CLI is linked + logged in).
+   Gotcha: changing the Render **Start Command** redeploys *current* `main` immediately —
+   merge the code first, then touch settings.
+3. Watch Render → Events for a green deploy. Free tier cold-starts (~50s) after inactivity — expected, not a bug.
+
+## Roll back a bad release
+
+Render → the service → **Events** → find the last good deploy → **Rollback** (or Redeploy).
+A roll back does not revert a migration — if a release included a destructive migration,
+restore from a database backup (below) instead.
+
+## Restore a database backup (§6 — an untested backup is not a backup)
+
+1. Confirm backups are **on**: Supabase → Database → **Backups** (managed daily / PITR
+   depending on plan). Encryption at rest is on by default — confirm it.
+2. **Test a restore at least once** so you know the procedure works:
+   restore the latest backup into a *scratch* Supabase project (never over production),
+   point a local `DATABASE_URL` at it, and confirm a known facility + roster loads.
+3. Record here the date you last successfully test-restored: _<fill in after first test>_.
+
+## Common breakages
+
+- **`ENV=production` boot failure naming a variable** → that secret is missing in Render. Set it.
+- **Generate returns a 500 but the roster is saved on reload** → the gunicorn worker timeout
+  collided with the solver. Fixed by `gunicorn.conf.py` (120s). Confirm the Start Command uses `-c gunicorn.conf.py`.
+- **Login/confirmation/reset emails point at the wrong host** → set Supabase Auth **Site URL**
+  to `https://off-on-duty.com` and add it to Redirect URLs.
+- **Account deletion fails ("data removed but account couldn't be deleted")** → `SUPABASE_SERVICE_ROLE_KEY`
+  is unset or wrong in Render. The data delete already ran; fix the key and the user can retry the account delete.
+- **The redesign "isn't showing"** → almost always the PWA service worker serving a cached shell
+  (hard-refresh / unregister SW) or a local checkout on an old branch — not a deploy problem.
+
+## Local development
+
+```bash
+colima start && supabase start      # Postgres + GoTrue on 127.0.0.1
+source venv/bin/activate
+python -m web                        # http://127.0.0.1:5000
+```
+
+Run the checks before every commit:
+
+```bash
+black --check . && ruff check . && mypy engine/ app/ web/ && pytest -q
+```
+
+The full suite truncates the local DB per test — it will wipe any facility you seeded for a
+manual preview. Run a manual session and the suite in separate windows/databases.
