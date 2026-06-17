@@ -49,20 +49,22 @@
 
 {% block content %}
   <div class="landing">
-    {# ① Hook + the product, shown side by side. #}
+
+    {# ① HERO — a committed aubergine stage: the serif promise and one action on
+       the left, a real nurse-in-charge's portrait bleeding off the right. #}
     <section class="hero">
-      <div class="hero-copy">
-        <p class="hero-eyebrow">
+      <div class="hero-panel">
+        <p class="hero-kicker">
           {{ icon('hospital', 15) }} {{ t('landing.hero.note') }}
         </p>
         <h1>{{ t('landing.hero.title') }}</h1>
         <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
         <div class="hero-cta">
-          <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
+          <a class="btn btn-lg hero-go" href="{{ url_for('pages.signup') }}">
             {{ t('landing.cta.create') }}
           </a>
-          <a class="btn btn-secondary btn-lg" href="{{ url_for('pages.login') }}">
-            {{ t('action.login') }}
+          <a class="hero-signin-link" href="{{ url_for('pages.login') }}">
+            {{ t('action.login') }} <span aria-hidden="true">→</span>
           </a>
         </div>
         <p class="hero-note">
@@ -70,54 +72,64 @@
         </p>
       </div>
 
-      <div class="hero-art">
-        {# Inline roster grid — the real output format, rendered as crisp HTML
-           (no heavy image) so it loads instantly on weak connections. #}
-        {% set cells = {
-          'am': t('shift.am.label'), 'pm': t('shift.pm.label'),
-          'full': t('shift.full.label'), 'off': t('shift.rest.label')
-        } %}
-        {% set rows = [
-          ('S. Amukwa',  ['am','full','pm','off','off','am','full']),
-          ('T. Nashongo',['full','off','am','pm','full','off','pm']),
-          ('M. Iipinge', ['off','pm','full','am','full','pm','off']),
-          ('K. Shilongo',['pm','am','off','full','off','full','am']),
-          ('L. David',   ['off','full','am','off','pm','am','full']),
-        ] %}
-        <figure class="phone" aria-hidden="true">
-          <div class="phone-status">
-            <span>08:30</span>
-            <span class="dots"><i></i><i></i><i></i></span>
-          </div>
-          <div class="phone-app">
-            <span class="pa-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
-            <span class="pa-week">7–13 Jun</span>
-            <span class="pa-legal">{{ icon('check', 12) }}</span>
-          </div>
-          <div class="mini-roster">
-            <div class="mr-grid">
-              <span class="mr-corner"></span>
-              {% for d in day_initials %}<span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>{% endfor %}
-              {% for name, week in rows %}
-                <span class="mr-name">{{ name }}</span>
-                {% for c in week %}
-                  <span class="mr-cell c-{{ c }}">{{ cells[c] }}</span>
-                {% endfor %}
-              {% endfor %}
-            </div>
-            <div class="mr-legend">
-              <span><i class="sw c-am"></i>{{ cells['am'] }}</span>
-              <span><i class="sw c-pm"></i>{{ cells['pm'] }}</span>
-              <span><i class="sw c-full"></i>{{ cells['full'] }}</span>
-              <span><i class="sw c-off"></i>{{ cells['off'] }}</span>
-            </div>
-          </div>
-        </figure>
-        <figcaption class="hero-art-caption">{{ t('landing.grid.caption') }}</figcaption>
-      </div>
+      <figure class="hero-figure">
+        <img
+          src="{{ url_for('static', filename='img/nurse-hero.jpg') }}"
+          alt="A nurse-in-charge in scrubs, clipboard in hand, ready for the ward"
+          width="1100"
+          height="1650"
+          fetchpriority="high"
+        />
+      </figure>
     </section>
 
-    {# How it works — three steps. #}
+    {# ② PRODUCT PROOF — the real weekly output, rendered as crisp HTML (no heavy
+       image) so it loads instantly on a weak connection. The single eye-magnet. #}
+    <section class="showcase">
+      {% set cells = {
+        'am': t('shift.am.label'), 'pm': t('shift.pm.label'),
+        'full': t('shift.full.label'), 'off': t('shift.rest.label')
+      } %}
+      {% set rows = [
+        ('S. Amukwa',  ['am','full','pm','off','off','am','full']),
+        ('T. Nashongo',['full','off','am','pm','full','off','pm']),
+        ('M. Iipinge', ['off','pm','full','am','full','pm','off']),
+        ('K. Shilongo',['pm','am','off','full','off','full','am']),
+        ('L. David',   ['off','full','am','off','pm','am','full']),
+      ] %}
+      <figure class="phone" aria-hidden="true">
+        <div class="phone-status">
+          <span>08:30</span>
+          <span class="dots"><i></i><i></i><i></i></span>
+        </div>
+        <div class="phone-app">
+          <span class="pa-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
+          <span class="pa-week">7–13 Jun</span>
+          <span class="pa-legal">{{ icon('check', 12) }}</span>
+        </div>
+        <div class="mini-roster">
+          <div class="mr-grid">
+            <span class="mr-corner"></span>
+            {% for d in day_initials %}<span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>{% endfor %}
+            {% for name, week in rows %}
+              <span class="mr-name">{{ name }}</span>
+              {% for c in week %}
+                <span class="mr-cell c-{{ c }}">{{ cells[c] }}</span>
+              {% endfor %}
+            {% endfor %}
+          </div>
+          <div class="mr-legend">
+            <span><i class="sw c-am"></i>{{ cells['am'] }}</span>
+            <span><i class="sw c-pm"></i>{{ cells['pm'] }}</span>
+            <span><i class="sw c-full"></i>{{ cells['full'] }}</span>
+            <span><i class="sw c-off"></i>{{ cells['off'] }}</span>
+          </div>
+        </div>
+      </figure>
+      <figcaption class="showcase-caption">{{ t('landing.grid.caption') }}</figcaption>
+    </section>
+
+    {# ③ How it works — three steps. #}
     <section class="how">
       <h2>{{ t('landing.how.title') }}</h2>
       <ol class="how-steps">
@@ -139,7 +151,7 @@
       </ol>
     </section>
 
-    {# ② Value proposition — the three things it measures and improves. #}
+    {# ④ Value proposition — the three things it improves. #}
     <section class="features">
       <h2>{{ t('landing.value.title') }}</h2>
       <div class="feature-grid">
@@ -161,17 +173,28 @@
       </div>
     </section>
 
-    {# ③ Credibility — real law + real practice, no invented statistics. #}
+    {# ⑤ Credibility — real law + real practice, paired with a real face. #}
     <section class="credibility">
-      <div class="cred-card">
-        <span class="feature-ico">{{ icon('check', 26) }}</span>
-        <h2>{{ t('landing.cred.title') }}</h2>
-        <p>{{ t('landing.cred.body') }}</p>
-        <p class="cred-builtby">{{ t('landing.cred.builtby') }}</p>
+      <div class="cred-layout">
+        <figure class="cred-figure">
+          <img
+            src="{{ url_for('static', filename='img/nurse-notes.jpg') }}"
+            alt="A nurse-in-charge reviewing the week's notes"
+            width="950"
+            height="1425"
+            loading="lazy"
+          />
+        </figure>
+        <div class="cred-card">
+          <span class="feature-ico">{{ icon('check', 26) }}</span>
+          <h2>{{ t('landing.cred.title') }}</h2>
+          <p>{{ t('landing.cred.body') }}</p>
+          <p class="cred-builtby">{{ t('landing.cred.builtby') }}</p>
+        </div>
       </div>
     </section>
 
-    {# ④ Call to action. #}
+    {# ⑥ Closing call to action — a confident aubergine band. #}
     <section class="final-cta">
       <h2>{{ t('landing.final.title') }}</h2>
       <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
@@ -190,6 +213,6 @@
   </div>
 {% endblock %}
 
-{# The landing page carries its own footer (above) inside the hero layout, so
+{# The landing page carries its own footer (above) inside its layout, so
    suppress the shared site footer to avoid showing two. #}
 {% block footer %}{% endblock %}

@@ -24,37 +24,43 @@
    =========================================================================== */
 :root {
   /* --- Notion ink (the one warm near-black, layered by opacity) ---------- */
-  --ink-rgb: 55 53 47;
-  --ink-900: rgb(55 53 47);
-  --ink-700: rgb(55 53 47 / 0.78);
-  --ink-600: rgb(55 53 47 / 0.62);
-  --ink-450: rgb(55 53 47 / 0.45);
+  --ink-rgb: 38 33 30;
+  --ink-900: rgb(38 33 30);
+  --ink-700: rgb(38 33 30 / 0.78);
+  --ink-600: rgb(38 33 30 / 0.62);
+  --ink-450: rgb(38 33 30 / 0.45);
 
   /* --- Surfaces (warm paper) --------------------------------------------- */
-  --color-bg: #f7f6f3;          /* app chrome / page — warm parchment */
+  --color-bg: #faf9f7;          /* app chrome / page — soft warm white */
   --color-surface: #ffffff;     /* cards, menus, the content well */
   --color-sunken: #f1f1ef;      /* wells, inset rows */
 
   /* --- Ink roles --------------------------------------------------------- */
-  --color-ink: rgb(55 53 47);
-  --color-ink-muted: rgb(55 53 47 / 0.62);
-  --color-ink-faint: rgb(55 53 47 / 0.45);
+  --color-ink: rgb(38 33 30);
+  --color-ink-muted: rgb(38 33 30 / 0.62);
+  --color-ink-faint: rgb(38 33 30 / 0.45);
 
   /* --- Borders (hairlines do the work) ----------------------------------- */
-  --color-border: rgb(55 53 47 / 0.13);
-  --border-subtle: rgb(55 53 47 / 0.09);
-  --border-strong: rgb(55 53 47 / 0.22);
+  --color-border: rgb(38 33 30 / 0.13);
+  --border-subtle: rgb(38 33 30 / 0.09);
+  --border-strong: rgb(38 33 30 / 0.22);
 
   /* --- Surface interactions ---------------------------------------------- */
-  --surface-hover: rgb(55 53 47 / 0.055);
-  --surface-active: rgb(55 53 47 / 0.09);
+  --surface-hover: rgb(38 33 30 / 0.055);
+  --surface-active: rgb(38 33 30 / 0.09);
 
   /* --- Accent (default = Notion blue) ------------------------------------ */
-  --color-primary: #2383e2;
-  --color-primary-press: #1a73d1;
+  --color-primary: #6b2d5c;        /* aubergine — the signature colour */
+  --color-primary-press: #531f47;  /* pressed / deeper aubergine */
   --color-on-primary: #ffffff;
-  --color-primary-tint: rgb(35 131 226 / 0.10);
-  --accent-ring: rgb(35 131 226 / 0.40);
+  --color-primary-tint: rgb(107 45 92 / 0.10);
+  --accent-ring: rgb(107 45 92 / 0.40);
+
+  /* Gold — a quiet secondary accent for hairlines, kickers and small marks.
+     Used sparingly; never a second loud colour competing with the aubergine. */
+  --color-accent: #b08d57;
+  --color-accent-strong: #806233; /* darkened to meet 4.5:1 as text on warm white */
+  --color-accent-tint: rgb(176 141 87 / 0.16);
 
   /* --- Status ------------------------------------------------------------ */
   --color-danger: #d44c47;
@@ -124,14 +130,14 @@
   --full: #e7f1e8;      --full-ink: #2f6e4a;   /* full day — green */
   --office: #f3eef7;    --office-ink: #6b4791; /* SRN 4–7  — purple */
   --leave: #faebdd;     --leave-ink: #a35c18;  /* on leave — orange */
-  --rest: #f1f1ef;      --rest-ink: rgb(55 53 47 / 0.42); /* rest — quiet */
+  --rest: #f1f1ef;      --rest-ink: rgb(38 33 30 / 0.42); /* rest — quiet */
 }
 
 /* --- Variant: clean (crisp white surfaces, no parchment warmth) ---------- */
 :root[data-theme="clean"] {
   --color-bg: #ffffff;
   --color-sunken: #f6f6f5;
-  --surface-hover: rgb(55 53 47 / 0.05);
+  --surface-hover: rgb(38 33 30 / 0.05);
 }
 
 /* --- Variant: sage (calm Notion-green accent, warm parchment) ------------ */

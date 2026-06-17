@@ -1,42 +1,36 @@
-/* Public landing page (off-on-duty.com for logged-out visitors).
-   Built on the design tokens in style.css; loaded only on the landing page
-   (base.html head_extra). Mobile-first, fast (no images — the product shot is
-   rendered as inline HTML/CSS), high-contrast, one obvious action.
-
-   Refined pass (2026-06): a floating white marketing header, an elevated
-   phone as the single eye-magnet, deliberate section rhythm, and a confident
-   closing band. Everything reads from the tokens in style.css — no raw hex
-   below. */
+/* Public landing page — "Editorial Aubergine" (2026-06).
+   Premium and quiet: a committed aubergine hero with a real full-bleed portrait,
+   Source Serif 4 display headlines, gold hairline accents, and generous air.
+   Everything reads from the design tokens in style.css — no raw brand hex below
+   except the deepened aubergine used purely for hero gradient depth. */
 
 :root {
-  /* Shared content measure for the landing. The app shell caps <main> at
-     900px; a marketing hero wants a little more room to breathe. */
-  --landing-max: 1080px;
+  --landing-max: 1140px;
+  /* A deeper aubergine, used only to give the hero panel gradient depth. */
+  --aubergine-deep: #3f1838;
+  /* Cream — the warm off-white used for type and the CTA on the aubergine. */
+  --on-aubergine: #fbf6f1;
+  --on-aubergine-muted: rgb(251 246 241 / 0.82);
 }
 
-/* The landing is the one page where <main> acts as a marketing canvas, not the
+/* The landing is the one page where <main> is a marketing canvas, not the
    narrow app shell. Scoped because landing.css only loads here. */
 .landing {
-  padding-bottom: var(--space-12);
+  padding-bottom: var(--space-16);
 }
 main:has(.landing) {
   max-width: var(--landing-max);
 }
 
 /* =========================================================================
-   Top bar — a floating marketing header (Linear/Calendly lane).
-   Overrides the app's blue .topbar ONLY on the landing: a blue primary button
-   on a blue bar is invisible, so the header becomes an inset, rounded card
-   that floats above the page — white surface, hairline border, soft shadow —
-   letting the blue CTA pop against the page's own background.
+   Floating marketing topbar — a white pill that floats over the aubergine
+   hero. Reads from tokens, so the glyph + CTA are already aubergine.
    ========================================================================= */
 .landing-topbar {
   position: sticky;
   top: var(--space-3);
   z-index: 20;
   margin-top: var(--space-3);
-  /* Aligns the bar's edges with main's content edges (same --space-4 gutter)
-     below --landing-max, then centers the bar once the viewport grows past it. */
   margin-left: max(var(--space-4), calc((100% - var(--landing-max)) / 2));
   margin-right: max(var(--space-4), calc((100% - var(--landing-max)) / 2));
   background: var(--color-surface);
@@ -53,27 +47,25 @@ main:has(.landing) {
   width: 100%;
   padding: var(--space-3) var(--space-4);
 }
-/* Brand mark: dark ink + a blue glyph, instead of the app's white-on-blue. */
 .landing-topbar .home-link {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   color: var(--color-ink);
-  font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
+  font-family: var(--font-serif);
+  font-size: 1.2rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
 }
 .landing-topbar .home-link .icon {
   color: var(--color-primary);
 }
-
 .landing-nav {
   display: flex;
   align-items: center;
   gap: var(--space-2);
 }
-
-/* Language toggle, restyled for a light bar: a quiet pill of small links. */
 .landing-topbar .lang-switch {
   display: inline-flex;
   align-items: center;
@@ -107,7 +99,6 @@ main:has(.landing) {
   color: var(--color-primary);
   box-shadow: var(--shadow-1);
 }
-
 .landing-signin {
   display: inline-flex;
   align-items: center;
@@ -146,19 +137,18 @@ main:has(.landing) {
   font-size: 1.05rem;
 }
 
-/* =========================================================================
-   Section rhythm — deliberate, generous, no flat hairlines between every block.
-   ========================================================================= */
+/* Section rhythm — generous and deliberate. */
 .landing section {
-  padding: var(--space-16) 0;
+  padding: clamp(var(--space-12), 9vw, var(--space-16)) 0;
 }
 .landing h2 {
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: clamp(1.6rem, 4vw, 2.1rem);
-  line-height: 1.12;
-  letter-spacing: -0.02em;
+  font-size: clamp(1.7rem, 4.2vw, 2.35rem);
+  line-height: 1.1;
+  letter-spacing: -0.022em;
   color: var(--color-ink);
+  text-wrap: balance;
   margin: 0 0 var(--space-8);
 }
 .landing p {
@@ -166,114 +156,181 @@ main:has(.landing) {
   line-height: 1.6;
 }
 
-/* A quiet section eyebrow used above section headings. */
-.section-eyebrow {
-  display: block;
-  margin: 0 0 var(--space-2);
-  font-size: 0.78rem;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-primary);
-}
-
 /* =========================================================================
-   Hero — copy left, the product right. The phone is the thing the eye lands on.
+   ① Hero — a committed aubergine stage. Copy + one action on the left,
+   a real portrait bleeding off the right. One rounded panel, deep shadow.
    ========================================================================= */
 .hero {
   display: grid;
-  gap: var(--space-12);
-  align-items: center;
-  padding-top: var(--space-12) !important;
-  padding-bottom: var(--space-16);
+  grid-template-columns: 1fr;
+  overflow: hidden;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-3);
+  margin-top: var(--space-6);
+  background: var(--color-primary);
 }
-@media (min-width: 860px) {
+@media (min-width: 880px) {
   .hero {
-    grid-template-columns: 1.02fr 0.98fr;
-    gap: var(--space-16);
+    grid-template-columns: 1.05fr 0.95fr;
   }
 }
 
-/* Small credibility eyebrow above the headline (reuses landing.hero.note).
-   A tinted icon-chip + muted label — reads as a quiet trust mark and never
-   looks awkward when it wraps on a narrow phone. */
-.hero-eyebrow {
+.hero-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: clamp(var(--space-8), 5vw, var(--space-16));
+  background:
+    radial-gradient(
+      120% 140% at 0% 0%,
+      var(--color-primary) 0%,
+      var(--aubergine-deep) 100%
+    );
+  color: var(--on-aubergine);
+}
+
+/* One kicker — cream text with a gold glyph chip. Not repeated per section. */
+.hero-kicker {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   margin: 0 0 var(--space-5);
-  font-size: 0.86rem;
+  font-size: 0.84rem;
   font-weight: 700;
-  line-height: 1.35;
-  color: var(--color-ink-muted);
+  letter-spacing: 0.01em;
+  color: var(--on-aubergine);
 }
-.hero-eyebrow .icon {
-  width: 26px;
-  height: 26px;
-  padding: 5px;
+.hero-kicker .icon {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
   flex-shrink: 0;
   border-radius: var(--radius-sm);
-  background: var(--color-primary-tint);
-  color: var(--color-primary);
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
 }
 
-.hero-copy h1 {
+.hero-panel h1 {
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: clamp(2.1rem, 5.6vw, 3rem);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
-  color: var(--color-ink);
+  font-size: clamp(1.8rem, 6vw, 3.4rem);
+  line-height: 1.07;
+  letter-spacing: -0.028em;
+  color: var(--on-aubergine);
   text-wrap: balance;
-  margin: 0 0 var(--space-4);
+  overflow-wrap: break-word;
+  margin: 0 0 var(--space-5);
 }
 .hero-sub {
-  font-size: clamp(1.05rem, 1.6vw, 1.18rem);
+  font-size: clamp(1.05rem, 1.5vw, 1.2rem);
   line-height: 1.55;
+  color: var(--on-aubergine-muted) !important;
   margin: 0 0 var(--space-8);
-  max-width: 50ch;
+  max-width: 46ch;
 }
 
-/* One obvious primary action; sign-in recedes to a quiet ghost button. */
 .hero-cta {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-5);
   align-items: center;
 }
-.hero .btn-secondary {
-  border-color: var(--color-border);
-  color: var(--color-ink);
-}
-.hero .btn-secondary:hover {
-  border-color: var(--color-primary);
+/* Cream button with aubergine text — maximum pop against the dark panel. */
+.hero-go {
+  background: var(--on-aubergine);
   color: var(--color-primary);
+  border: none;
+  font-weight: 800;
+  box-shadow: var(--shadow-1);
 }
-
+.hero-go:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-2);
+}
+.hero-signin-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--tap-min);
+  color: var(--on-aubergine);
+  font-weight: 700;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+.hero-signin-link span {
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.hero-signin-link:hover {
+  color: #ffffff;
+}
+.hero-signin-link:hover span {
+  transform: translateX(3px);
+}
 .hero-note {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-6);
+  margin-top: var(--space-8);
   font-size: 0.92rem;
-  color: var(--color-ink-muted);
+  color: var(--on-aubergine-muted) !important;
 }
 .hero-note .icon {
-  color: var(--color-primary);
+  color: var(--color-accent);
   flex-shrink: 0;
 }
 
+/* The portrait. object-fit:cover fills the column; a thin gradient on the
+   seam marries the photo to the aubergine panel so the join never reads hard. */
+.hero-figure {
+  position: relative;
+  margin: 0;
+  min-height: 340px;
+  background: var(--aubergine-deep);
+}
+.hero-figure img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 22%;
+  display: block;
+}
+@media (min-width: 880px) {
+  .hero-figure::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    background: linear-gradient(
+      90deg,
+      var(--aubergine-deep) 0%,
+      rgb(63 24 56 / 0) 28%
+    );
+  }
+}
+
 /* =========================================================================
-   Hero product shot — a phone showing the real roster grid. Premium framing.
+   ② Showcase — the real weekly output. The phone is the single eye-magnet,
+   floated on a soft aubergine-tinted halo so it lifts off the page.
    ========================================================================= */
-.hero-art {
+.showcase {
   display: flex;
   flex-direction: column;
   align-items: center;
+  text-align: center;
+}
+.showcase {
+  background:
+    radial-gradient(
+      60% 70% at 50% 38%,
+      var(--color-primary-tint) 0%,
+      rgb(255 255 255 / 0) 70%
+    );
 }
 .phone {
   position: relative;
-  width: min(340px, 100%);
+  width: min(360px, 100%);
   margin: 0;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -282,7 +339,6 @@ main:has(.landing) {
   padding: var(--space-2);
   overflow: hidden;
 }
-/* Faux device status bar — sells it as a real phone screen, costs nothing. */
 .phone-status {
   display: flex;
   align-items: center;
@@ -305,7 +361,6 @@ main:has(.landing) {
   background: currentColor;
   display: inline-block;
 }
-/* App header inside the phone: brand + the week + a "legal" check. */
 .phone-app {
   display: flex;
   align-items: center;
@@ -338,7 +393,6 @@ main:has(.landing) {
   font-size: 0.62rem;
   font-weight: 800;
 }
-
 .mini-roster {
   padding: var(--space-3) var(--space-2) var(--space-2);
   font-size: 0.64rem;
@@ -348,8 +402,7 @@ main:has(.landing) {
   grid-template-columns: 4.2rem repeat(7, 1fr);
   gap: 3px;
   align-items: stretch;
-}
-.mr-corner {
+  text-align: left;
 }
 .mr-day {
   text-align: center;
@@ -380,8 +433,6 @@ main:has(.landing) {
   color: var(--color-ink);
   letter-spacing: 0.01em;
 }
-/* Working shifts carry the validated colour vocabulary; rest recedes to quiet
-   text so the eye reads the pattern of who-works, not a wall of grey. */
 .c-am {
   background: var(--am);
   color: var(--am-ink);
@@ -424,18 +475,22 @@ main:has(.landing) {
   background: var(--color-bg);
   border: 1px solid var(--color-border);
 }
-.hero-art-caption {
-  margin-top: var(--space-4);
-  font-size: 0.88rem;
-  text-align: center;
-  color: var(--color-ink-muted) !important;
+.showcase-caption {
+  margin-top: var(--space-6);
+  font-family: var(--font-serif);
+  font-size: clamp(1.15rem, 2.4vw, 1.5rem);
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--color-ink);
+  max-width: 26ch;
 }
 
 /* =========================================================================
-   How it works — three numbered steps with a connecting rail on wide screens.
+   ③ How it works — three numbered steps with a connecting rail on wide screens.
    ========================================================================= */
 .how {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--border-subtle);
 }
 .how-steps {
   list-style: none;
@@ -448,7 +503,7 @@ main:has(.landing) {
 @media (min-width: 760px) {
   .how-steps {
     grid-template-columns: repeat(3, 1fr);
-    gap: var(--space-6);
+    gap: var(--space-8);
   }
 }
 .how-steps li {
@@ -462,35 +517,36 @@ main:has(.landing) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
+  width: 46px;
+  height: 46px;
   border-radius: 50%;
-  background: var(--color-primary-tint);
+  background: var(--color-surface);
   color: var(--color-primary);
   border: 1.5px solid var(--color-primary);
-  font-weight: 800;
-  font-size: 1.05rem;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.15rem;
   margin-bottom: var(--space-4);
 }
-/* Thin rail bridging the gap between step circles (wide screens only,
-   decorative). Starts just past this circle and runs to the next one; the
-   opaque circles sit above it (z-index) so it reads as connecting, not crossing. */
 @media (min-width: 760px) {
   .how-steps li:not(:last-child)::after {
     content: "";
     position: absolute;
     z-index: 0;
-    top: calc(var(--space-2) + 22px);
-    left: calc(44px + var(--space-3));
-    width: calc(100% - 44px);
+    top: calc(var(--space-2) + 23px);
+    left: calc(46px + var(--space-3));
+    width: calc(100% - 46px);
     height: 2px;
     transform: translateY(-50%);
-    background: var(--color-border);
+    background: var(--color-accent-tint);
   }
 }
 .how-steps h3 {
   margin: 0 0 var(--space-2);
-  font-size: 1.12rem;
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.2rem;
+  letter-spacing: -0.01em;
   color: var(--color-ink);
 }
 .how-steps p {
@@ -499,140 +555,201 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   Value proposition — three cards, consistent elevation + hover/focus.
+   ④ Value — three open columns split by gold hairlines (not boxed cards).
    ========================================================================= */
 .features {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--border-subtle);
 }
 .feature-grid {
   display: grid;
   grid-template-columns: 1fr;
-  gap: var(--space-4);
+  gap: var(--space-8);
 }
 @media (min-width: 760px) {
   .feature-grid {
     grid-template-columns: repeat(3, 1fr);
+    gap: 0;
+  }
+  .feature {
+    padding: 0 var(--space-8);
+  }
+  .feature + .feature {
+    border-left: 1px solid var(--color-accent-tint);
+  }
+  .feature:first-child {
+    padding-left: 0;
+  }
+  .feature:last-child {
+    padding-right: 0;
   }
 }
-.feature {
-  position: relative;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  padding: var(--space-8) var(--space-6);
-  transition: transform var(--dur-fast) var(--ease-out),
-    box-shadow var(--dur-fast) var(--ease-out),
-    border-color var(--dur-fast) var(--ease-out);
-}
-.feature:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--shadow-1);
-  border-color: var(--color-primary);
-}
-.feature:focus-within {
-  border-color: var(--color-primary);
-}
 .feature h3 {
-  margin: var(--space-4) 0 var(--space-2);
-  font-size: 1.18rem;
+  margin: var(--space-5) 0 var(--space-2);
+  font-family: var(--font-serif);
+  font-weight: 600;
+  font-size: 1.3rem;
   color: var(--color-ink);
-  letter-spacing: -0.01em;
+  letter-spacing: -0.012em;
 }
 .feature p {
   margin: 0;
+  max-width: 38ch;
 }
 .feature-ico {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 52px;
-  height: 52px;
+  width: 54px;
+  height: 54px;
   border-radius: var(--radius-md);
   background: var(--color-primary-tint);
   color: var(--color-primary);
 }
 
 /* =========================================================================
-   Credibility — a calm, authoritative card.
+   ⑤ Credibility — a real face beside a calm, authoritative statement.
    ========================================================================= */
 .credibility {
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--border-subtle);
 }
-.cred-card {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
+.cred-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-8);
+  align-items: center;
+}
+@media (min-width: 820px) {
+  .cred-layout {
+    grid-template-columns: 0.8fr 1.2fr;
+    gap: var(--space-12);
+  }
+}
+.cred-figure {
+  margin: 0;
   border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-1);
-  padding: var(--space-12) var(--space-8);
-  max-width: 820px;
-  margin: 0 auto;
+  overflow: hidden;
+  box-shadow: var(--shadow-2);
+  /* A thin gold frame nods to the accent without shouting. */
+  outline: 1px solid var(--color-accent-tint);
+  outline-offset: -1px;
+}
+.cred-figure img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+  object-position: 50% 25%;
 }
 .cred-card .feature-ico {
   width: 56px;
   height: 56px;
 }
 .cred-card h2 {
-  margin: var(--space-6) 0 var(--space-4);
+  margin: var(--space-5) 0 var(--space-4);
 }
 .cred-card p {
-  font-size: 1.05rem;
-  max-width: 64ch;
+  font-size: 1.06rem;
+  max-width: 56ch;
 }
 .cred-builtby {
   margin-top: var(--space-6);
   padding-top: var(--space-6);
   border-top: 1px solid var(--color-border);
-  font-weight: 800;
+  font-weight: 700;
   font-size: 1.02rem;
   color: var(--color-ink) !important;
 }
 
 /* =========================================================================
-   Final call to action — a confident deep-blue closing band.
+   ⑥ Final call to action — a confident aubergine closing band.
    ========================================================================= */
 .final-cta {
   text-align: center;
-  background: var(--color-primary);
+  background:
+    radial-gradient(
+      120% 160% at 50% 0%,
+      var(--color-primary) 0%,
+      var(--aubergine-deep) 100%
+    );
   border-radius: var(--radius-xl);
   margin-top: var(--space-8);
-  padding: var(--space-16) var(--space-6) !important;
+  padding: clamp(var(--space-12), 9vw, var(--space-16)) var(--space-6) !important;
   box-shadow: var(--shadow-2);
 }
 .final-cta h2 {
-  color: var(--color-on-primary);
-  margin: 0 auto var(--space-12);
-  max-width: 18ch;
-  font-size: clamp(1.7rem, 4.5vw, 2.4rem);
+  color: var(--on-aubergine);
+  margin: 0 auto var(--space-8);
+  max-width: 20ch;
+  font-size: clamp(1.8rem, 4.4vw, 2.5rem);
 }
-/* White button on the blue band — a blue-on-blue primary would vanish. Base
-   .btn is display:flex (block-level → fills width); inline-flex hugs content
-   so the CTA reads as a button, not a bar. */
+/* Cream button on the band — an aubergine-on-aubergine primary would vanish. */
 .final-cta .btn-primary {
   display: inline-flex;
   width: auto;
-  background: var(--color-on-primary);
+  background: var(--on-aubergine);
   color: var(--color-primary);
+  font-weight: 800;
   box-shadow: var(--shadow-1);
 }
 .final-cta .btn-primary:hover {
-  background: var(--color-on-primary);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  background: #ffffff;
+  box-shadow: var(--shadow-2);
 }
 .final-note {
   margin: var(--space-6) auto 0;
   font-size: 0.95rem;
-  color: var(--color-primary-tint) !important;
+  color: var(--on-aubergine-muted) !important;
   max-width: 44ch;
 }
 
 /* =========================================================================
-   Mobile polish — stack the hero CTAs into full-width tap targets, and let the
-   closing CTA fill the band on a narrow phone.
+   Footer
+   ========================================================================= */
+.landing-footer {
+  padding: var(--space-12) 0 var(--space-2);
+  text-align: center;
+  color: var(--color-ink-muted);
+  font-size: 0.9rem;
+  border-top: 1px solid var(--border-subtle);
+}
+.landing-footer-links {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-4);
+  margin-top: var(--space-2);
+}
+.landing-footer-links a {
+  color: var(--color-ink-muted);
+  text-decoration: none;
+}
+.landing-footer-links a:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+}
+
+/* =========================================================================
+   Motion — one quiet entrance for the hero copy. Enhances an already-visible
+   default (no content is gated on it), and is fully removed under reduce.
+   ========================================================================= */
+@media (prefers-reduced-motion: no-preference) {
+  .hero-panel > * {
+    animation: hero-rise 0.7s var(--ease-out) backwards;
+  }
+  .hero-panel h1 { animation-delay: 0.05s; }
+  .hero-sub { animation-delay: 0.12s; }
+  .hero-cta { animation-delay: 0.19s; }
+  .hero-note { animation-delay: 0.26s; }
+  @keyframes hero-rise {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+/* =========================================================================
+   Mobile polish
    ========================================================================= */
 @media (max-width: 640px) {
-  /* A tighter float on small screens: the bar still reads as inset and
-     rounded, but keeps almost as much width for its contents as the old
-     edge-to-edge bar had. */
   .landing-topbar {
     top: var(--space-2);
     margin: var(--space-2) var(--space-2) 0;
@@ -641,21 +758,41 @@ main:has(.landing) {
   .landing-topbar-inner {
     padding: var(--space-2) var(--space-3);
   }
-
-  /* The 4rem section rhythm is luxurious on desktop but wastes a phone's
-     limited height — tighten it so more of the page is reachable per scroll. */
-  .landing section {
-    padding: var(--space-12) 0;
+  /* The pill is tight on a phone: shrink the wordmark, tighten the nav, and
+     drop the secondary "sign in" link (the hero still offers it) so the
+     primary "create account" button never gets pushed off-screen. */
+  .landing-topbar .home-link {
+    font-size: 1.05rem;
   }
+  .landing-nav {
+    gap: var(--space-1);
+  }
+  /* On a phone the header carries just the wordmark + language toggle. The
+     "create account" CTA lives in the hero and the closing band (both a tap
+     away), so dropping it here keeps the floating pill clean and overflow-proof. */
+  .landing-signin,
+  .landing-topbar .btn {
+    display: none;
+  }
+  .landing-topbar .lang-switch {
+    font-size: 0.78rem;
+  }
+  .landing-topbar .lang-switch a,
+  .landing-topbar .lang-switch .lang-current {
+    padding-inline: var(--space-2);
+  }
+  /* On a phone the portrait sits above the copy; cap its height so the
+     headline and CTA are still reachable without a long scroll. */
   .hero {
-    padding-top: var(--space-8) !important;
-    padding-bottom: var(--space-12);
+    margin-top: var(--space-4);
   }
-  .cred-card {
-    padding: var(--space-8) var(--space-6);
+  .hero-panel {
+    padding: var(--space-8) var(--space-5);
   }
-  .final-cta {
-    padding: var(--space-12) var(--space-6) !important;
+  .hero-figure {
+    min-height: 0;
+    aspect-ratio: 16 / 11;
+    order: -1;
   }
 }
 
@@ -663,30 +800,16 @@ main:has(.landing) {
   .hero-cta {
     flex-direction: column;
     align-items: stretch;
+    gap: var(--space-4);
   }
-  .hero .btn-lg {
+  .hero-go {
     width: 100%;
+    justify-content: center;
+  }
+  .hero-signin-link {
+    justify-content: center;
   }
   .final-cta .btn-primary {
     width: 100%;
   }
 }
-
-/* =========================================================================
-   Footer
-   =========================================================================== */
-.landing-footer {
-  padding: var(--space-8) 0 var(--space-2);
-  text-align: center;
-  color: var(--color-ink-muted);
-  font-size: 0.9rem;
-  border-top: 1px solid var(--color-border);
-}
-.landing-footer-links {
-  display: flex;
-  justify-content: center;
-  gap: var(--space-4);
-  margin-top: var(--space-2);
-}
-.landing-footer-links a { color: var(--color-ink-muted); text-decoration: none; }
-.landing-footer-links a:hover { color: var(--color-ink); text-decoration: underline; }
