@@ -80,6 +80,12 @@ def home() -> str:
     )
 
 
+@bp.route("/healthz")
+def healthz() -> tuple[dict[str, str], int]:
+    """Public health endpoint for deployment probes and uptime monitoring."""
+    return {"status": "ok"}, 200
+
+
 # --- W4: PWA assets (served from "/" so the service worker controls the app) ---
 
 

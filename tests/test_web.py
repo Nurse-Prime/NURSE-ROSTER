@@ -91,6 +91,13 @@ def test_canonical_host_redirect(db: str) -> None:
     assert platform.headers.get("X-Robots-Tag") == "noindex"
 
 
+def test_healthz_returns_ok(client: FlaskClient) -> None:
+    """A public health endpoint reports the app is up for deployment probes."""
+    resp = client.get("/healthz")
+    assert resp.status_code == 200
+    assert resp.get_json() == {"status": "ok"}
+
+
 def test_robots_txt(client: FlaskClient) -> None:
     """robots.txt is public, plain-text, shields the private app, points at the map."""
     resp = client.get("/robots.txt")
