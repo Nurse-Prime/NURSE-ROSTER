@@ -1,8 +1,9 @@
 /* ============================================================================
-   Off-On Duty — application styles, re-skinned on the Notion design system.
+   Off-On Duty — application styles. Warm-editorial "Neo Earth Tones".
 
-   Warm minimalism: one warm near-black ink (#37352F) layered at opacity over
-   warm paper, an editorial serif (Source Serif 4) for page titles, the native
+   One warm near-black ink layered at opacity over warm cream, a committed
+   terracotta brand colour with a mustard accent (fills only — see the token
+   block), an editorial serif (Source Serif 4) for page titles, the native
    system sans for all UI/body, the muted "block palette" for the shift-cell
    vocabulary, small gentle radii, and whisper-soft GRAYSCALE shadows.
 
@@ -11,9 +12,9 @@
    source of truth is web/display.py).
 
    THEME VARIANTS — toggle on <html data-theme="…">:
-     (default) "paper"  — Notion blue accent on warm parchment chrome
-     "clean"            — Notion blue accent on crisp pure-white surfaces
-     "sage"             — calm Notion-green accent on warm parchment
+     (default) "paper"  — terracotta accent on warm cream chrome
+     "clean"            — terracotta accent on crisp pure-white surfaces
+     "sage"             — calm green accent on warm cream
    ========================================================================== */
 
 @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400..600&display=swap');
@@ -30,10 +31,10 @@
   --ink-600: rgb(38 33 30 / 0.62);
   --ink-450: rgb(38 33 30 / 0.45);
 
-  /* --- Surfaces (warm paper) --------------------------------------------- */
-  --color-bg: #faf9f7;          /* app chrome / page — soft warm white */
-  --color-surface: #ffffff;     /* cards, menus, the content well */
-  --color-sunken: #f1f1ef;      /* wells, inset rows */
+  /* --- Surfaces (warm cream) --------------------------------------------- */
+  --color-bg: #fff7e6;          /* app chrome / page — warm cream */
+  --color-surface: #ffffff;     /* cards, menus, well — crisp white lifts off cream */
+  --color-sunken: #f7edd5;      /* wells, inset rows — a deeper cream */
 
   /* --- Ink roles --------------------------------------------------------- */
   --color-ink: rgb(38 33 30);
@@ -49,18 +50,20 @@
   --surface-hover: rgb(38 33 30 / 0.055);
   --surface-active: rgb(38 33 30 / 0.09);
 
-  /* --- Accent (default = Notion blue) ------------------------------------ */
-  --color-primary: #6b2d5c;        /* aubergine — the signature colour */
-  --color-primary-press: #531f47;  /* pressed / deeper aubergine */
-  --color-on-primary: #ffffff;
-  --color-primary-tint: rgb(107 45 92 / 0.10);
-  --accent-ring: rgb(107 45 92 / 0.40);
+  /* --- Brand (terracotta — the committed signature colour) --------------- */
+  --color-primary: #c2410c;        /* terracotta — carries the brand */
+  --color-primary-press: #9a3412;  /* pressed / deeper terracotta */
+  --color-on-primary: #ffffff;     /* white on terracotta = 5.2:1 */
+  --color-primary-tint: rgb(194 65 12 / 0.10);
+  --accent-ring: rgb(194 65 12 / 0.45);
 
-  /* Gold — a quiet secondary accent for hairlines, kickers and small marks.
-     Used sparingly; never a second loud colour competing with the aubergine. */
-  --color-accent: #b08d57;
-  --color-accent-strong: #806233; /* darkened to meet 4.5:1 as text on warm white */
-  --color-accent-tint: rgb(176 141 87 / 0.16);
+  /* Mustard — the accent for kickers, hairlines, fills and small marks.
+     FILLS ONLY: mustard on cream is 1.8:1, so it is never used as running text.
+     Use --color-accent-strong (6.4:1 on cream) on the rare occasion an amber
+     word is needed. Never a second loud colour competing with the terracotta. */
+  --color-accent: #eab308;
+  --color-accent-strong: #854d0e; /* darkened to meet 4.5:1 as text on cream */
+  --color-accent-tint: rgb(234 179 8 / 0.18);
 
   /* --- Status ------------------------------------------------------------ */
   --color-danger: #d44c47;
@@ -161,6 +164,13 @@ body {
   background: var(--color-bg);
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
+}
+
+/* In-content links default to the brand colour (terracotta on cream = 4.9:1);
+   the context-specific links below — nav, cards, footer — set their own. */
+a {
+  color: var(--color-primary);
+  text-underline-offset: 2px;
 }
 
 /* No 300ms tap delay, no grey flash; feedback comes from each control's own
