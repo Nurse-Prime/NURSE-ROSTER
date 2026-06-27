@@ -10,6 +10,7 @@ malformed date) is a clean 404 rather than a stack trace.
 import datetime
 import json
 import re
+import time
 import uuid
 from pathlib import Path
 
@@ -21,7 +22,7 @@ import web
 from app import cli, store
 from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
 from tests.conftest import OWNER
-from web import create_app
+from web import auth, create_app
 from web.views import _parse_off_entries, _streak_from_worked, _streaks_from_form
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
@@ -96,6 +97,66 @@ def test_healthz_returns_ok(client: FlaskClient) -> None:
     resp = client.get("/healthz")
     assert resp.status_code == 200
     assert resp.get_json() == {"status": "ok"}
+
+
+def test_login_google_redirects_to_supabase(client: FlaskClient) -> None:
+    """Starting Google sign-in 302s to Supabase's authorize endpoint, carrying
+    the PKCE challenge and our callback as the return URL."""
+    resp = client.get("/login/google")
+    assert resp.status_code == 302
+    loc = resp.headers["Location"]
+    assert "/auth/v1/authorize" in loc
+    assert "provider=google" in loc
+    assert "code_challenge=" in loc
+    assert "code_challenge_method=s256" in loc
+    assert "%2Fauth%2Fcallback" in loc  # redirect_to back to our callback path
+
+
+def test_oauth_routes_are_public(db: str) -> None:
+    """With the login wall ON, a signed-out user can still start *and* return
+    from Google sign-in — both routes are exempt, and the callback shows a
+    friendly page on failure rather than bouncing to the wall or a stack trace."""
+    app = create_app(db)  # LOGIN_DISABLED defaults to False → wall on
+    c = app.test_client()
+
+    start = c.get("/login/google")
+    assert start.status_code == 302
+    assert "/auth/v1/authorize" in start.headers["Location"]
+
+    back = c.get("/auth/callback?error=access_denied")
+    assert back.status_code == 200  # not a 302 to /login
+    # The apostrophe in "didn't" is HTML-escaped in the page, so match up to it.
+    assert b"Google sign-in didn" in back.data
+
+
+def test_auth_callback_signs_in(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A valid callback exchanges the code for a session and lands the nurse home."""
+    fake = auth.AuthSession(
+        user_id=uuid.UUID("00000000-0000-0000-0000-0000000000aa"),
+        email="nurse@example.com",
+        access_token="at",
+        refresh_token="rt",
+        expires_at=int(time.time()) + 3600,
+    )
+    monkeypatch.setattr(
+        auth.AuthClient, "exchange_code", lambda self, code, verifier: fake
+    )
+    client.get("/login/google")  # seed the session's PKCE verifier
+    resp = client.get("/auth/callback?code=abc123")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/")
+    with client.session_transaction() as sess:
+        assert sess["auth"]["email"] == "nurse@example.com"
+
+
+def test_auth_callback_without_handshake_is_friendly(client: FlaskClient) -> None:
+    """A callback with a code but no stored verifier (stale/forged) fails safe."""
+    resp = client.get("/auth/callback?code=abc123")
+    assert resp.status_code == 200
+    # The apostrophe in "didn't" is HTML-escaped in the page, so match up to it.
+    assert b"Google sign-in didn" in resp.data
 
 
 def test_robots_txt(client: FlaskClient) -> None:

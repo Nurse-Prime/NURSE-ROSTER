@@ -355,6 +355,27 @@ p { text-wrap: pretty; }
   box-shadow: inset 0 0 0 1px rgb(212 76 71 / 0.5);
 }
 .btn.danger:hover { background: rgb(212 76 71 / 0.06); }
+
+/* "Continue with Google" — a neutral surface button carrying the brand mark. */
+.btn-google { background: var(--color-surface); }
+.google-g { flex: none; }
+
+/* "or" divider between the Google button and the email form. */
+.oauth-or {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: var(--space-4) 0;
+  color: var(--color-ink-muted);
+  font-size: 0.9rem;
+}
+.oauth-or::before,
+.oauth-or::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--color-border);
+}
 .danger-form { margin-top: var(--space-3); }
 
 /* ===========================================================================
