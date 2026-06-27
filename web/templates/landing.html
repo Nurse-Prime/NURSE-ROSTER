@@ -50,8 +50,8 @@
 {% block content %}
   <div class="landing">
 
-    {# ① HERO — a committed aubergine stage: the serif promise and one action on
-       the left, a real nurse-in-charge's portrait bleeding off the right. #}
+    {# ① HERO — a committed terracotta stage: the serif promise and one action on
+       the left, the nurse-in-charge as a cut-out standing on the stage. #}
     <section class="hero">
       <div class="hero-panel">
         <p class="hero-kicker">
@@ -74,10 +74,11 @@
 
       <figure class="hero-figure">
         <img
-          src="{{ url_for('static', filename='img/nurse-hero.jpg') }}"
+          class="hero-cutout"
+          src="{{ url_for('static', filename='img/nurse-cutout.png') }}"
           alt="A nurse-in-charge in scrubs, clipboard in hand, ready for the ward"
-          width="1100"
-          height="1650"
+          width="432"
+          height="577"
           fetchpriority="high"
         />
       </figure>
@@ -194,7 +195,7 @@
       </div>
     </section>
 
-    {# ⑥ Closing call to action — a confident aubergine band. #}
+    {# ⑥ Closing call to action — a confident terracotta band. #}
     <section class="final-cta">
       <h2>{{ t('landing.final.title') }}</h2>
       <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
