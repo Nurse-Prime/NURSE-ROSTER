@@ -310,6 +310,11 @@ _CATALOG: dict[str, dict[str, str]] = {
     "action.login": {"en": "Sign in", "af": "Meld aan"},
     "action.signup": {"en": "Create account", "af": "Skep rekening"},
     "action.logout": {"en": "Sign out", "af": "Meld af"},
+    "auth.continue_google": {
+        "en": "Continue with Google",
+        "af": "Gaan voort met Google",  # review
+    },
+    "auth.or": {"en": "or", "af": "of"},
     "auth.no_account": {"en": "New here?", "af": "Nuut hier?"},
     "auth.have_account": {
         "en": "Already have an account?",
@@ -358,6 +363,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     "error.auth.failed": {
         "en": "Sign-in didn't work. Try again.",
         "af": "Aanmelding het nie gewerk nie. Probeer weer.",
+    },
+    "error.auth.oauth_failed": {
+        "en": "Google sign-in didn't complete. Please try again.",
+        "af": (  # review
+            "Google-aanmelding het nie voltooi nie. Probeer asseblief weer."
+        ),
     },
     # --- nurse add / edit ---
     "field.name": {"en": "Name", "af": "Naam"},

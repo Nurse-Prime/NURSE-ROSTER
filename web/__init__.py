@@ -51,6 +51,8 @@ _PUBLIC_ENDPOINTS = frozenset(
     {
         "pages.home",
         "pages.login",
+        "pages.login_google",
+        "pages.auth_callback",
         "pages.signup",
         "pages.service_worker",
         "pages.manifest",

@@ -346,6 +346,44 @@ def signup() -> ResponseReturnValue:
     return redirect(url_for("pages.home"))
 
 
+@bp.route("/login/google")
+def login_google() -> ResponseReturnValue:
+    """Start a Google sign-in (Supabase OAuth, PKCE).
+
+    We stash a one-time verifier in the session and redirect to Supabase, which
+    runs the Google handshake and returns the user to :func:`auth_callback`.
+    Public (no account yet) and a no-op to replay — it only mints a fresh nonce.
+    ``next`` (same-site only) is remembered so she lands where she was heading.
+    """
+    next_path = _safe_next(request.args.get("next"))
+    challenge = auth.begin_oauth(next_path)
+    redirect_to = _external_url(url_for("pages.auth_callback"))
+    url = auth.client_from_config().oauth_authorize_url(
+        "google", redirect_to, challenge
+    )
+    return redirect(url)
+
+
+@bp.route("/auth/callback")
+def auth_callback() -> ResponseReturnValue:
+    """Return leg of the OAuth handshake: exchange the code for a session.
+
+    A provider error, a missing code, or a stale/forged verifier all land on the
+    sign-in page with a friendly message — never a stack trace. Google accounts
+    arrive pre-verified, so there is no email-confirmation step here.
+    """
+    verifier, next_path = auth.take_oauth_verifier()
+    code = request.args.get("code")
+    if request.args.get("error") or not code or not verifier:
+        return render_template("login.html", error_key="error.auth.oauth_failed")
+    try:
+        signed_in = auth.client_from_config().exchange_code(code, verifier)
+    except auth.AuthError as exc:
+        return render_template("login.html", error_key=exc.key)
+    auth.login_session(signed_in)
+    return redirect(next_path or url_for("pages.home"))
+
+
 @bp.route("/logout", methods=["POST"])
 def logout() -> ResponseReturnValue:
     """Sign out (POST-only and CSRF-protected like every other mutation)."""
@@ -458,6 +496,18 @@ def _safe_next(value: str | None) -> str | None:
     if value and value.startswith("/") and not value.startswith("//"):
         return value
     return None
+
+
+def _external_url(path: str) -> str:
+    """An absolute URL for a local ``path``.
+
+    In production this is ``https://`` on the canonical host, so it matches the
+    redirect URL allow-listed in Supabase; locally and on preview deploys it is
+    the request's own root. Mirrors the canonical-base logic in :mod:`web`.
+    """
+    canonical = current_app.config.get("CANONICAL_HOST")
+    base = f"https://{canonical}" if canonical else request.url_root.rstrip("/")
+    return base + path
 
 
 # --- W3: team management --------------------------------------------------

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_google.html" import google_button with context %}
 {% block title %}{{ t('auth.signup.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
@@ -12,6 +13,8 @@
       <span>{{ t(error_key) }}</span>
     </div>
   {% endif %}
+
+  {{ google_button(url_for('pages.login_google'), t('auth.continue_google')) }}
 
   <form class="form" method="post" action="{{ url_for('pages.signup') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />

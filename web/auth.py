@@ -20,8 +20,12 @@ Error texts are returned as i18n *keys* (``error.auth.*``) so the templates
 can show them in the nurse's language.
 """
 
+import base64
 import datetime
+import hashlib
+import secrets
 import time
+import urllib.parse
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -35,6 +39,10 @@ _EXPIRY_SKEW_SECONDS = 60
 
 # The flask.session key everything below lives under.
 _SESSION_KEY = "auth"
+
+# The flask.session key for an in-flight OAuth handshake (the PKCE verifier and
+# the post-login destination), set when the flow starts and consumed on return.
+_OAUTH_KEY = "oauth"
 
 _TIMEOUT = httpx.Timeout(10.0)
 
@@ -92,6 +100,39 @@ class AuthClient:
         """Password sign-in. Raises ``AuthError`` on bad credentials etc."""
         data = self._post(
             "/token?grant_type=password", {"email": email, "password": password}
+        )
+        return _parse_session(data)
+
+    def oauth_authorize_url(
+        self, provider: str, redirect_to: str, code_challenge: str
+    ) -> str:
+        """The Supabase URL that starts an OAuth sign-in.
+
+        We redirect the browser here; Supabase runs the provider handshake
+        (e.g. Google) and returns the user to ``redirect_to`` with a one-time
+        code. PKCE: we send the ``code_challenge`` now and keep its verifier in
+        the session, so only this browser can complete the exchange — which also
+        defuses login-CSRF (a forged callback can't match our stored verifier).
+        """
+        query = urllib.parse.urlencode(
+            {
+                "provider": provider,
+                "redirect_to": redirect_to,
+                "code_challenge": code_challenge,
+                "code_challenge_method": "s256",
+            }
+        )
+        return f"{self._auth_url}/authorize?{query}"
+
+    def exchange_code(self, auth_code: str, code_verifier: str) -> AuthSession:
+        """Trade the one-time OAuth code (+ PKCE verifier) for a session.
+
+        Same token shape as password sign-in, so the session plumbing below is
+        reused unchanged — only *how* we obtain the tokens differs.
+        """
+        data = self._post(
+            "/token?grant_type=pkce",
+            {"auth_code": auth_code, "code_verifier": code_verifier},
         )
         return _parse_session(data)
 
@@ -172,6 +213,19 @@ class AdminClient:
             raise AuthError("error.auth.delete_failed")
 
 
+def generate_pkce_pair() -> tuple[str, str]:
+    """Return a ``(code_verifier, code_challenge)`` pair for an OAuth PKCE flow.
+
+    The verifier is a high-entropy secret kept in the session; the challenge is
+    its SHA-256, base64url-encoded without padding (the ``s256`` method) and is
+    the only half that travels to the provider.
+    """
+    verifier = secrets.token_urlsafe(64)  # ~86 chars, within the 43–128 spec
+    digest = hashlib.sha256(verifier.encode("ascii")).digest()
+    challenge = base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+    return verifier, challenge
+
+
 def _error_key(body: dict[str, Any]) -> str:
     """Map a GoTrue error body to an i18n key — never leak the raw message."""
     code = str(body.get("error_code") or body.get("code") or "")
@@ -243,6 +297,31 @@ def login_session(auth_session: AuthSession) -> None:
         "refresh_token": auth_session.refresh_token,
         "expires_at": auth_session.expires_at,
     }
+
+
+def begin_oauth(next_path: str | None) -> str:
+    """Start an OAuth handshake: stash a fresh PKCE verifier (and where to land
+    afterwards) in the session, and return the challenge to send to the provider."""
+    verifier, challenge = generate_pkce_pair()
+    session[_OAUTH_KEY] = {"verifier": verifier, "next": next_path}
+    return challenge
+
+
+def take_oauth_verifier() -> tuple[str | None, str | None]:
+    """Pop the stored PKCE verifier and post-login path (single use).
+
+    Returns ``(None, None)`` when there is no in-flight handshake — a stale,
+    duplicated, or forged callback — which the caller treats as a failed sign-in.
+    """
+    stored = session.pop(_OAUTH_KEY, None)
+    if not isinstance(stored, dict):
+        return None, None
+    verifier = stored.get("verifier")
+    next_path = stored.get("next")
+    return (
+        verifier if isinstance(verifier, str) else None,
+        next_path if isinstance(next_path, str) else None,
+    )
 
 
 def logout_session() -> None:
