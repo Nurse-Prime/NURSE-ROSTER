@@ -269,6 +269,18 @@ def generate(name: str) -> ResponseReturnValue:
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
             )
+        except service.CarryOverGapError as exc:
+            # Weeks must be rostered in order so each carries the last week's duty
+            # forward (spec H7); a skipped week leaves the stored streak stale.
+            # Rather than crash or trust stale data, point the form at the next
+            # week that *is* contiguous and explain why we moved it.
+            contiguous = exc.last_stored_week + datetime.timedelta(days=7)
+            message = i18n.translate("error.carry_over_gap", g.lang).format(
+                week=contiguous.strftime("%a %d %b")
+            )
+            return render_template(
+                "generate.html", **_generate_context(fac, contiguous, error=message)
+            )
         except (InvalidRosterInput, SolverTimedOut) as exc:
             # InvalidRosterInput is a ValueError too, so it MUST be caught here and
             # not above — otherwise a real validation error (e.g. a bad config) is
