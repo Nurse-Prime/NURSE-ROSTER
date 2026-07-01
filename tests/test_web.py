@@ -92,10 +92,16 @@ def test_canonical_host_redirect(db: str) -> None:
     assert platform.headers.get("X-Robots-Tag") == "noindex"
 
 
-def test_healthz_returns_ok(client: FlaskClient) -> None:
-    """A public health endpoint reports the app is up for deployment probes."""
-    resp = client.get("/healthz")
-    assert resp.status_code == 200
+def test_healthz_is_public_and_reports_ok(db: str) -> None:
+    """The readiness probe must answer WITHOUT a session.
+
+    Built with the login wall ON (LOGIN_DISABLED defaults to False) — the shared
+    ``client`` fixture disables the wall, which would hide a missing allowlist
+    entry and let a deploy/uptime monitor silently get a 302 to /login instead of
+    the JSON. This asserts the endpoint is genuinely exempt.
+    """
+    resp = create_app(db).test_client().get("/healthz")
+    assert resp.status_code == 200  # not a 302 to /login
     assert resp.get_json() == {"status": "ok"}
 
 

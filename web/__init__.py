@@ -50,6 +50,9 @@ _DEV_SECRET_KEY = "dev-only-session-key-not-for-production"  # noqa: S105
 _PUBLIC_ENDPOINTS = frozenset(
     {
         "pages.home",
+        # Readiness probe for deploy/uptime monitoring — must answer without a
+        # session, or a monitor gets a 302 to /login instead of {"status": "ok"}.
+        "pages.healthz",
         "pages.login",
         "pages.login_google",
         "pages.auth_callback",
