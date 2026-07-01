@@ -298,6 +298,22 @@ def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -
     assert b"staffed legally" in resp.data
 
 
+def test_generate_across_a_gap_explains_instead_of_crashing(
+    client: FlaskClient,
+) -> None:
+    # Only _SUNDAY (2026-05-31) is stored. Asking for 2026-06-14 skips the
+    # contiguous week (06-07), so the streak carried from 05-31 would be stale.
+    # The service refuses (CarryOverGapError); the web layer must turn that into a
+    # plain-language nudge, not a 500 — and point the form at the week to do next.
+    resp = client.post("/facility/Aranos/generate", data={"week": "2026-06-14"})
+    assert resp.status_code == 200  # not a redirect (nothing was saved) and not a crash
+    assert b"week by week" in resp.data  # the honest carry-over-gap explanation
+    # The form has been switched to the contiguous week that must be rostered first.
+    assert b'value="2026-06-07"' in resp.data
+    # Nothing was persisted for the gap week — it is still un-rostered.
+    assert client.get("/facility/Aranos/week/2026-06-14").status_code == 404
+
+
 def test_generate_seam_holds_across_two_weeks(client: FlaskClient) -> None:
     # Two consecutive weeks both generate through the web layer (the seam loads
     # week N-1's ending streak as week N's carry-over inside the service).

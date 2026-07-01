@@ -24,6 +24,28 @@ from engine import (
 )
 
 
+class CarryOverGapError(Exception):
+    """A roster was requested for a week not contiguous with the last stored one.
+
+    The carry-over streak is only valid across an unbroken week seam: the legal
+    maximum run is 6 days (< 7), so a real streak never reaches back past the
+    immediately preceding week. With a gap, the stored streak is stale — and
+    silently trusting it re-opens the >6-day bug this product exists to close. The
+    in-charge must instead supply a fresh carry-over (engine spec §10). Carries
+    both week-starts so the caller can explain the gap and prompt for re-entry.
+    """
+
+    def __init__(
+        self, last_stored_week: datetime.date, requested_week: datetime.date
+    ) -> None:
+        self.last_stored_week = last_stored_week
+        self.requested_week = requested_week
+        super().__init__(
+            f"no contiguous prior week: last stored {last_stored_week.isoformat()}, "
+            f"requested {requested_week.isoformat()} — fresh carry-over needed"
+        )
+
+
 def generate_week(
     conn: store.Connection,
     facility_id: int,
@@ -88,6 +110,15 @@ def _carry_over_for(
         # a never-onboarded facility hands over an empty map, exactly as before.
         cold = store.load_carry_over_streaks(conn, facility.id)
         return {name: s for name, s in cold.items() if name in current and s}
+    # Only an *immediately preceding* week makes the seam valid: the legal max run
+    # is 6 days (< 7), so a real streak never reaches back past last week. A gap
+    # means the stored streak is stale — and silently trusting it re-opens the
+    # >6-day bug this product exists to close (engine spec H7). Refuse and let the
+    # caller collect a fresh carry-over (spec §10) instead of guessing.
+    if prior.week_start != week_start - datetime.timedelta(days=7):
+        raise CarryOverGapError(
+            last_stored_week=prior.week_start, requested_week=week_start
+        )
     return {
         name: streak for name, streak in prior.ending_streak.items() if name in current
     }

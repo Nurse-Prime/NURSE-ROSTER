@@ -255,6 +255,20 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "The minimum can't be higher than the target.",
         "af": "Die minimum kan nie hoër as die teiken wees nie.",
     },
+    "error.carry_over_gap": {
+        "en": (
+            "Rosters are built week by week so each one carries last week's duty "
+            "forward — this stops anyone being scheduled past the legal 6 days in "
+            "a row. The next week to roster is {week}, so we've switched to it "
+            "below. Generate it first, then you can move on to later weeks."
+        ),
+        "af": (
+            "Roosters word week vir week gebou sodat elkeen verlede week se diens "
+            "oordra — dit keer dat iemand verby die wetlike 6 dae agtereen "
+            "geskeduleer word. Die volgende week om te skeduleer is {week}, so ons "
+            "het daarheen oorgeskakel. Skep dit eers, dan kan jy latere weke doen."
+        ),
+    },
     # --- facility hub + roster page (UI elevation) ---
     "hub.latest_week": {"en": "Latest week", "af": "Jongste week"},
     "hub.open_week": {"en": "Open", "af": "Maak oop"},
