@@ -48,6 +48,24 @@
       <span>{{ t('field.midwife') }}</span>
     </label>
 
+    {% if cold_start %}
+      {# Cold start only (spec §10 / H7): capture the week-one seam streak while the
+         team is being entered. Once the first roster exists it carries forward
+         automatically, so this field is not shown again — asked exactly once. #}
+      <label class="field">
+        <span class="field-label">{{ t('field.carry_streak') }}</span>
+        <input
+          type="number"
+          name="carry_streak"
+          value="{{ carry_streak or 0 }}"
+          min="0"
+          max="6"
+          inputmode="numeric"
+        />
+      </label>
+      <p class="muted field-note">{{ t('carry.inline_help') }}</p>
+    {% endif %}
+
     <div class="action-bar">
       <a class="btn btn-secondary" href="{{ url_for('pages.team', name=facility.name) }}">{{ t('action.cancel') }}</a>
       <button type="submit" class="btn btn-primary">{{ t('action.add_nurse') }}</button>
