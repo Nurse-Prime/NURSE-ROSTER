@@ -432,6 +432,19 @@ def delete_info() -> str:
     return render_template("delete_info.html")
 
 
+@bp.route("/account")
+def account() -> str:
+    """The signed-in owner's account home: their data rights and sign-out.
+
+    Account-level actions (download my data, delete my account, sign out) live here
+    on their own page — reached from the top bar — instead of being buried inside a
+    single facility's settings, which conflated facility-scoped settings with
+    account-wide actions. Login-gated like every private page; the email shown comes
+    from the global template context (:func:`web.create_app`'s context processor).
+    """
+    return render_template("account.html")
+
+
 @bp.route("/account/export")
 def account_export() -> ResponseReturnValue:
     """Download all of the signed-in owner's data as a JSON file (checklist §6).
@@ -619,6 +632,37 @@ def _parse_coverage(
     if floor_n > target_n:
         return None, i18n.translate("error.floor_gt_target", g.lang)
     return FacilityConfig(coverage_target=target_n, coverage_floor=floor_n), None
+
+
+@bp.route("/facility/<name>/delete", methods=["GET", "POST"])
+def facility_delete(name: str) -> ResponseReturnValue:
+    """Delete one facility and everything under it, after a typed-name confirm.
+
+    A facility holds the whole team and every saved roster, so deletion is guarded
+    like account deletion: GET shows a confirm page; POST removes it only when the
+    owner has re-typed the facility's own name (proving intent) on top of the
+    standard CSRF token — a stray click or a forged cross-site form cannot trigger
+    it. :func:`store.delete_facility` cascades the team and rosters with it. On
+    success we return to the facilities list, since the facility's pages are gone.
+    """
+    fac = _load_facility_or_404(name)
+    if request.method != "POST":
+        return render_template("facility_delete.html", facility=fac)
+
+    # Exact match (whitespace-trimmed): names are unique per owner but case does
+    # distinguish them, so an exact compare avoids deleting the wrong one. The name
+    # is shown on the page for the nurse to copy.
+    typed = request.form.get("confirm_name", "").strip()
+    if typed != fac.name:
+        return render_template(
+            "facility_delete.html",
+            facility=fac,
+            error=i18n.translate("error.facility_delete.mismatch", g.lang),
+        )
+    store.delete_facility(get_connection(), _owner(), fac.id)
+    _audit("facility.delete", fac.id)
+    flash(i18n.translate("flash.facility_deleted", g.lang), "success")
+    return redirect(url_for("pages.home"))
 
 
 @bp.route("/facility/<name>/team/add", methods=["GET", "POST"])

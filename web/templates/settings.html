@@ -35,25 +35,15 @@
     </div>
   </form>
 
-  {# Account-level data rights (checklist §6/§13). Shown on the settings page so a
-     nurse can export or delete from one place; both act on her whole account, not
-     just this facility. #}
+  {# Facility-scoped danger zone. Account-wide actions (export / delete account)
+     now live on the Account page, not here — this page holds only this facility's
+     settings plus the one destructive action that belongs to it. #}
   <section class="account-rights">
-    <h2>{{ t('account.heading') }}</h2>
-
     <div class="account-action">
-      <h3>{{ t('account.export.title') }}</h3>
-      <p class="muted">{{ t('account.export.note') }}</p>
-      <a class="btn btn-secondary" href="{{ url_for('pages.account_export') }}">
-        {{ t('account.export.action') }}
-      </a>
-    </div>
-
-    <div class="account-action">
-      <h3>{{ t('account.delete.title') }}</h3>
-      <p class="muted">{{ t('account.delete.note') }}</p>
-      <a class="btn danger" href="{{ url_for('pages.account_delete') }}">
-        {{ t('account.delete.action') }}
+      <h2>{{ t('facility_delete.title') }}</h2>
+      <p class="muted">{{ t('facility_delete.note') }}</p>
+      <a class="btn danger" href="{{ url_for('pages.facility_delete', name=facility.name) }}">
+        {{ t('facility_delete.action') }}
       </a>
     </div>
   </section>

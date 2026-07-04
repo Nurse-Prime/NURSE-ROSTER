@@ -67,15 +67,14 @@
         {% endfor %}
       </nav>
       {% if logged_in %}
-        <form
-          class="logout-form"
-          method="post"
-          action="{{ url_for('pages.logout') }}"
+        {# The account link IS the menu: it opens the account page, where sign
+           out, data export and account deletion live. Reuses the quiet .btn-link
+           look the sign-out button had. #}
+        <a
+          class="btn-link"
+          href="{{ url_for('pages.account') }}"
           title="{{ account_email }}"
-        >
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-          <button type="submit" class="btn-link">{{ t('action.logout') }}</button>
-        </form>
+        >{{ t('nav.account') }}</a>
       {% endif %}
     </header>
     {% endblock %}
