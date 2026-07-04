@@ -50,13 +50,12 @@
 {% block content %}
   <div class="landing">
 
-    {# ① HERO — a committed terracotta stage: the serif promise and one action on
-       the left, the nurse-in-charge as a cut-out standing on the stage. #}
+    {# ① HERO — the serif promise and one action beside the product itself:
+       a finished week that assembles cell by cell, then gets its legal tick.
+       Showing the real artifact beats any poster photo for a utility tool. #}
     <section class="hero">
       <div class="hero-panel">
-        <p class="hero-kicker">
-          {{ icon('hospital', 15) }} {{ t('landing.hero.note') }}
-        </p>
+        <p class="hero-kicker">{{ t('landing.hero.note') }}</p>
         <h1>{{ t('landing.hero.title') }}</h1>
         <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
         <div class="hero-cta">
@@ -72,21 +71,6 @@
         </p>
       </div>
 
-      <figure class="hero-figure">
-        <img
-          class="hero-cutout"
-          src="{{ url_for('static', filename='img/nurse-cutout.png') }}"
-          alt="A nurse-in-charge in scrubs, clipboard in hand, ready for the ward"
-          width="432"
-          height="577"
-          fetchpriority="high"
-        />
-      </figure>
-    </section>
-
-    {# ② PRODUCT PROOF — the real weekly output, rendered as crisp HTML (no heavy
-       image) so it loads instantly on a weak connection. The single eye-magnet. #}
-    <section class="showcase">
       {% set cells = {
         'am': t('shift.am.label'), 'pm': t('shift.pm.label'),
         'full': t('shift.full.label'), 'off': t('shift.rest.label')
@@ -98,96 +82,88 @@
         ('K. Shilongo',['pm','am','off','full','off','full','am']),
         ('L. David',   ['off','full','am','off','pm','am','full']),
       ] %}
-      <figure class="phone" aria-hidden="true">
-        <div class="phone-status">
-          <span>08:30</span>
-          <span class="dots"><i></i><i></i><i></i></span>
-        </div>
-        <div class="phone-app">
-          <span class="pa-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
-          <span class="pa-week">7–13 Jun</span>
-          <span class="pa-legal">{{ icon('check', 12) }}</span>
-        </div>
-        <div class="mini-roster">
-          <div class="mr-grid">
+      <div class="hero-proof">
+        <figure class="proof-card" role="img" aria-label="{{ t('landing.grid.caption') }}">
+          <div class="proof-head" aria-hidden="true">
+            <span class="proof-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
+            <span class="proof-week">7–13 Jun</span>
+            <span class="proof-legal">{{ icon('check', 12) }} {{ t('landing.value.legal.title') }}</span>
+          </div>
+          <div class="mr-grid" aria-hidden="true">
             <span class="mr-corner"></span>
             {% for d in day_initials %}<span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>{% endfor %}
             {% for name, week in rows %}
+              {% set row = loop.index0 %}
               <span class="mr-name">{{ name }}</span>
               {% for c in week %}
-                <span class="mr-cell c-{{ c }}">{{ cells[c] }}</span>
+                <span class="mr-cell c-{{ c }}" style="--d: {{ row * 7 + loop.index0 }}">{{ cells[c] }}</span>
               {% endfor %}
             {% endfor %}
           </div>
-          <div class="mr-legend">
+          <div class="mr-legend" aria-hidden="true">
             <span><i class="sw c-am"></i>{{ cells['am'] }}</span>
             <span><i class="sw c-pm"></i>{{ cells['pm'] }}</span>
             <span><i class="sw c-full"></i>{{ cells['full'] }}</span>
             <span><i class="sw c-off"></i>{{ cells['off'] }}</span>
           </div>
-        </div>
-      </figure>
-      <figcaption class="showcase-caption">{{ t('landing.grid.caption') }}</figcaption>
+        </figure>
+      </div>
     </section>
 
-    {# ③ How it works — three steps. #}
+    {# ② How it works — the one numbered sequence the page earns. #}
     <section class="how">
       <h2>{{ t('landing.how.title') }}</h2>
       <ol class="how-steps">
         <li>
-          <span class="how-num">1</span>
+          <span class="how-num" aria-hidden="true">1</span>
           <h3>{{ t('landing.how.s1.title') }}</h3>
           <p>{{ t('landing.how.s1.body') }}</p>
         </li>
         <li>
-          <span class="how-num">2</span>
+          <span class="how-num" aria-hidden="true">2</span>
           <h3>{{ t('landing.how.s2.title') }}</h3>
           <p>{{ t('landing.how.s2.body') }}</p>
         </li>
         <li>
-          <span class="how-num">3</span>
+          <span class="how-num" aria-hidden="true">3</span>
           <h3>{{ t('landing.how.s3.title') }}</h3>
           <p>{{ t('landing.how.s3.body') }}</p>
         </li>
       </ol>
     </section>
 
-    {# ④ Value proposition — the three things it improves. #}
+    {# ③ Value — three claims on the sunken band. #}
     <section class="features">
       <h2>{{ t('landing.value.title') }}</h2>
       <div class="feature-grid">
         <article class="feature">
-          <span class="feature-ico">{{ icon('users', 26) }}</span>
-          <h3>{{ t('landing.value.fair.title') }}</h3>
+          <h3>{{ icon('users', 20) }} {{ t('landing.value.fair.title') }}</h3>
           <p>{{ t('landing.value.fair.body') }}</p>
         </article>
         <article class="feature">
-          <span class="feature-ico">{{ icon('check', 26) }}</span>
-          <h3>{{ t('landing.value.legal.title') }}</h3>
+          <h3>{{ icon('check', 20) }} {{ t('landing.value.legal.title') }}</h3>
           <p>{{ t('landing.value.legal.body') }}</p>
         </article>
         <article class="feature">
-          <span class="feature-ico">{{ icon('calendar', 26) }}</span>
-          <h3>{{ t('landing.value.time.title') }}</h3>
+          <h3>{{ icon('calendar', 20) }} {{ t('landing.value.time.title') }}</h3>
           <p>{{ t('landing.value.time.body') }}</p>
         </article>
       </div>
     </section>
 
-    {# ⑤ Credibility — real law + real practice, paired with a real face. #}
+    {# ④ Credibility — real law + real practice, beside the real builder. #}
     <section class="credibility">
       <div class="cred-layout">
         <figure class="cred-figure">
           <img
-            src="{{ url_for('static', filename='img/nurse-notes.jpg') }}"
-            alt="A nurse-in-charge reviewing the week's notes"
-            width="950"
-            height="1425"
+            src="{{ url_for('static', filename='img/nurse-cutout.png') }}"
+            alt="A nurse-in-charge in scrubs, clipboard in hand, planning the week"
+            width="432"
+            height="577"
             loading="lazy"
           />
         </figure>
         <div class="cred-card">
-          <span class="feature-ico">{{ icon('check', 26) }}</span>
           <h2>{{ t('landing.cred.title') }}</h2>
           <p>{{ t('landing.cred.body') }}</p>
           <p class="cred-builtby">{{ t('landing.cred.builtby') }}</p>
@@ -195,7 +171,7 @@
       </div>
     </section>
 
-    {# ⑥ Closing call to action — a confident terracotta band. #}
+    {# ⑤ Closing call to action — the stage returns. #}
     <section class="final-cta">
       <h2>{{ t('landing.final.title') }}</h2>
       <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">

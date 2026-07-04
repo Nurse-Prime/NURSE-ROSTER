@@ -1,21 +1,16 @@
-/* Public landing page — "Warm Terracotta" (2026-06).
-   Premium and warm: a committed terracotta hero with a real cutout portrait
-   standing on the stage, a mustard halo + cast shadow for depth, Source Serif 4
-   display headlines, mustard hairline accents, and generous air. Everything
-   reads from the design tokens in style.css — no raw brand hex below except the
-   deepened terracotta used purely for hero/closing gradient depth. */
+/* Public landing page (2026-07 facelift).
+   The hero stages the PRODUCT, not a poster photo: headline + one action on
+   the left, and a live roster card on the right that assembles itself cell by
+   cell — the exact artifact a nurse-in-charge gets. The founder portrait moved
+   to the credibility section, framed on a tinted panel where it reads as a
+   real person, not a cut-out floating on a colour it clashes with.
+   Everything reads from the theme tokens in style.css (--stage, --on-stage,
+   --color-primary…), so all three themes restyle this page with no edits. */
 
 :root {
   --landing-max: 1140px;
-  /* Deeper terracotta — gradient depth on the hero + closing stages. */
-  --terra-deep: #7c2d12;
-  /* Cream — the warm off-white used for type + the CTA on the terracotta. */
-  --on-terra: #fff7e6;
-  --on-terra-muted: rgb(255 247 230 / 0.84);
 }
 
-/* The landing is the one page where <main> is a marketing canvas, not the
-   narrow app shell. Scoped because landing.css only loads here. */
 .landing {
   padding-bottom: var(--space-16);
 }
@@ -24,8 +19,7 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   Floating marketing topbar — a white pill that floats over the terracotta
-   hero. Reads from tokens, so the glyph + CTA are already terracotta.
+   Floating marketing topbar — a white pill floating over the stage.
    ========================================================================= */
 .landing-topbar {
   position: sticky;
@@ -140,7 +134,7 @@ main:has(.landing) {
 
 /* Section rhythm — generous and deliberate. */
 .landing section {
-  padding: clamp(var(--space-12), 9vw, var(--space-16)) 0;
+  padding: clamp(var(--space-12), 8vw, var(--space-16)) 0;
 }
 .landing h2 {
   font-family: var(--font-serif);
@@ -158,31 +152,28 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   ① Hero — a committed terracotta stage. Copy + one action on the left,
-   a real portrait bleeding off the right. One rounded panel, deep shadow.
+   ① Hero — the deep brand stage. Serif promise + one action on the left,
+   the finished roster assembling itself on the right.
    ========================================================================= */
 .hero {
   position: relative;
   display: grid;
   grid-template-columns: 1fr;
+  gap: 0;
   overflow: hidden;
-  isolation: isolate;            /* own stacking context for the layers below */
+  isolation: isolate;
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-3);
   margin-top: var(--space-6);
-  color: var(--on-terra);
-  /* Layered glows for depth: a mustard sun top-right, a soft cream wash
-     top-left, and a deep-terracotta vignette rising from the base. */
+  color: var(--on-stage);
   background:
-    radial-gradient(72% 88% at 82% 6%, rgb(234 179 8 / 0.30) 0%, transparent 55%),
-    radial-gradient(90% 120% at 6% 2%, rgb(255 247 230 / 0.12) 0%, transparent 46%),
-    radial-gradient(130% 130% at 50% 122%, var(--terra-deep) 0%, transparent 60%),
-    var(--color-primary);
+    radial-gradient(70% 90% at 85% 0%, var(--color-accent-tint) 0%, transparent 55%),
+    linear-gradient(168deg, var(--stage) 0%, var(--stage-deep) 92%);
 }
-@media (min-width: 880px) {
+@media (min-width: 920px) {
   .hero {
-    grid-template-columns: 1.06fr 0.94fr;
-    align-items: stretch;
+    grid-template-columns: 1.04fr 0.96fr;
+    align-items: center;
   }
 }
 
@@ -193,45 +184,44 @@ main:has(.landing) {
   flex-direction: column;
   justify-content: center;
   padding: clamp(var(--space-8), 5vw, var(--space-16));
-  color: var(--on-terra);
 }
 
-/* One kicker — cream text with a gold glyph chip. Not repeated per section. */
-.hero-kicker {
-  display: inline-flex;
+/* One kicker on the whole page — the audience line. Quiet, not a chip.
+   Written as `.landing p.hero-kicker` so it outranks the `.landing p` default
+   (which would otherwise paint it dark ink on the dark stage). */
+.landing p.hero-kicker {
+  display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: var(--space-3);
   margin: 0 0 var(--space-5);
-  font-size: 0.84rem;
-  font-weight: 700;
+  font-size: 0.88rem;
+  font-weight: 600;
   letter-spacing: 0.01em;
-  color: var(--on-terra);
+  color: var(--on-stage-muted);
 }
-.hero-kicker .icon {
-  width: 28px;
-  height: 28px;
-  padding: 6px;
+.landing p.hero-kicker::before {
+  content: "";
+  width: 22px;
+  height: 2px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm);
-  background: var(--color-accent-tint);
-  color: var(--color-accent);
+  background: var(--color-accent);
 }
 
 .hero-panel h1 {
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: clamp(1.8rem, 6vw, 3.4rem);
-  line-height: 1.07;
-  letter-spacing: -0.028em;
-  color: var(--on-terra);
+  font-size: clamp(1.75rem, 4.6vw, 3.05rem);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  color: var(--on-stage);
   text-wrap: balance;
   overflow-wrap: break-word;
   margin: 0 0 var(--space-5);
 }
 .hero-sub {
-  font-size: clamp(1.05rem, 1.5vw, 1.2rem);
+  font-size: clamp(1.02rem, 1.4vw, 1.16rem);
   line-height: 1.55;
-  color: var(--on-terra-muted) !important;
+  color: var(--on-stage-muted) !important;
   margin: 0 0 var(--space-8);
   max-width: 46ch;
 }
@@ -242,10 +232,11 @@ main:has(.landing) {
   gap: var(--space-5);
   align-items: center;
 }
-/* Cream button with terracotta text — maximum pop against the dark panel. */
+/* Light button on the dark stage — themed automatically: light stage-tinted
+   paper with the stage's own deep colour as text (≥ 8:1 in every theme). */
 .hero-go {
-  background: var(--on-terra);
-  color: var(--color-primary);
+  background: var(--on-stage);
+  color: var(--stage);
   border: none;
   font-weight: 800;
   box-shadow: var(--shadow-1);
@@ -260,10 +251,9 @@ main:has(.landing) {
   align-items: center;
   gap: 6px;
   min-height: var(--tap-min);
-  color: var(--on-terra);
+  color: var(--on-stage);
   font-weight: 700;
   text-decoration: none;
-  border-bottom: 1px solid transparent;
 }
 .hero-signin-link span {
   transition: transform var(--dur-fast) var(--ease-out);
@@ -278,128 +268,59 @@ main:has(.landing) {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  margin-top: var(--space-8);
+  margin-top: var(--space-6);
   font-size: 0.92rem;
-  color: var(--on-terra-muted) !important;
+  color: var(--on-stage-muted) !important;
 }
 .hero-note .icon {
   color: var(--color-accent);
   flex-shrink: 0;
 }
 
-/* The cut-out. The subject stands on the stage: a mustard halo glows behind
-   (::before), a soft contact shadow grounds the feet (::after), and the photo
-   carries its own form shadow. object-fit:contain keeps the whole person;
-   bottom-anchored so they stand on the base rather than float. */
-.hero-figure {
+/* --- The proof card: the real weekly output, assembling itself. ---------- */
+.hero-proof {
   position: relative;
   z-index: 1;
-  margin: 0;
-  min-height: 320px;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 0 clamp(var(--space-5), 4vw, var(--space-12))
+    clamp(var(--space-8), 5vw, var(--space-12));
 }
-.hero-figure::before {                 /* mustard halo behind the subject */
+@media (min-width: 920px) {
+  .hero-proof {
+    padding-top: clamp(var(--space-8), 5vw, var(--space-12));
+  }
+}
+/* A soft accent glow grounds the card on the stage. */
+.hero-proof::before {
   content: "";
   position: absolute;
   z-index: 0;
-  left: 50%;
-  bottom: 9%;
-  width: min(80%, 330px);
-  aspect-ratio: 1;
-  transform: translateX(-50%);
+  inset: 10% 6%;
   border-radius: 50%;
-  background: radial-gradient(
-    circle,
-    rgb(234 179 8 / 0.55) 0%,
-    rgb(234 179 8 / 0.22) 46%,
-    transparent 70%
-  );
-}
-.hero-figure::after {                  /* soft contact shadow under the feet */
-  content: "";
-  position: absolute;
-  z-index: 0;
-  left: 50%;
-  bottom: 5%;
-  width: min(56%, 240px);
-  height: 26px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse, rgb(50 16 6 / 0.5) 0%, transparent 72%);
-  filter: blur(3px);
-}
-.hero-cutout {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  height: 100%;
-  max-height: 470px;
-  object-fit: contain;
-  object-position: bottom center;
-  filter: drop-shadow(0 12px 16px rgb(60 20 8 / 0.34));
+  background: radial-gradient(closest-side, var(--color-accent-tint), transparent 78%);
 }
 
-/* =========================================================================
-   ② Showcase — the real weekly output. The phone is the single eye-magnet,
-   floated on a soft terracotta-tinted halo so it lifts off the page.
-   ========================================================================= */
-.showcase {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-.showcase {
-  background:
-    radial-gradient(
-      60% 70% at 50% 38%,
-      var(--color-primary-tint) 0%,
-      rgb(255 255 255 / 0) 70%
-    );
-}
-.phone {
+.proof-card {
   position: relative;
-  width: min(360px, 100%);
+  z-index: 1;
   margin: 0;
+  width: min(470px, 100%);
   background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-xl);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-3);
-  padding: var(--space-2);
-  overflow: hidden;
+  padding: var(--space-4);
 }
-.phone-status {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-1) var(--space-3) 0;
-  color: var(--color-ink-muted);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-}
-.phone-status .dots {
-  display: inline-flex;
-  gap: 3px;
-  align-items: center;
-}
-.phone-status .dots i {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: currentColor;
-  display: inline-block;
-}
-.phone-app {
+.proof-head {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3);
-  border-bottom: 1px solid var(--color-border);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: var(--space-3);
 }
-.phone-app .pa-brand {
+.proof-brand {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -407,33 +328,34 @@ main:has(.landing) {
   font-weight: 800;
   font-size: 0.82rem;
 }
-.phone-app .pa-week {
+.proof-week {
   margin-left: auto;
-  font-size: 0.7rem;
+  font-size: 0.74rem;
   font-weight: 700;
   color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
 }
-.phone-app .pa-legal {
+/* "Legal ✓" — lands only after the grid has finished assembling. */
+.proof-legal {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px 7px;
+  gap: 4px;
+  padding: 3px 8px;
   border-radius: 999px;
-  background: var(--full);
-  color: var(--full-ink);
-  font-size: 0.62rem;
+  background: var(--color-success-bg);
+  color: var(--color-success-ink);
+  font-size: 0.66rem;
   font-weight: 800;
+  letter-spacing: 0.02em;
 }
-.mini-roster {
-  padding: var(--space-3) var(--space-2) var(--space-2);
-  font-size: 0.64rem;
-}
+
 .mr-grid {
   display: grid;
-  grid-template-columns: 4.2rem repeat(7, 1fr);
+  grid-template-columns: minmax(3.6rem, 4.4rem) repeat(7, 1fr);
   gap: 3px;
   align-items: stretch;
   text-align: left;
+  font-size: 0.68rem;
 }
 .mr-day {
   text-align: center;
@@ -452,35 +374,23 @@ main:has(.landing) {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  padding-right: var(--space-2);
+  padding-right: var(--space-1);
 }
 .mr-cell {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 24px;
+  min-height: 26px;
+  min-width: 0;
   border-radius: 6px;
   font-weight: 800;
-  color: var(--color-ink);
   letter-spacing: 0.01em;
 }
-.c-am {
-  background: var(--am);
-  color: var(--am-ink);
-}
-.c-pm {
-  background: var(--pm);
-  color: var(--pm-ink);
-}
-.c-full {
-  background: var(--full);
-  color: var(--full-ink);
-}
-.c-off {
-  background: transparent;
-  color: var(--color-border);
-  font-weight: 700;
-}
+.c-am   { background: var(--am);   color: var(--am-ink); }
+.c-pm   { background: var(--pm);   color: var(--pm-ink); }
+.c-full { background: var(--full); color: var(--full-ink); }
+.c-off  { background: transparent; color: var(--color-ink-faint); font-weight: 700; }
+
 .mr-legend {
   display: flex;
   flex-wrap: wrap;
@@ -488,8 +398,9 @@ main:has(.landing) {
   justify-content: center;
   margin-top: var(--space-3);
   padding-top: var(--space-3);
-  border-top: 1px solid var(--color-border);
+  border-top: 1px solid var(--border-subtle);
   color: var(--color-ink-muted);
+  font-size: 0.64rem;
   font-weight: 700;
 }
 .mr-legend span {
@@ -506,30 +417,17 @@ main:has(.landing) {
   background: var(--color-bg);
   border: 1px solid var(--color-border);
 }
-.showcase-caption {
-  margin-top: var(--space-6);
-  font-family: var(--font-serif);
-  font-size: clamp(1.15rem, 2.4vw, 1.5rem);
-  font-weight: 500;
-  line-height: 1.3;
-  letter-spacing: -0.01em;
-  color: var(--color-ink);
-  max-width: 26ch;
-}
 
 /* =========================================================================
-   ③ How it works — three numbered steps with a connecting rail on wide screens.
+   ② How it works — a real 3-step sequence (the one numbered list the page
+   earns). Editorial columns under a shared hairline, serif numerals.
    ========================================================================= */
-.how {
-  border-top: 1px solid var(--border-subtle);
-}
 .how-steps {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
   gap: var(--space-8);
-  counter-reset: step;
 }
 @media (min-width: 760px) {
   .how-steps {
@@ -538,45 +436,25 @@ main:has(.landing) {
   }
 }
 .how-steps li {
-  position: relative;
   margin: 0;
-  padding-top: var(--space-2);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--border-strong);
 }
 .how-num {
-  position: relative;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--color-surface);
-  color: var(--color-primary);
-  border: 1.5px solid var(--color-primary);
+  display: block;
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 1.15rem;
+  font-size: 1.9rem;
+  line-height: 1;
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
   margin-bottom: var(--space-4);
-}
-@media (min-width: 760px) {
-  .how-steps li:not(:last-child)::after {
-    content: "";
-    position: absolute;
-    z-index: 0;
-    top: calc(var(--space-2) + 23px);
-    left: calc(46px + var(--space-3));
-    width: calc(100% - 46px);
-    height: 2px;
-    transform: translateY(-50%);
-    background: var(--color-accent-tint);
-  }
 }
 .how-steps h3 {
   margin: 0 0 var(--space-2);
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 1.2rem;
+  font-size: 1.25rem;
   letter-spacing: -0.01em;
   color: var(--color-ink);
 }
@@ -586,10 +464,14 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   ④ Value — three open columns split by gold hairlines (not boxed cards).
+   ③ Value — three claims on a sunken band that breaks the page's white run.
+   Typographic: a small inline mark, a serif claim, a plain answer. No chips.
    ========================================================================= */
 .features {
-  border-top: 1px solid var(--border-subtle);
+  background: var(--color-sunken);
+  border-radius: var(--radius-xl);
+  padding: clamp(var(--space-8), 6vw, var(--space-12)) !important;
+  margin: var(--space-8) 0;
 }
 .feature-grid {
   display: grid;
@@ -605,7 +487,7 @@ main:has(.landing) {
     padding: 0 var(--space-8);
   }
   .feature + .feature {
-    border-left: 1px solid var(--color-accent-tint);
+    border-left: 1px solid var(--color-border);
   }
   .feature:first-child {
     padding-left: 0;
@@ -615,34 +497,29 @@ main:has(.landing) {
   }
 }
 .feature h3 {
-  margin: var(--space-5) 0 var(--space-2);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
   font-family: var(--font-serif);
   font-weight: 600;
   font-size: 1.3rem;
   color: var(--color-ink);
   letter-spacing: -0.012em;
 }
+.feature h3 .icon {
+  color: var(--color-primary);
+}
 .feature p {
   margin: 0;
   max-width: 38ch;
 }
-.feature-ico {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 54px;
-  height: 54px;
-  border-radius: var(--radius-md);
-  background: var(--color-primary-tint);
-  color: var(--color-primary);
-}
 
 /* =========================================================================
-   ⑤ Credibility — a real face beside a calm, authoritative statement.
+   ④ Credibility — the real builder beside the law. The portrait stands on a
+   tinted panel: the panel's bottom edge is the intentional crop line, and a
+   soft floor shadow grounds the figure in every theme.
    ========================================================================= */
-.credibility {
-  border-top: 1px solid var(--border-subtle);
-}
 .cred-layout {
   display: grid;
   grid-template-columns: 1fr;
@@ -656,34 +533,54 @@ main:has(.landing) {
   }
 }
 .cred-figure {
+  position: relative;
   margin: 0;
-  border-radius: var(--radius-xl);
+  width: 100%;
+  max-width: 440px; /* stacked layouts: a portrait, not a billboard */
+  margin-inline: auto;
+  aspect-ratio: 4 / 5;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
   overflow: hidden;
-  box-shadow: var(--shadow-2);
-  /* A thin gold frame nods to the accent without shouting. */
-  outline: 1px solid var(--color-accent-tint);
-  outline-offset: -1px;
+  border-radius: var(--radius-xl);
+  background:
+    radial-gradient(90% 70% at 50% 100%, var(--color-primary-tint) 0%, transparent 70%),
+    var(--color-sunken);
+  box-shadow: var(--shadow-1);
+}
+.cred-figure::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -2%;
+  width: 62%;
+  height: 7%;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, rgb(var(--ink-rgb) / 0.28) 0%, transparent 70%);
+  filter: blur(4px);
 }
 .cred-figure img {
+  position: relative;
+  z-index: 1;
   display: block;
-  width: 100%;
-  height: 100%;
-  aspect-ratio: 4 / 5;
-  object-fit: cover;
-  object-position: 50% 25%;
-}
-.cred-card .feature-ico {
-  width: 56px;
-  height: 56px;
+  width: 92%;
+  height: 94%;
+  object-fit: contain;
+  object-position: bottom center;
 }
 .cred-card h2 {
-  margin: var(--space-5) 0 var(--space-4);
+  margin: 0 0 var(--space-4);
 }
 .cred-card p {
   font-size: 1.06rem;
   max-width: 56ch;
 }
 .cred-builtby {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   margin-top: var(--space-6);
   padding-top: var(--space-6);
   border-top: 1px solid var(--color-border);
@@ -691,35 +588,37 @@ main:has(.landing) {
   font-size: 1.02rem;
   color: var(--color-ink) !important;
 }
+.cred-builtby::before {
+  content: "";
+  width: 22px;
+  height: 2px;
+  flex-shrink: 0;
+  background: var(--color-accent);
+}
 
 /* =========================================================================
-   ⑥ Final call to action — a confident terracotta closing band.
+   ⑤ Final call to action — the closing stage band.
    ========================================================================= */
 .final-cta {
   text-align: center;
   background:
-    radial-gradient(
-      120% 160% at 50% 0%,
-      var(--color-primary) 0%,
-      var(--terra-deep) 100%
-    );
+    radial-gradient(120% 160% at 50% 0%, var(--stage) 0%, var(--stage-deep) 100%);
   border-radius: var(--radius-xl);
   margin-top: var(--space-8);
   padding: clamp(var(--space-12), 9vw, var(--space-16)) var(--space-6) !important;
   box-shadow: var(--shadow-2);
 }
 .final-cta h2 {
-  color: var(--on-terra);
+  color: var(--on-stage);
   margin: 0 auto var(--space-8);
   max-width: 20ch;
   font-size: clamp(1.8rem, 4.4vw, 2.5rem);
 }
-/* Cream button on the band — a terracotta-on-terracotta primary would vanish. */
 .final-cta .btn-primary {
   display: inline-flex;
   width: auto;
-  background: var(--on-terra);
-  color: var(--color-primary);
+  background: var(--on-stage);
+  color: var(--stage);
   font-weight: 800;
   box-shadow: var(--shadow-1);
 }
@@ -730,7 +629,7 @@ main:has(.landing) {
 .final-note {
   margin: var(--space-6) auto 0;
   font-size: 0.95rem;
-  color: var(--on-terra-muted) !important;
+  color: var(--on-stage-muted) !important;
   max-width: 44ch;
 }
 
@@ -760,8 +659,10 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   Motion — one quiet entrance for the hero copy. Enhances an already-visible
-   default (no content is gated on it), and is fully removed under reduce.
+   Motion. Two moves, both meaningful:
+   1. The hero copy rises in once (an already-visible default under reduce).
+   2. The roster assembles cell by cell — the product doing its actual job —
+      and the "legal" verdict lands only after the last cell.
    ========================================================================= */
 @media (prefers-reduced-motion: no-preference) {
   .hero-panel > * {
@@ -777,29 +678,32 @@ main:has(.landing) {
     to { opacity: 1; transform: translateY(0); }
   }
 
-  /* The cut-out fades up once, then drifts almost imperceptibly. The two
-     animations share the transform: cutout-in (delay 0.15s, 0.9s) finishes
-     exactly as cutout-float (delay 1.05s) takes over, so the handoff is clean. */
-  .hero-cutout {
-    animation:
-      cutout-in 0.9s 0.15s var(--ease-out) backwards,
-      cutout-float 7s 1.05s ease-in-out infinite;
+  .proof-card {
+    animation: proof-in 0.6s 0.25s var(--ease-out) backwards;
   }
-  @keyframes cutout-in {
-    from { opacity: 0; transform: translateY(22px) scale(0.985); }
+  @keyframes proof-in {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Each cell pops in on its own beat; --d is set per cell in the template
+     (row-major), so the week fills the way you'd read it. */
+  .mr-cell {
+    animation: cell-in 0.32s var(--ease-out) backwards;
+    animation-delay: calc(0.75s + var(--d, 0) * 0.03s);
+  }
+  @keyframes cell-in {
+    from { opacity: 0; transform: translateY(5px) scale(0.9); }
     to { opacity: 1; transform: translateY(0) scale(1); }
   }
-  @keyframes cutout-float {
-    0%, 100% { transform: translateY(0); }
-    50% { transform: translateY(-7px); }
+
+  /* The verdict lands last — after 35 cells × 30ms + the cell animation. */
+  .proof-legal {
+    animation: legal-in 0.4s 2.1s var(--ease-out) backwards;
   }
-  /* The halo breathes very slowly behind the subject (keeps its centring). */
-  .hero-figure::before {
-    animation: halo-breathe 7s 1.05s ease-in-out infinite;
-  }
-  @keyframes halo-breathe {
-    0%, 100% { opacity: 0.85; transform: translateX(-50%) scale(1); }
-    50% { opacity: 1; transform: translateX(-50%) scale(1.05); }
+  @keyframes legal-in {
+    from { opacity: 0; transform: scale(0.7); }
+    to { opacity: 1; transform: scale(1); }
   }
 }
 
@@ -815,18 +719,14 @@ main:has(.landing) {
   .landing-topbar-inner {
     padding: var(--space-2) var(--space-3);
   }
-  /* The pill is tight on a phone: shrink the wordmark, tighten the nav, and
-     drop the secondary "sign in" link (the hero still offers it) so the
-     primary "create account" button never gets pushed off-screen. */
   .landing-topbar .home-link {
     font-size: 1.05rem;
   }
   .landing-nav {
     gap: var(--space-1);
   }
-  /* On a phone the header carries just the wordmark + language toggle. The
-     "create account" CTA lives in the hero and the closing band (both a tap
-     away), so dropping it here keeps the floating pill clean and overflow-proof. */
+  /* On a phone the header carries just the wordmark + language toggle: the
+     hero's own CTA is one swipe away, so the pill never overflows. */
   .landing-signin,
   .landing-topbar .btn {
     display: none;
@@ -838,21 +738,18 @@ main:has(.landing) {
   .landing-topbar .lang-switch .lang-current {
     padding-inline: var(--space-2);
   }
-  /* On a phone the cut-out sits above the copy; cap its height so the
-     headline and CTA are still reachable without a long scroll. */
+
   .hero {
     margin-top: var(--space-4);
   }
   .hero-panel {
-    padding: var(--space-8) var(--space-5);
+    padding: var(--space-8) var(--space-5) var(--space-6);
   }
-  .hero-figure {
-    min-height: 0;
-    order: -1;
-    padding-top: var(--space-5);
+  .hero-proof {
+    padding: 0 var(--space-4) var(--space-6);
   }
-  .hero-cutout {
-    max-height: 300px;
+  .proof-card {
+    padding: var(--space-3);
   }
 }
 
@@ -860,7 +757,7 @@ main:has(.landing) {
   .hero-cta {
     flex-direction: column;
     align-items: stretch;
-    gap: var(--space-4);
+    gap: var(--space-3);
   }
   .hero-go {
     width: 100%;
