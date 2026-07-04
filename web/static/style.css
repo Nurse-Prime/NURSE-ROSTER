@@ -1,20 +1,24 @@
 /* ============================================================================
-   Off-On Duty — application styles. Warm-editorial "Neo Earth Tones".
+   Off-On Duty — application styles (2026-07 facelift).
 
-   One warm near-black ink layered at opacity over warm cream, a committed
-   terracotta brand colour with a mustard accent (fills only — see the token
-   block), an editorial serif (Source Serif 4) for page titles, the native
-   system sans for all UI/body, the muted "block palette" for the shift-cell
-   vocabulary, small gentle radii, and whisper-soft GRAYSCALE shadows.
+   One warm near-black ink layered at opacity over a warm near-white, a single
+   committed brand colour per theme, an editorial serif (Source Serif 4) for
+   page titles, the native system sans for all UI/body, the muted "block
+   palette" for the shift-cell vocabulary, small gentle radii, and whisper-soft
+   GRAYSCALE shadows. The body moved off the old cream (#fff7e6) to a near-white
+   so white surfaces and the colour-coded grid carry the depth instead of the
+   page tint.
 
    Mobile-first; large tap targets; high-contrast colour-coded shift cells with
    an icon/label in every cell. Cell colours key off .cell-<css_class> (the one
-   source of truth is web/display.py).
+   source of truth is web/display.py) and are IDENTICAL in every theme — they
+   are product vocabulary, not branding.
 
    THEME VARIANTS — toggle on <html data-theme="…">:
-     (default) "paper"  — terracotta accent on warm cream chrome
-     "clean"            — terracotta accent on crisp pure-white surfaces
-     "sage"             — calm green accent on warm cream
+     (default) "clay"   — the terracotta signature, deepened stage, warm white
+     "teal"             — theatre-scrubs teal, cool white, amber accent
+     "oxblood"          — claret + antique gold, prestige register
+   Each theme must keep: white-on-primary ≥ 4.5:1, primary-on-bg ≥ 4.5:1.
    ========================================================================== */
 
 @import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400..600&display=swap');
@@ -31,10 +35,10 @@
   --ink-600: rgb(38 33 30 / 0.62);
   --ink-450: rgb(38 33 30 / 0.45);
 
-  /* --- Surfaces (warm cream) --------------------------------------------- */
-  --color-bg: #fff7e6;          /* app chrome / page — warm cream */
-  --color-surface: #ffffff;     /* cards, menus, well — crisp white lifts off cream */
-  --color-sunken: #f7edd5;      /* wells, inset rows — a deeper cream */
+  /* --- Surfaces (warm near-white; the warmth is a whisper, not a cream) --- */
+  --color-bg: #fdfaf6;          /* app chrome / page */
+  --color-surface: #ffffff;     /* cards, menus, wells — lift off the page */
+  --color-sunken: #f5efe6;      /* wells, inset rows, table heads */
 
   /* --- Ink roles --------------------------------------------------------- */
   --color-ink: rgb(38 33 30);
@@ -50,19 +54,25 @@
   --surface-hover: rgb(38 33 30 / 0.055);
   --surface-active: rgb(38 33 30 / 0.09);
 
-  /* --- Brand (terracotta — the committed signature colour) --------------- */
+  /* --- Brand (one committed signature colour per theme) ------------------ */
   --color-primary: #c2410c;        /* terracotta — carries the brand */
   --color-primary-press: #9a3412;  /* pressed / deeper terracotta */
   --color-on-primary: #ffffff;     /* white on terracotta = 5.2:1 */
   --color-primary-tint: rgb(194 65 12 / 0.10);
   --accent-ring: rgb(194 65 12 / 0.45);
 
-  /* Mustard — the accent for kickers, hairlines, fills and small marks.
-     FILLS ONLY: mustard on cream is 1.8:1, so it is never used as running text.
-     Use --color-accent-strong (6.4:1 on cream) on the rare occasion an amber
-     word is needed. Never a second loud colour competing with the terracotta. */
+  /* The deep "stage" the marketing surfaces stand on (hero, closing band).
+     Dark enough that --on-stage text is ≥ 7:1 everywhere on it. */
+  --stage: #7c2d12;
+  --stage-deep: #431407;
+  --on-stage: #fff7ed;
+  --on-stage-muted: rgb(255 247 237 / 0.82);
+
+  /* Accent — hairlines, fills and small marks. FILLS ONLY: it never runs as
+     text. Use --color-accent-strong (≥ 4.5:1 on bg) when an accent word is
+     needed. Never a second loud colour competing with the primary. */
   --color-accent: #eab308;
-  --color-accent-strong: #854d0e; /* darkened to meet 4.5:1 as text on cream */
+  --color-accent-strong: #854d0e;
   --color-accent-tint: rgb(234 179 8 / 0.18);
 
   /* --- Status ------------------------------------------------------------ */
@@ -136,19 +146,40 @@
   --rest: #f1f1ef;      --rest-ink: rgb(38 33 30 / 0.42); /* rest — quiet */
 }
 
-/* --- Variant: clean (crisp white surfaces, no parchment warmth) ---------- */
-:root[data-theme="clean"] {
-  --color-bg: #ffffff;
-  --color-sunken: #f6f6f5;
-  --surface-hover: rgb(38 33 30 / 0.05);
+/* --- Variant: teal — theatre-scrubs green-blue, cool white, amber accent.
+   White on #0f766e = 5.3:1; #0f766e on #f8fafa = 5.1:1. ---------------------- */
+:root[data-theme="teal"] {
+  --color-bg: #f8fafa;
+  --color-sunken: #ecf2f1;
+  --color-primary: #0f766e;
+  --color-primary-press: #115e59;
+  --color-primary-tint: rgb(15 118 110 / 0.10);
+  --accent-ring: rgb(15 118 110 / 0.45);
+  --stage: #124f49;
+  --stage-deep: #04302c;
+  --on-stage: #effcf9;
+  --on-stage-muted: rgb(239 252 249 / 0.80);
+  --color-accent: #d97706;
+  --color-accent-strong: #92400e;
+  --color-accent-tint: rgb(217 119 6 / 0.15);
 }
 
-/* --- Variant: sage (calm Notion-green accent, warm parchment) ------------ */
-:root[data-theme="sage"] {
-  --color-primary: #448361;
-  --color-primary-press: #3a6f52;
-  --color-primary-tint: rgb(68 131 97 / 0.12);
-  --accent-ring: rgb(68 131 97 / 0.40);
+/* --- Variant: oxblood — claret + antique gold, the uniform's own colour.
+   White on #7f2436 = 9.6:1; #7f2436 on #fdf9f8 = 8.9:1. --------------------- */
+:root[data-theme="oxblood"] {
+  --color-bg: #fdf9f8;
+  --color-sunken: #f6eeec;
+  --color-primary: #7f2436;
+  --color-primary-press: #611a29;
+  --color-primary-tint: rgb(127 36 54 / 0.09);
+  --accent-ring: rgb(127 36 54 / 0.42);
+  --stage: #4b1220;
+  --stage-deep: #270711;
+  --on-stage: #fdf2f2;
+  --on-stage-muted: rgb(253 242 242 / 0.80);
+  --color-accent: #ca8a04;
+  --color-accent-strong: #854d0e;
+  --color-accent-tint: rgb(202 138 4 / 0.16);
 }
 
 * { box-sizing: border-box; }
@@ -216,8 +247,17 @@ select:focus-visible,
   font-weight: 700;
   letter-spacing: -0.01em;
   text-decoration: none;
+  white-space: nowrap; /* the wordmark never wraps to two lines */
 }
 .home-link .icon { color: var(--color-primary); }
+
+/* On narrow phones the bar tightens instead of wrapping the wordmark. */
+@media (max-width: 480px) {
+  .topbar { gap: var(--space-2); }
+  .home-link { font-size: 1rem; }
+  .lang-switch a,
+  .lang-switch .lang-current { padding-inline: var(--space-2); }
+}
 
 /* Language toggle — a quiet segmented pill of small links. */
 .lang-switch {
