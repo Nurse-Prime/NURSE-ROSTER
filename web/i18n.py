@@ -289,8 +289,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "onboard.step_team": {"en": "Add your team", "af": "Voeg jou span by"},
     "onboard.step_carry": {
-        "en": "Record last week's duty",
-        "af": "Neem verlede week se diens op",
+        "en": "Review starting days",
+        "af": "Hersien begindae",
     },
     "onboard.step_generate": {
         "en": "Generate your first roster",
@@ -390,6 +390,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     "field.rank": {"en": "Rank", "af": "Rang"},
     "field.choose": {"en": "Choose…", "af": "Kies…"},
     "field.midwife": {"en": "Practises midwifery", "af": "Beoefen verloskunde"},
+    "field.carry_streak": {
+        "en": "Days worked in a row",
+        "af": "Dae agtereenvolgens gewerk",
+    },
     "action.save": {"en": "Save changes", "af": "Stoor veranderinge"},
     "action.remove_from_team": {"en": "Remove from team", "af": "Verwyder uit span"},
     "confirm.remove_nurse": {
@@ -439,8 +443,29 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     "carry.help": {
-        "en": "Tap each day the nurse worked. Leave rest days untapped.",
-        "af": "Tik elke dag wat die verpleegkundige gewerk het. Los rusdae oop.",
+        "en": (
+            "For each nurse, enter how many days in a row they have worked, up to "
+            "last Saturday. Enter 0 if they are currently on days off."
+        ),
+        "af": (
+            "Voer vir elke verpleegkundige in hoeveel dae agtereenvolgens sy gewerk "
+            "het, tot verlede Saterdag. Voer 0 in as sy tans op afdae is."
+        ),
+    },
+    "carry.inline_help": {
+        "en": (
+            "Asked only now, once. How many days in a row has this nurse worked, "
+            "counting back from their last day off (up to last Saturday)? This lets "
+            "the first roster follow on from the one you run now, so nobody is "
+            "pushed past 6 days in a row. After your first roster it updates itself."
+        ),
+        "af": (
+            "Word net nou gevra, een keer. Hoeveel dae agtereenvolgens het hierdie "
+            "verpleegkundige gewerk, terug getel vanaf haar laaste afdag (tot "
+            "verlede Saterdag)? Dit laat die eerste rooster aansluit by die een wat "
+            "jy nou het, sodat niemand verby 6 dae agtereen gestoot word nie. Ná jou "
+            "eerste rooster werk dit homself by."
+        ),
     },
     "carry.save": {"en": "Save last week's duty", "af": "Stoor verlede week se diens"},
     "carry.locked_note": {
@@ -458,8 +483,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Voeg eers jou span by, neem dan hul verlede week se diens op.",
     },
     "action.set_carry_over": {
-        "en": "Set last week's duty",
-        "af": "Stel verlede week se diens",
+        "en": "Review starting days",
+        "af": "Hersien begindae",
     },
     "action.back": {"en": "Back", "af": "Terug"},
     "action.cancel": {"en": "Cancel", "af": "Kanselleer"},

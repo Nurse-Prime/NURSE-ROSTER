@@ -13,6 +13,7 @@ date, or unsaved week becomes a clean 404 — never a stack trace.
 import datetime
 import json
 import uuid
+from collections.abc import Mapping
 from urllib.parse import urlsplit
 
 from flask import (
@@ -667,39 +668,56 @@ def facility_delete(name: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>/team/add", methods=["GET", "POST"])
 def nurse_add(name: str) -> ResponseReturnValue:
-    """Add one nurse to a facility's team."""
+    """Add one nurse to a facility's team.
+
+    During **cold start** (before the facility's first roster exists) the form also
+    captures the nurse's carry-over streak — how many days in a row they have worked
+    up to last Saturday — so the very first roster follows on from the register the
+    in-charge already runs and nobody is pushed past the legal 6 days in a row (spec
+    §10 / H7). Once a roster exists the streak carries forward automatically, so the
+    field is not shown and any posted value is ignored: it is asked exactly once.
+    """
+    conn = get_connection()
     fac = _load_facility_or_404(name)
+    cold_start = not store.list_roster_weeks(conn, fac.id)
+
     if request.method != "POST":
-        return render_template("nurse_add.html", facility=fac, ranks=_RANKS)
+        return render_template(
+            "nurse_add.html", facility=fac, ranks=_RANKS, cold_start=cold_start
+        )
 
     nurse_name = request.form.get("nurse_name", "").strip()
     rank = _parse_rank(request.form.get("rank", ""))
     is_midwife = request.form.get("midwife") == "on"
-    if not nurse_name or rank is None:
+    carry_streak = request.form.get("carry_streak", "")
+
+    def reshow(error: str) -> str:
+        """Re-render the add form with an error and the values the user typed."""
         return render_template(
             "nurse_add.html",
             facility=fac,
             ranks=_RANKS,
-            error=i18n.translate("error.name_and_rank", g.lang),
+            cold_start=cold_start,
+            error=error,
             nurse_name=nurse_name,
             rank=request.form.get("rank", ""),
             midwife=is_midwife,
+            carry_streak=carry_streak,
         )
+
+    if not nurse_name or rank is None:
+        return reshow(i18n.translate("error.name_and_rank", g.lang))
     try:
         store.add_nurse(
-            get_connection(),
-            fac.id,
-            Nurse(name=nurse_name, rank=rank, is_midwife=is_midwife),
+            conn, fac.id, Nurse(name=nurse_name, rank=rank, is_midwife=is_midwife)
         )
     except ValueError as exc:  # duplicate nurse name
-        return render_template(
-            "nurse_add.html",
-            facility=fac,
-            ranks=_RANKS,
-            error=str(exc),
-            nurse_name=nurse_name,
-            rank=rank.value,
-            midwife=is_midwife,
+        return reshow(str(exc))
+    # Cold start only: persist the streak the form captured. After the first roster
+    # the streak is carried forward, so the field isn't shown — nothing to store.
+    if cold_start:
+        store.set_carry_over_streaks(
+            conn, fac.id, {nurse_name: _parse_carry_streak(carry_streak)}
         )
     _audit("nurse.add", fac.id)
     flash(i18n.translate("flash.nurse_added", g.lang), "success")
@@ -760,21 +778,21 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
 
 # --- B1: cold-start carry-over (the week-one seam) --------------------------
 
-# The six days before a Sunday-start week: Mon … Sat, with Sat the most recent
-# (it sits against the new week's Sunday). The streak counts back from Sat.
-_CARRY_DAYS = 6
+# The legal ceiling on consecutive worked days (spec H7): a nurse can carry a
+# streak of 0–6 into week one. Also the maximum the number inputs accept.
+_MAX_CARRY_STREAK = 6
 
 
 @bp.route("/facility/<name>/carry-over", methods=["GET", "POST"])
 def carry_over(name: str) -> ResponseReturnValue:
-    """Record each nurse's trailing worked-days streak before the facility's first week.
+    """Review each nurse's carry-over streak before the facility's first week.
 
-    Most in-charges are already running a paper register when they adopt the tool,
-    so week one is not really week one. The engine needs each nurse's run of
-    consecutive worked days up to last Saturday (spec §10, H7) or it could schedule
-    someone past the legal 6-in-a-row at the seam. Only the first week reads this;
-    once a roster exists the tool carries the streak forward itself, so the page
-    then shows a read-only note instead of an editable form.
+    The streak — days worked in a row up to last Saturday (spec §10, H7) — is
+    normally captured per nurse while building the team (see :func:`nurse_add`).
+    This page is the all-at-once review/adjust surface: it shows every nurse's
+    number so a mistake can be fixed before generating week one. Only the first
+    week reads it; once a roster exists the tool carries the streak forward itself,
+    so the page then shows a read-only note instead of the editable form.
     """
     conn = get_connection()
     fac = _load_facility_or_404(name)
@@ -782,56 +800,50 @@ def carry_over(name: str) -> ResponseReturnValue:
 
     if request.method == "POST" and not locked:
         store.set_carry_over_streaks(
-            conn, fac.id, _streaks_from_form(fac, request.form.getlist("worked"))
+            conn, fac.id, _streaks_from_review_form(fac, request.form)
         )
         flash(i18n.translate("flash.carry_saved", g.lang), "success")
         return redirect(url_for("pages.facility", name=name))
 
-    worked = _worked_prefill(store.load_carry_over_streaks(conn, fac.id))
     return render_template(
         "carry_over.html",
         facility=fac,
         team_groups=group_by_rank(fac.nurses),
-        worked=worked,
-        days=list(i18n.day_names(g.lang)[1:]),  # Mon … Sat (drop Sunday)
+        streaks=store.load_carry_over_streaks(conn, fac.id),
+        max_streak=_MAX_CARRY_STREAK,
         locked=locked,
     )
 
 
-def _streaks_from_form(
-    facility: store.StoredFacility, values: list[str]
-) -> dict[str, int]:
-    """Derive each nurse's carry-over streak from the ticked worked-days.
+def _parse_carry_streak(value: str | None) -> int:
+    """A carry-over streak (consecutive worked days) from a form value, clamped 0–6.
 
-    ``values`` are ``"<name>|<day index 0..5>"`` for each day marked *worked*. The
-    streak is the run of worked days ending at Saturday (index 5) — a rest day
-    breaks it. Every current nurse is returned (0 when nothing ticked) so clearing
-    a tick resets the stored streak. Foreign names are ignored, not trusted.
+    Blank or non-numeric → 0 (a nurse currently on days off). Anything above the
+    legal maximum of 6 is clamped to 6 — you cannot lawfully be past it, and the
+    number input already caps there. This is the single place the 0–6 bound is
+    enforced (the store trusts its caller; the law itself lives in the engine), so
+    both the inline add-nurse field and the review page go through it.
     """
-    valid = {n.name for n in facility.nurses}
-    worked: dict[str, set[int]] = {n.name: set() for n in facility.nurses}
-    for value in values:
-        nurse_name, _, index = value.rpartition("|")
-        if nurse_name in valid and index.isdigit() and 0 <= int(index) < _CARRY_DAYS:
-            worked[nurse_name].add(int(index))
-    return {name: _streak_from_worked(days) for name, days in worked.items()}
+    try:
+        streak = int(value or 0)
+    except ValueError:
+        return 0
+    return max(0, min(streak, _MAX_CARRY_STREAK))
 
 
-def _streak_from_worked(worked_indices: set[int]) -> int:
-    """Consecutive worked days ending at Saturday (index 5), counting backwards."""
-    streak = 0
-    for index in range(_CARRY_DAYS - 1, -1, -1):
-        if index not in worked_indices:
-            break
-        streak += 1
-    return streak
+def _streaks_from_review_form(
+    facility: store.StoredFacility, form: Mapping[str, str]
+) -> dict[str, int]:
+    """Each current nurse's streak from the review page's number inputs.
 
-
-def _worked_prefill(streaks: dict[str, int]) -> dict[str, set[int]]:
-    """Turn each stored streak back into the trailing worked-day indices to tick."""
+    Fields are named ``streak:<nurse name>``; each value is parsed and clamped by
+    :func:`_parse_carry_streak`. Every current nurse is returned (0 when their field
+    is missing or blank) so clearing a value resets the stored streak; names not on
+    the team have no field and are simply never read — foreign input can't slip in.
+    """
     return {
-        name: {_CARRY_DAYS - 1 - offset for offset in range(min(streak, _CARRY_DAYS))}
-        for name, streak in streaks.items()
+        nurse.name: _parse_carry_streak(form.get(f"streak:{nurse.name}"))
+        for nurse in facility.nurses
     }
 
 
