@@ -20,8 +20,12 @@ if [ ! -x "$CHROME" ]; then
   exit 1
 fi
 
-render() { # render <size> <outfile>
-  local size="$1" out="$2"
+# Headless Chrome enforces a ~500px minimum window width, so sizes below 500
+# can't be screenshotted directly any more (the layout viewport stays 500 wide
+# and the small screenshot crops it). Render once at 512, then downscale with
+# sips (ships with macOS).
+render_512() { # render_512 <outfile>
+  local out="$1"
   local dir
   dir="$(mktemp -d)"
   # Wrap the SVG so it fills a square viewport exactly, then screenshot it.
@@ -31,14 +35,21 @@ render() { # render <size> <outfile>
     cat "$SVG"
   } >"$dir/icon.html"
   "$CHROME" --headless=new --disable-gpu --hide-scrollbars \
-    --force-device-scale-factor=1 --window-size="$size,$size" \
+    --force-device-scale-factor=1 --window-size=512,512 \
     --screenshot="$out" "file://$dir/icon.html" >/dev/null 2>&1
   rm -rf "$dir"
+  echo "→ ${out#"$ROOT"/}  (512x512)"
+}
+
+downscale() { # downscale <size> <outfile>
+  local size="$1" out="$2"
+  cp "$OUT/icon-512.png" "$out"
+  sips -z "$size" "$size" "$out" >/dev/null
   echo "→ ${out#"$ROOT"/}  (${size}x${size})"
 }
 
-render 192 "$OUT/icon-192.png"
-render 512 "$OUT/icon-512.png"
-render 180 "$OUT/apple-touch-icon.png"
+render_512 "$OUT/icon-512.png"
+downscale 192 "$OUT/icon-192.png"
+downscale 180 "$OUT/apple-touch-icon.png"
 
 echo "Done."

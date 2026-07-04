@@ -15,9 +15,11 @@
    are product vocabulary, not branding.
 
    THEME VARIANTS — toggle on <html data-theme="…">:
-     (default) "clay"   — the terracotta signature, deepened stage, warm white
-     "teal"             — theatre-scrubs teal, cool white, amber accent
+     (default) "teal"   — theatre-scrubs teal, cool white, amber accent
+     "clay"             — the old terracotta signature, warm white
      "oxblood"          — claret + antique gold, prestige register
+   Teal was chosen as the product default (2026-07-04): it harmonises with the
+   founder portrait, reads clinical-calm, and keeps red free for danger states.
    Each theme must keep: white-on-primary ≥ 4.5:1, primary-on-bg ≥ 4.5:1.
    ========================================================================== */
 
@@ -35,10 +37,10 @@
   --ink-600: rgb(38 33 30 / 0.62);
   --ink-450: rgb(38 33 30 / 0.45);
 
-  /* --- Surfaces (warm near-white; the warmth is a whisper, not a cream) --- */
-  --color-bg: #fdfaf6;          /* app chrome / page */
+  /* --- Surfaces (cool near-white; the tint is a whisper, not a wash) ------ */
+  --color-bg: #f8fafa;          /* app chrome / page */
   --color-surface: #ffffff;     /* cards, menus, wells — lift off the page */
-  --color-sunken: #f5efe6;      /* wells, inset rows, table heads */
+  --color-sunken: #ecf2f1;      /* wells, inset rows, table heads */
 
   /* --- Ink roles --------------------------------------------------------- */
   --color-ink: rgb(38 33 30);
@@ -55,25 +57,25 @@
   --surface-active: rgb(38 33 30 / 0.09);
 
   /* --- Brand (one committed signature colour per theme) ------------------ */
-  --color-primary: #c2410c;        /* terracotta — carries the brand */
-  --color-primary-press: #9a3412;  /* pressed / deeper terracotta */
-  --color-on-primary: #ffffff;     /* white on terracotta = 5.2:1 */
-  --color-primary-tint: rgb(194 65 12 / 0.10);
-  --accent-ring: rgb(194 65 12 / 0.45);
+  --color-primary: #0f766e;        /* theatre-scrubs teal — carries the brand */
+  --color-primary-press: #115e59;  /* pressed / deeper teal */
+  --color-on-primary: #ffffff;     /* white on teal = 5.3:1 */
+  --color-primary-tint: rgb(15 118 110 / 0.10);
+  --accent-ring: rgb(15 118 110 / 0.45);
 
   /* The deep "stage" the marketing surfaces stand on (hero, closing band).
      Dark enough that --on-stage text is ≥ 7:1 everywhere on it. */
-  --stage: #7c2d12;
-  --stage-deep: #431407;
-  --on-stage: #fff7ed;
-  --on-stage-muted: rgb(255 247 237 / 0.82);
+  --stage: #124f49;
+  --stage-deep: #04302c;
+  --on-stage: #effcf9;
+  --on-stage-muted: rgb(239 252 249 / 0.80);
 
   /* Accent — hairlines, fills and small marks. FILLS ONLY: it never runs as
      text. Use --color-accent-strong (≥ 4.5:1 on bg) when an accent word is
      needed. Never a second loud colour competing with the primary. */
-  --color-accent: #eab308;
-  --color-accent-strong: #854d0e;
-  --color-accent-tint: rgb(234 179 8 / 0.18);
+  --color-accent: #d97706;
+  --color-accent-strong: #92400e;
+  --color-accent-tint: rgb(217 119 6 / 0.15);
 
   /* --- Status ------------------------------------------------------------ */
   --color-danger: #d44c47;
@@ -146,22 +148,22 @@
   --rest: #f1f1ef;      --rest-ink: rgb(38 33 30 / 0.42); /* rest — quiet */
 }
 
-/* --- Variant: teal — theatre-scrubs green-blue, cool white, amber accent.
-   White on #0f766e = 5.3:1; #0f766e on #f8fafa = 5.1:1. ---------------------- */
-:root[data-theme="teal"] {
-  --color-bg: #f8fafa;
-  --color-sunken: #ecf2f1;
-  --color-primary: #0f766e;
-  --color-primary-press: #115e59;
-  --color-primary-tint: rgb(15 118 110 / 0.10);
-  --accent-ring: rgb(15 118 110 / 0.45);
-  --stage: #124f49;
-  --stage-deep: #04302c;
-  --on-stage: #effcf9;
-  --on-stage-muted: rgb(239 252 249 / 0.80);
-  --color-accent: #d97706;
-  --color-accent-strong: #92400e;
-  --color-accent-tint: rgb(217 119 6 / 0.15);
+/* --- Variant: clay — the original terracotta signature on warm white.
+   White on #c2410c = 5.2:1; #c2410c on #fdfaf6 = 4.9:1. --------------------- */
+:root[data-theme="clay"] {
+  --color-bg: #fdfaf6;
+  --color-sunken: #f5efe6;
+  --color-primary: #c2410c;
+  --color-primary-press: #9a3412;
+  --color-primary-tint: rgb(194 65 12 / 0.10);
+  --accent-ring: rgb(194 65 12 / 0.45);
+  --stage: #7c2d12;
+  --stage-deep: #431407;
+  --on-stage: #fff7ed;
+  --on-stage-muted: rgb(255 247 237 / 0.82);
+  --color-accent: #eab308;
+  --color-accent-strong: #854d0e;
+  --color-accent-tint: rgb(234 179 8 / 0.18);
 }
 
 /* --- Variant: oxblood — claret + antique gold, the uniform's own colour.

@@ -1,7 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Nurse Roster">
   <!-- Full-bleed background so the icon is safe as a maskable (no transparent
        corners get cropped); the accent matches the app top bar (--accent). -->
-  <rect width="512" height="512" fill="#c2410c"/>
+  <rect width="512" height="512" fill="#0f766e"/>
   <!-- A white "roster sheet", kept well inside the maskable safe zone. -->
   <rect x="128" y="128" width="256" height="256" rx="30" fill="#ffffff"/>
   <!-- A 3x3 of colour-coded shift cells, echoing the live roster's tinted tags. -->
