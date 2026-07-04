@@ -30,6 +30,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- chrome / navigation ---
     "nav.brand": {"en": "Off-On Duty", "af": "Off-On Duty"},
     "lang.label": {"en": "Language", "af": "Taal"},
+    "nav.account": {"en": "Account", "af": "Rekening"},
     # --- SEO defaults (the <title> + meta description on pages that don't set
     # their own; the brand name itself is not translated). ---
     "meta.title": {
@@ -475,6 +476,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Verlede week se diens gestoor.",
     },
     "flash.facility_created": {"en": "Facility created.", "af": "Fasiliteit geskep."},
+    "flash.facility_deleted": {
+        "en": "Facility deleted.",
+        "af": "Fasiliteit geskrap.",
+    },
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
     "settings.tile_meta": {"en": "Coverage", "af": "Dekking"},
@@ -654,6 +659,57 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     "account.delete.action": {"en": "Delete my account", "af": "Skrap my rekening"},
+    "account.signout.title": {"en": "Sign out", "af": "Meld af"},
+    "account.signout.note": {
+        "en": "Sign out of your account on this device.",
+        "af": "Meld af van jou rekening op hierdie toestel.",
+    },
+    # --- delete ONE facility (team + saved weeks) — distinct from account delete ---
+    "facility_delete.title": {
+        "en": "Delete this facility",
+        "af": "Skrap hierdie fasiliteit",
+    },
+    "facility_delete.action": {
+        "en": "Delete this facility",
+        "af": "Skrap hierdie fasiliteit",
+    },
+    "facility_delete.note": {
+        "en": (
+            "Permanently delete this facility, its team and every saved roster. "
+            "This affects only this facility and cannot be undone."
+        ),
+        "af": (
+            "Skrap hierdie fasiliteit, sy span en elke gestoorde rooster permanent. "
+            "Dit raak net hierdie fasiliteit en kan nie ongedaan gemaak word nie."
+        ),
+    },
+    "facility_delete.warning": {
+        "en": (
+            "This permanently deletes this facility and everything stored under it — "
+            "its whole team and every saved roster. It cannot be undone. Your other "
+            "facilities are not affected."
+        ),
+        "af": (
+            "Dit skrap hierdie fasiliteit permanent en alles wat daaronder gestoor "
+            "is — sy hele span en elke gestoorde rooster. Dit kan nie ongedaan "
+            "gemaak word nie. Jou ander fasiliteite word nie geraak nie."
+        ),
+    },
+    "facility_delete.confirm_prompt": {
+        "en": "To confirm, type this facility's name below:",
+        "af": "Om te bevestig, tik hierdie fasiliteit se naam hieronder:",
+    },
+    "facility_delete.confirm_button": {
+        "en": "Permanently delete this facility",
+        "af": "Skrap hierdie fasiliteit permanent",
+    },
+    "error.facility_delete.mismatch": {
+        "en": "That doesn't match the facility name — nothing was deleted.",
+        "af": (
+            "Dit stem nie ooreen met die fasiliteit se naam nie — niks is geskrap "
+            "nie."
+        ),
+    },
     "delete.title": {"en": "Delete your account", "af": "Skrap jou rekening"},
     "delete.warning": {
         "en": (

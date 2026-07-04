@@ -512,3 +512,60 @@ def test_delete_cascades_through_team_and_rosters(conn: store.Connection) -> Non
 def test_delete_of_an_owner_with_nothing_is_a_noop(conn: store.Connection) -> None:
     """Deleting an owner who stored nothing removes zero facilities, no error."""
     assert store.delete_all_owner_data(conn, OWNER) == 0
+
+
+# --- delete_facility: one facility, owner-scoped (account-page work) ----------
+
+
+def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> None:
+    """Deleting one facility takes its team + rosters and leaves the rest intact."""
+    keep = store.save_facility(conn, OWNER, "Keep", FacilityConfig(), _team())
+    drop = store.save_facility(
+        conn, OWNER, "Drop", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
+    )
+    week = datetime.date(2026, 1, 4)
+    store.save_roster(
+        conn,
+        drop,
+        RosterOutput(
+            week_start=week,
+            grid={"A. Martin": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+            weekly_hours={"A. Martin": 55},
+            ending_streak={"A. Martin": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+
+    store.delete_facility(conn, OWNER, drop)
+
+    # Only "Drop" is gone; "Keep" and its whole team survive.
+    assert [name for _id, name in store.list_facilities(conn, OWNER)] == ["Keep"]
+    assert len(store.load_facility(conn, keep).nurses) == 3
+    with pytest.raises(KeyError):
+        store.load_facility(conn, drop)
+    # "Drop"'s child rows cascaded away — nothing orphaned under its id.
+    for table, column in (("nurse", "facility_id"), ("roster", "facility_id")):
+        count = conn.execute(
+            f"SELECT count(*) FROM {table} WHERE {column} = %s",  # noqa: S608
+            (drop,),
+        ).fetchone()
+        assert count is not None and count[0] == 0, table
+
+
+def test_delete_facility_is_owner_scoped(conn: store.Connection) -> None:
+    """One owner cannot delete another owner's facility — it raises and survives."""
+    _ensure_other_owner(conn)
+    theirs = store.save_facility(
+        conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team()
+    )
+    with pytest.raises(KeyError):
+        store.delete_facility(conn, OWNER, theirs)
+    # Still there for its real owner — the cross-account delete was refused.
+    assert store.load_facility(conn, theirs).name == "Theirs"
+
+
+def test_delete_unknown_facility_raises(conn: store.Connection) -> None:
+    """Deleting a facility id that doesn't exist is a KeyError, never a silent no-op."""
+    with pytest.raises(KeyError):
+        store.delete_facility(conn, OWNER, 999_999)

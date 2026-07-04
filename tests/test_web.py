@@ -1024,3 +1024,89 @@ def test_delete_post_requires_a_csrf_token(dsn: str) -> None:
         "/account/delete", data={"confirm_email": "x@example.com"}
     )
     assert resp.status_code == 403
+
+
+# --- Delete one facility + the account page (menu / IA rework) ---------------
+
+
+def test_facility_delete_confirm_page_renders(client: FlaskClient) -> None:
+    """The confirm page warns, names the facility, and asks it be typed back."""
+    body = client.get("/facility/Aranos/delete").get_data(as_text=True)
+    assert "cannot be undone" in body.lower()
+    assert 'name="confirm_name"' in body
+    assert "Aranos" in body  # the name to type is shown to copy
+
+
+def test_facility_delete_removes_it_and_redirects(client: FlaskClient) -> None:
+    """Typing the facility's name deletes it, then returns to the facilities list."""
+    resp = client.post("/facility/Aranos/delete", data={"confirm_name": "Aranos"})
+    assert resp.status_code == 302
+    assert resp.headers["Location"] in ("/", "http://localhost/")
+    # It's gone: its pages 404 and it no longer appears on the home list.
+    assert client.get("/facility/Aranos").status_code == 404
+    assert b"Aranos" not in client.get("/").data
+
+
+def test_facility_delete_shows_success_flash(client: FlaskClient) -> None:
+    """Following the redirect renders the flashed confirmation (visible feedback)."""
+    resp = client.post(
+        "/facility/Aranos/delete",
+        data={"confirm_name": "Aranos"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "Facility deleted" in resp.get_data(as_text=True)
+
+
+def test_facility_delete_rejects_a_wrong_name(client: FlaskClient) -> None:
+    """A confirmation that doesn't match the facility name deletes nothing."""
+    resp = client.post("/facility/Aranos/delete", data={"confirm_name": "Wrong"})
+    assert resp.status_code == 200  # the confirm page is re-shown, with an error
+    assert "match" in resp.get_data(as_text=True).lower()
+    # The facility is untouched.
+    assert client.get("/facility/Aranos").status_code == 200
+
+
+def test_facility_delete_is_walled_for_anonymous_users(dsn: str) -> None:
+    """Without a session the destructive route bounces to login — never reachable."""
+    resp = _public_client(dsn).get("/facility/Aranos/delete")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_settings_links_to_facility_delete_not_account_actions(
+    client: FlaskClient,
+) -> None:
+    """Facility Settings holds the facility danger zone; account-wide data rights
+    have moved off it onto the Account page."""
+    body = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert 'href="/facility/Aranos/delete"' in body  # the danger zone is here
+    assert "/account/export" not in body  # moved to the Account page
+    assert 'href="/account/delete"' not in body  # (the account-wide delete)
+
+
+def test_account_page_shows_data_rights_and_sign_out(client: FlaskClient) -> None:
+    """The Account page gathers sign out, data export, and account deletion."""
+    body = client.get("/account").get_data(as_text=True)
+    assert 'action="/logout"' in body  # sign out moved here
+    assert "/account/export" in body  # download my data
+    assert 'href="/account/delete"' in body  # delete my account
+
+
+def test_account_page_is_walled_for_anonymous_users(dsn: str) -> None:
+    """The Account page is private — an anonymous visit bounces to login."""
+    resp = _public_client(dsn).get("/account")
+    assert resp.status_code == 302
+    assert "/login" in resp.headers["Location"]
+
+
+def test_topbar_links_to_account_when_signed_in(client: FlaskClient) -> None:
+    """A signed-in page shows the Account link in the top bar (the 'menu')."""
+    body = client.get("/facility/Aranos").get_data(as_text=True)
+    assert 'href="/account"' in body
+
+
+def test_public_landing_has_no_account_link(dsn: str) -> None:
+    """The logged-out landing page shows no account link (nothing to account for)."""
+    body = _public_client(dsn).get("/").get_data(as_text=True)
+    assert 'href="/account"' not in body

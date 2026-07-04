@@ -208,6 +208,25 @@ def update_facility_config(
         raise KeyError(f"no facility with id {facility_id}")
 
 
+def delete_facility(conn: Connection, owner_id: uuid.UUID, facility_id: int) -> None:
+    """Delete one of ``owner_id``'s facilities (its team + rosters cascade with it).
+
+    Owner-scoped in the SQL itself — ``WHERE id = %s AND owner_id = %s`` — so a
+    facility can never be deleted across accounts even if a caller passes an id it
+    does not own; this mirrors :func:`delete_all_owner_data`, the account-wide
+    erasure. Deleting the facility row CASCADEs through nurse / roster /
+    roster_nurse / roster_cell (the migration's ``on delete cascade`` FKs), so one
+    DELETE removes the whole facility and every week saved under it. Raises
+    ``KeyError`` if no such facility exists for this owner — never a silent no-op.
+    """
+    cursor = conn.execute(
+        "DELETE FROM facility WHERE id = %s AND owner_id = %s",
+        (facility_id, owner_id),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"owner {owner_id} has no facility with id {facility_id}")
+
+
 def add_nurse(conn: Connection, facility_id: int, nurse: Nurse) -> None:
     """Add one nurse to an existing facility (how a team is built incrementally).
 

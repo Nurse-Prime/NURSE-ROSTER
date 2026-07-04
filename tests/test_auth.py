@@ -82,7 +82,10 @@ def test_signup_signs_in_and_home_loads(client: FlaskClient) -> None:
     _signup(client, _fresh_email())
     resp = client.get("/")
     assert resp.status_code == 200
-    assert "logout" in resp.get_data(as_text=True).lower()
+    # Signed-in chrome: the top bar shows the Account link (which opens the page
+    # holding sign out, data export and account deletion). Only rendered when
+    # logged in, so it is a precise proxy for "the session took".
+    assert 'href="/account"' in resp.get_data(as_text=True)
 
 
 def test_signup_with_existing_email_shows_friendly_error(
