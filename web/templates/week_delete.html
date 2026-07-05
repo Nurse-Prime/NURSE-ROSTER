@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('week_delete.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('pages.roster', name=facility.name, week=week) }}">
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <h1>{{ t('week_delete.title') }}</h1>
+  <p class="muted">
+    {{ facility.name }} &middot; {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}
+  </p>
+
+  <div class="banner-warn">
+    <span class="ico">{{ icon("alert", 22) }}</span>
+    <span>{{ t('week_delete.warning') }}</span>
+  </div>
+
+  <p class="muted">{{ t('week_delete.seam_note') }}</p>
+
+  {# A week is regenerable in one tap, so a confirm page + CSRF is enough —
+     no typed-name ritual like the facility delete. #}
+  <form
+    class="form"
+    method="post"
+    action="{{ url_for('pages.roster_delete', name=facility.name, week=week) }}"
+  >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="action-bar">
+      <button type="submit" class="btn danger">
+        {{ t('week_delete.confirm_button') }}
+      </button>
+      <a
+        class="btn btn-secondary"
+        href="{{ url_for('pages.roster', name=facility.name, week=week) }}"
+      >
+        {{ t('action.cancel') }}
+      </a>
+    </div>
+  </form>
+{% endblock %}

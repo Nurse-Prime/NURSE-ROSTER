@@ -151,3 +151,37 @@ def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> 
     loaded = store.load_roster(conn, 1, _SUN)
     assert "A. Martin" in loaded.grid
     assert loaded.ending_streak == {"A. Martin": 2}
+
+
+# --- deleting a saved week (redo support) -----------------------------------
+
+
+def test_delete_roster_removes_only_that_week(conn: store.Connection) -> None:
+    store.save_roster(conn, 1, _output(_SUN, streak=5))
+    store.save_roster(conn, 1, _output(_SUN + datetime.timedelta(days=7), streak=2))
+
+    store.delete_roster(conn, 1, _SUN + datetime.timedelta(days=7))
+
+    with pytest.raises(KeyError):
+        store.load_roster(conn, 1, _SUN + datetime.timedelta(days=7))
+    # The earlier week is untouched.
+    assert store.load_roster(conn, 1, _SUN).ending_streak == {"A. Martin": 5}
+    # The grid rows cascaded with the roster row — no orphans left behind.
+    cells = conn.execute("SELECT count(*) FROM roster_cell").fetchone()
+    assert cells is not None and int(cells[0]) == 7  # one week × 7 days
+
+
+def test_delete_roster_unknown_week_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.delete_roster(conn, 1, _SUN)
+
+
+def test_delete_roster_leaves_cold_start_streaks(conn: store.Connection) -> None:
+    """Deleting the only week must not touch the streaks entered at team setup:
+    they are exactly what the redo falls back to."""
+    store.set_carry_over_streaks(conn, 1, {"A. Martin": 4})
+    store.save_roster(conn, 1, _output(_SUN, streak=6))
+
+    store.delete_roster(conn, 1, _SUN)
+
+    assert store.load_carry_over_streaks(conn, 1) == {"A. Martin": 4}

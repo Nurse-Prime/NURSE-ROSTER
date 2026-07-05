@@ -39,6 +39,12 @@
     <button type="button" class="btn btn-primary" onclick="window.print()">
       {{ icon('printer', 20) }} {{ t('action.print_share') }}
     </button>
+    <a
+      class="btn danger"
+      href="{{ url_for('pages.roster_delete', name=facility.name, week=roster.week_start.isoformat()) }}"
+    >
+      {{ t('week_delete.title') }}
+    </a>
   </div>
 
   <section class="legend no-print">

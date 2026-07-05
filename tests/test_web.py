@@ -1166,3 +1166,36 @@ def test_public_landing_has_no_account_link(dsn: str) -> None:
     """The logged-out landing page shows no account link (nothing to account for)."""
     body = _public_client(dsn).get("/").get_data(as_text=True)
     assert 'href="/account"' not in body
+
+
+# --- deleting a saved week through the web (redo a roster) ------------------
+
+
+def test_week_delete_confirm_then_post_then_redo(client: FlaskClient) -> None:
+    """The full redo loop: confirm page → delete → week gone → regenerate."""
+    confirm = client.get(f"/facility/Aranos/week/{_SUNDAY}/delete")
+    assert confirm.status_code == 200
+    body = confirm.get_data(as_text=True)
+    assert "cannot be undone" in body  # the warning is on the page
+    assert "carry-over" in body  # and the seam consequence is explained
+
+    resp = client.post(f"/facility/Aranos/week/{_SUNDAY}/delete")
+    assert resp.status_code == 302
+    assert "/facility/Aranos" in resp.headers["Location"]
+
+    # The week is gone…
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 404
+    # …and can be generated again into the same slot.
+    redo = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+    assert redo.status_code == 302
+    assert f"/facility/Aranos/week/{_SUNDAY}" in redo.headers["Location"]
+
+
+def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
+    assert client.get("/facility/Aranos/week/2030-01-06/delete").status_code == 404
+    assert client.post("/facility/Aranos/week/2030-01-06/delete").status_code == 404
+
+
+def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body

@@ -248,6 +248,36 @@ def roster(name: str, week: str) -> str:
     )
 
 
+@bp.route("/facility/<name>/week/<week>/delete", methods=["GET", "POST"])
+def roster_delete(name: str, week: str) -> ResponseReturnValue:
+    """Delete one saved week, after a confirm page, so it can be redone.
+
+    Far less destructive than deleting a facility (the week is regenerable in
+    one tap), so a confirm page + CSRF is enough — no typed-name ritual. The
+    confirm page spells out the seam consequence: a redo of the latest (or
+    only) week reuses the prior week's carry-over or the streaks entered at
+    team setup; deleting an OLDER week leaves a gap, and generating past a gap
+    asks for fresh carry-over (the existing gap guard).
+    """
+    conn = get_connection()
+    fac = _load_facility_or_404(name)
+    week_start = _parse_week_or_404(week)
+    try:
+        store.load_roster(conn, fac.id, week_start)
+    except KeyError:
+        abort(404, f"No saved roster for the week of {week}.")
+
+    if request.method != "POST":
+        return render_template(
+            "week_delete.html", facility=fac, week=week, week_start=week_start
+        )
+
+    store.delete_roster(conn, fac.id, week_start)
+    _audit("roster.delete", fac.id, week_start)
+    flash(i18n.translate("flash.week_deleted", g.lang), "success")
+    return redirect(url_for("pages.facility", name=fac.name))
+
+
 @bp.route("/facility/<name>/generate", methods=["GET", "POST"])
 def generate(name: str) -> ResponseReturnValue:
     """Generate (and persist) a week, or explain why it can't be staffed.
