@@ -344,3 +344,49 @@ def test_gap_week_must_not_silently_reuse_a_stale_streak(
     assert calls == []
     assert excinfo.value.last_stored_week == _week(0)
     assert excinfo.value.requested_week == _week(2)
+
+
+# --- deleting a week and redoing it (delete-week feature) --------------------
+
+
+def test_deleted_only_week_falls_back_to_team_setup_carry_over(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """Redoing the FIRST week reuses the last-6-days data from team setup.
+
+    The cold-start streaks entered when the team was added are stored on the
+    nurse rows and never consumed: generate, delete, regenerate must all read
+    the same carry-over — the engine resting the streak-6 nurse on Sunday
+    proves the value actually reached it both times.
+    """
+    facility_id = store.save_facility(
+        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
+    )
+    store.set_carry_over_streaks(conn, facility_id, {"EN_1": 6})
+
+    first = service.generate_week(conn, facility_id, _week(0))
+    assert isinstance(first, RosterOutput)
+    assert not first.grid["EN_1"][0].is_working  # cold streak 6 → Sunday rest
+
+    store.delete_roster(conn, facility_id, _week(0))
+
+    redo = service.generate_week(conn, facility_id, _week(0))
+    assert isinstance(redo, RosterOutput)  # no RosterExistsError — slot is free
+    assert not redo.grid["EN_1"][0].is_working  # same team-setup carry-over
+
+
+def test_coverage_settings_survive_generate_and_delete(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """The facility's coverage numbers are configuration, not per-week state:
+    generating and deleting rosters must never change them."""
+    config = FacilityConfig(coverage_target=4, coverage_floor=2)
+    facility_id = store.save_facility(conn, OWNER, "Aranos", config, base_nurses)
+
+    result = service.generate_week(conn, facility_id, _week(0))
+    assert isinstance(result, RosterOutput)
+    store.delete_roster(conn, facility_id, _week(0))
+
+    after = store.load_facility(conn, facility_id).config
+    assert after.coverage_target == 4
+    assert after.coverage_floor == 2

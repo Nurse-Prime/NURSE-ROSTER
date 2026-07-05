@@ -503,6 +503,30 @@ def load_roster(
     return _build_stored_roster(conn, _as_int(row[0]), week_start)
 
 
+def delete_roster(
+    conn: Connection, facility_id: int, week_start: datetime.date
+) -> None:
+    """Delete one saved week so the in-charge can generate it again.
+
+    The per-nurse summary and grid rows CASCADE with the roster row (the
+    migration's ``on delete cascade`` FKs), so one DELETE removes the whole
+    week. The nurse rows' cold-start ``carry_over_streak`` values are untouched:
+    if the deleted week was the facility's only one, the next generate falls
+    back to the streaks entered at team setup, exactly as before the first
+    generate (see :func:`app.service._seam_inputs_for`). Raises ``KeyError`` if
+    that week was never saved — never a silent no-op.
+    """
+    cursor = conn.execute(
+        "DELETE FROM roster WHERE facility_id = %s AND week_start = %s",
+        (facility_id, week_start),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(
+            f"no roster for facility {facility_id} "
+            f"for the week of {week_start.isoformat()}"
+        )
+
+
 def load_latest_roster_before(
     conn: Connection, facility_id: int, week_start: datetime.date
 ) -> StoredRoster | None:

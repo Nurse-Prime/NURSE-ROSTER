@@ -735,6 +735,43 @@ _CATALOG: dict[str, dict[str, str]] = {
             "nie."
         ),
     },
+    # --- delete one saved week (redo a roster) ---
+    "week_delete.title": {
+        "en": "Delete this week",
+        "af": "Skrap hierdie week",
+    },
+    "week_delete.warning": {
+        "en": (
+            "This removes the saved roster for this week so you can generate it "
+            "again. This cannot be undone."
+        ),
+        "af": (
+            "Dit verwyder die gestoorde rooster vir hierdie week sodat jy dit "
+            "weer kan skep. Dit kan nie ontdoen word nie."
+        ),
+    },
+    "week_delete.seam_note": {
+        "en": (
+            "When you regenerate, the tool uses the week before it for carry-over "
+            "— or, if this was your first week, the last-6-days answers from your "
+            "team setup. Deleting an older week leaves a gap, and generating past "
+            "a gap will ask you to enter carry-over afresh."
+        ),
+        "af": (
+            "Wanneer jy weer skep, gebruik die instrument die week daarvoor vir "
+            "oordrag — of, as dit jou eerste week was, die laaste-6-dae-antwoorde "
+            "van jou spanopstelling. Om 'n ouer week te skrap laat 'n gaping, en "
+            "om verby 'n gaping te skep sal vra dat jy oordrag opnuut invoer."
+        ),
+    },
+    "week_delete.confirm_button": {
+        "en": "Delete this week's roster",
+        "af": "Skrap hierdie week se rooster",
+    },
+    "flash.week_deleted": {
+        "en": "Week deleted. You can generate it again whenever you're ready.",
+        "af": "Week geskrap. Jy kan dit weer skep wanneer jy gereed is.",
+    },
     "delete.title": {"en": "Delete your account", "af": "Skrap jou rekening"},
     "delete.warning": {
         "en": (
