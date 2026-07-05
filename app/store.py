@@ -547,6 +547,28 @@ def load_latest_roster_before(
     return _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1]))
 
 
+def load_recent_rosters_before(
+    conn: Connection, facility_id: int, week_start: datetime.date, limit: int
+) -> list[StoredRoster]:
+    """Return up to ``limit`` stored weeks *strictly before* ``week_start``,
+    newest first.
+
+    The S16 Sunday-history loader (engine spec §1): the service reads each
+    week's Sunday column to count recent full/half Sundays per nurse. The
+    newest entry doubles as the seam week (same week ``load_latest_roster_before``
+    returns). An empty list is the cold-start state, not an error.
+    """
+    rows = conn.execute(
+        "SELECT id, week_start FROM roster "
+        "WHERE facility_id = %s AND week_start < %s "
+        "ORDER BY week_start DESC LIMIT %s",
+        (facility_id, week_start, limit),
+    ).fetchall()
+    return [
+        _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1])) for row in rows
+    ]
+
+
 def list_roster_weeks(conn: Connection, facility_id: int) -> list[datetime.date]:
     """Return the start date of every stored week for a facility, newest first.
 

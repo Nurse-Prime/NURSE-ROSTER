@@ -19,6 +19,7 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    SundayHistory,
 )
 from tests.conftest import OWNER
 
@@ -200,11 +201,12 @@ def test_existing_week_rejected_before_solving(
     """A week that already has a roster is refused, without re-running the solver."""
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
     calls: list[RosterInput] = []
-    monkeypatch.setattr(
-        service,
-        "solve_week",
-        lambda ri: calls.append(ri) or _output(ri.week_start, {"A": 1}),
-    )
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        calls.append(ri)
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
 
     with pytest.raises(ValueError, match="already exists"):
         service.generate_week(conn, solo_facility, _week(0))
@@ -331,11 +333,12 @@ def test_gap_week_must_not_silently_reuse_a_stale_streak(
     """
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 6}))
     calls: list[RosterInput] = []
-    monkeypatch.setattr(
-        service,
-        "solve_week",
-        lambda ri: calls.append(ri) or _output(ri.week_start, {"A": 1}),
-    )
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        calls.append(ri)
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
 
     with pytest.raises(service.CarryOverGapError) as excinfo:
         service.generate_week(conn, solo_facility, _week(2))  # GAP: week 1 skipped
@@ -390,3 +393,122 @@ def test_coverage_settings_survive_generate_and_delete(
     after = store.load_facility(conn, facility_id).config
     assert after.coverage_target == 4
     assert after.coverage_floor == 2
+
+
+# ---------------------------------------------------------------------------
+# S16 Sunday history (spec §1: derived from the last 4 stored weeks)
+# ---------------------------------------------------------------------------
+
+
+def _output_with_sundays(
+    week_start: datetime.date, sundays: dict[str, ShiftState]
+) -> RosterOutput:
+    """A canned RosterOutput where each nurse's Sunday cell is chosen exactly."""
+    return RosterOutput(
+        week_start=week_start,
+        grid={
+            n: [state] + [ShiftState.PM] * 4 + [ShiftState.REST] * 2
+            for n, state in sundays.items()
+        },
+        weekly_hours={n: 40 for n in sundays},
+        ending_streak=dict.fromkeys(sundays, 0),
+        coverage=[],
+        warnings=[],
+    )
+
+
+@pytest.fixture
+def trio_facility(conn: store.Connection) -> int:
+    """A facility with nurses A/B/C; returns its id."""
+    nurses = [Nurse("A", Rank.RN), Nurse("B", Rank.EN), Nurse("C", Rank.EN)]
+    return store.save_facility(conn, OWNER, "F", FacilityConfig(), nurses)
+
+
+def test_sunday_history_derived_from_stored_weeks(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Generating week N feeds the prior weeks' Sunday column in as S16 history.
+
+    A worked full Sundays twice, B a half each week, C rested — zero-history
+    names are dropped (the engine treats absent as zero, like carry_over).
+    """
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_sundays(
+            _week(0),
+            {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST},
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_sundays(
+            _week(1),
+            {"A": ShiftState.FULL, "B": ShiftState.PM, "C": ShiftState.REST},
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(
+            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
+        )
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(2))
+
+    assert seen["ri"].sunday_history == {
+        "A": SundayHistory(fulls=2, halves=0),
+        "B": SundayHistory(fulls=0, halves=2),
+    }
+
+
+def test_sunday_history_window_is_four_weeks(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only the last 4 stored weeks count — a full Sunday 5 weeks back is spent.
+
+    A's full Sunday is in week 0 (outside the window when generating week 5);
+    B works a half Sunday in every windowed week and must be counted 4 times.
+    """
+    old = {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST}
+    quiet = {"A": ShiftState.REST, "B": ShiftState.AM, "C": ShiftState.REST}
+    store.save_roster(conn, trio_facility, _output_with_sundays(_week(0), old))
+    for n in range(1, 5):
+        store.save_roster(conn, trio_facility, _output_with_sundays(_week(n), quiet))
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(ri.week_start, quiet)
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(5))
+
+    assert seen["ri"].sunday_history == {"B": SundayHistory(fulls=0, halves=4)}
+
+
+def test_sunday_history_drops_departed_nurses(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """History for a nurse no longer on the team is dropped, like carry_over —
+    passing an unknown name would rightly fail engine validation."""
+    store.save_roster(
+        conn,
+        solo_facility,
+        _output_with_sundays(
+            _week(0), {"A": ShiftState.FULL, "Departed": ShiftState.FULL}
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(ri.week_start, {"A": ShiftState.REST})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(1))
+
+    assert seen["ri"].sunday_history == {"A": SundayHistory(fulls=1, halves=0)}

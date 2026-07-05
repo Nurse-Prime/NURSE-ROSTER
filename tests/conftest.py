@@ -9,7 +9,14 @@ import pytest
 
 from app import store
 from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
-from engine.model import DayOffRequest, LeaveEntry, Nurse, Rank, RosterInput
+from engine.model import (
+    DayOffRequest,
+    LeaveEntry,
+    Nurse,
+    Rank,
+    RosterInput,
+    SundayHistory,
+)
 
 # ---------------------------------------------------------------------------
 # Database fixtures (P2: Postgres, served by the local Supabase stack)
@@ -108,6 +115,7 @@ def make_input(
     config: FacilityConfig | None = None,
     limits: LegalLimits | None = None,
     prev_saturday_full: dict[str, bool] | None = None,
+    sunday_history: dict[str, SundayHistory] | None = None,
 ) -> RosterInput:
     """Construct a RosterInput with sensible defaults for tests.
 
@@ -123,6 +131,7 @@ def make_input(
         config=config or FacilityConfig(),
         limits=limits or STATUTORY_LIMITS,
         prev_saturday_full=prev_saturday_full or {},
+        sunday_history=sunday_history or {},
     )
 
 

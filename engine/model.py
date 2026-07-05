@@ -120,6 +120,19 @@ class LeaveEntry:
     leave_type: LeaveType
 
 
+@dataclass(frozen=True)
+class SundayHistory:
+    """One nurse's recent Sunday record — the S16 rotation input (spec §1).
+
+    Counts are over the caller's lookback window (the service reads the last 4
+    stored weeks). Never entered by hand: derived from stored weeks, absent =
+    zero history (cold start rotates freely).
+    """
+
+    fulls: int  # Sundays worked as 7-7 in the window
+    halves: int  # Sundays worked as Am or Pm in the window
+
+
 @dataclass
 class RosterInput:
     """Everything the solver needs to generate one week's roster.
@@ -145,6 +158,9 @@ class RosterInput:
     # Derived from the stored prior week from week 2 onward; an absent name means
     # "unknown / not a full", the documented cold-start default (spec §1, H9).
     prev_saturday_full: dict[str, bool] = field(default_factory=dict)
+    # Per-nurse recent Sunday record — the S16 rotation input (spec §1). Absent
+    # name = zero history; an empty dict is the documented cold-start state.
+    sunday_history: dict[str, SundayHistory] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
