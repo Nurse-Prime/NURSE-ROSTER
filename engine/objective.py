@@ -9,9 +9,14 @@ decays when the solver times out on a slow host; those two rules must not.
 
 Priority order (spec §5, strongest first):
 
-    coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ AM/PM balance (S10 + S11)
-    + kind week-ending (S12)
+    coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ RN depth (S14)
+    ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
+    + kind week-ending (S12) > Sunday halves (S15)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
+
+S13/S14/S15 were added 2026-07-05 from first-user feedback: the guardrails
+(S1's floor/target) said nothing about where a large team's surplus presence
+lands, so the solver clumped it — see each function's docstring and spec §4.
 
 Weights are tuned to preserve this ordering. S2 sits ABOVE the arrangement rules on
 purpose: the engine must never improve an arrangement by distorting a nurse's weekly
@@ -27,7 +32,7 @@ from ortools.sat.python import cp_model
 
 from engine.config import FacilityConfig
 from engine.constraints import ShiftVars
-from engine.model import NUM_DAYS, ShiftState
+from engine.model import NUM_DAYS, Nurse, Rank, ShiftState
 
 # LIMITATION (review #11): this is a single weighted sum, not a true lexicographic
 # objective. The weights below are calibrated so the spec's "≫" priority holds at
@@ -41,12 +46,16 @@ from engine.model import NUM_DAYS, ShiftState
 # Penalty weights — strongest first (see module docstring / spec §5).
 _W_S1: int = 1000  # per staff deficit below coverage_target, per block per day
 _W_S2: int = 200  # per unit deviation from the 2F/3H/2R weekly count, per nurse
+_W_S14_BELOW2: int = 150  # per RN short of 2 in a block ("settle for 2" — heavy)
+_W_S14_BELOW3: int = 25  # per RN short of 3 in a block ("aim for 3" — light)
+_W_S13: int = 120  # per staff outside the weekly evenness band, per block/day
 _W_S10_GAP: int = 100  # per unit of morning/afternoon staff gap, per day
 _W_S10_DIR: int = 50  # extra per unit the afternoon exceeds the morning, per day
 _W_S11: int = 100  # per unit of a nurse's Am/Pm half-day imbalance beyond one
 _W_S12_STREAK5: int = 100  # per nurse whose in-week trailing work run reaches 5 days
 _W_S12_STREAK6: int = 100  # again on top when it reaches 6 (cumulative 200)
 _W_S12_SAT_FULL: int = 60  # per Saturday 7-7 (blocks next Sunday's 7-7 via H9)
+_W_S15: int = 40  # per Sunday 7-7 — Sunday OT is shared via halves, not stacked
 _W_S7: int = 10  # per worked day after rest that is not Am
 _W_S8: int = 10  # per worked day before rest that is not Pm
 _W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
@@ -61,17 +70,24 @@ _TARGET_REST: int = 2
 def add_objective(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
-    num_nurses: int,
+    nurses: list[Nurse],
     config: FacilityConfig,
 ) -> None:
-    """Add every soft-constraint penalty term and call model.minimize() (spec §4–§5)."""
+    """Add every soft-constraint penalty term and call model.minimize() (spec §4–§5).
+
+    Takes the floor-nurse list (not just a count) because S14 needs ranks.
+    """
+    num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
 
     terms += _s1_coverage_deficit(model, shift_vars, num_nurses, config)
     terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
+    terms += _s14_rn_depth(model, shift_vars, nurses)
+    terms += _s13_even_presence(model, shift_vars, num_nurses)
     terms += _s10_block_balance(model, shift_vars, num_nurses)
     terms += _s11_nurse_am_pm_spread(model, shift_vars, num_nurses)
     terms += _s12_kind_week_ending(model, shift_vars, num_nurses)
+    terms += _s15_sunday_halves(shift_vars, num_nurses)
     terms += _s7_am_after_rest(model, shift_vars, num_nurses)
     terms += _s8_pm_before_rest(model, shift_vars, num_nurses)
     terms += _s9_separator_is_am(model, shift_vars, num_nurses)
@@ -145,6 +161,133 @@ def _s2_pattern_deviation(
             terms.append(_W_S2 * abs_diff)
 
     return terms
+
+
+def _s14_rn_depth(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+) -> list[cp_model.LinearExprT]:
+    """S14: aim for 3 RNs per block, settle for 2 (spec S14).
+
+    A block with a lone RN is one sick call away from an illegal shift (H3),
+    so a shortfall below 2 is penalised heavily and below 3 lightly; extra RNs
+    are free. Targets are capped by supply so a thin-RN ward is pressured to
+    spread what it has, never punished for the unreachable — and being soft,
+    this can never make a week infeasible (H3 stays the hard floor).
+    """
+    rn_indices = [i for i, n in enumerate(nurses) if n.rank == Rank.RN]
+    if not rn_indices:
+        return []  # no RNs to spread — H3 alone decides feasibility
+
+    settle = min(2, len(rn_indices))
+    aim = min(3, len(rn_indices))
+
+    terms: list[cp_model.LinearExprT] = []
+    block_states = [
+        ("m", (ShiftState.AM, ShiftState.FULL)),
+        ("a", (ShiftState.PM, ShiftState.FULL)),
+    ]
+
+    for d in range(NUM_DAYS):
+        for label, states in block_states:
+            rn_present = cp_model.LinearExpr.sum(
+                [shift_vars[i][d][s] for i in rn_indices for s in states]
+            )
+            # Minimisation drives each shortfall to max(0, target - rn_present).
+            below2 = model.new_int_var(0, settle, f"s14_below2_d{d}_{label}")
+            model.add(below2 >= settle - rn_present)
+            terms.append(_W_S14_BELOW2 * below2)
+
+            if aim > settle:
+                below3 = model.new_int_var(0, aim, f"s14_below3_d{d}_{label}")
+                model.add(below3 >= aim - rn_present)
+                terms.append(_W_S14_BELOW3 * below3)
+
+    return terms
+
+
+def _s13_even_presence(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S13: spread presence evenly — no clumped days (spec S13).
+
+    Two facets share one weight. (i) Each of the 14 block presences is held to
+    the band [floor(mean), floor(mean)+1], mean = total presence / 14. (ii)
+    Each day's on-duty headcount is held to its own band over 7. Presence
+    alone cannot stop fulls clumping onto one day (8 fulls and 4F+9H present
+    identically but staff very different numbers of people), and headcount is
+    the ">half the team off in a day" complaint directly.
+
+    A linear penalty above the coverage target would be a constant (total
+    presence is fixed by the weekly counts) — deviation from the week's own
+    mean is what has a gradient, and it self-calibrates to team size and
+    leave load. The band's floor/floor+1 slack exists because the mean is
+    rarely an integer; both bounds are linear in the floor-mean variable,
+    which the total uniquely determines.
+    """
+    terms: list[cp_model.LinearExprT] = []
+
+    # (i) block presence evenness
+    block_states = [
+        ("m", (ShiftState.AM, ShiftState.FULL)),
+        ("a", (ShiftState.PM, ShiftState.FULL)),
+    ]
+    presences: list[cp_model.LinearExpr] = [
+        cp_model.LinearExpr.sum(
+            [shift_vars[n][d][s] for n in range(num_nurses) for s in states]
+        )
+        for d in range(NUM_DAYS)
+        for _, states in block_states
+    ]
+    total_presence = cp_model.LinearExpr.sum(presences)
+    mean_p = model.new_int_var(0, num_nurses, "s13_mean_presence")
+    model.add(2 * NUM_DAYS * mean_p <= total_presence)
+    model.add(total_presence <= 2 * NUM_DAYS * mean_p + 2 * NUM_DAYS - 1)
+    for b, presence in enumerate(presences):
+        dev = model.new_int_var(0, num_nurses, f"s13_pdev_b{b}")
+        model.add(dev >= presence - mean_p - 1)
+        model.add(dev >= mean_p - presence)
+        terms.append(_W_S13 * dev)
+
+    # (ii) daily on-duty headcount evenness
+    workers: list[cp_model.LinearExpr] = [
+        cp_model.LinearExpr.sum(
+            [
+                shift_vars[n][d][s]
+                for n in range(num_nurses)
+                for s in (ShiftState.AM, ShiftState.PM, ShiftState.FULL)
+            ]
+        )
+        for d in range(NUM_DAYS)
+    ]
+    total_workers = cp_model.LinearExpr.sum(workers)
+    mean_w = model.new_int_var(0, num_nurses, "s13_mean_workers")
+    model.add(NUM_DAYS * mean_w <= total_workers)
+    model.add(total_workers <= NUM_DAYS * mean_w + NUM_DAYS - 1)
+    for d, on_duty in enumerate(workers):
+        dev = model.new_int_var(0, num_nurses, f"s13_wdev_d{d}")
+        model.add(dev >= on_duty - mean_w - 1)
+        model.add(dev >= mean_w - on_duty)
+        terms.append(_W_S13 * dev)
+
+    return terms
+
+
+def _s15_sunday_halves(
+    shift_vars: ShiftVars,
+    num_nurses: int,
+) -> list[cp_model.LinearExprT]:
+    """S15: prefer halves over 7-7s on Sunday (spec S15).
+
+    Sunday day-shift is overtime; a full concentrates 11 OT hours on one nurse
+    while halves share the premium. The light per-full penalty leaves exactly
+    as many Sunday fulls as coverage arithmetic forces (presence needed minus
+    bodies available). Day 0 is Sunday — the week always starts there.
+    """
+    return [_W_S15 * shift_vars[n][0][ShiftState.FULL] for n in range(num_nurses)]
 
 
 def _s10_block_balance(

@@ -91,7 +91,7 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     )
     add_h9(model, shift_vars, nurses, roster_input.prev_saturday_full)
 
-    add_objective(model, shift_vars, len(nurses), roster_input.config)
+    add_objective(model, shift_vars, nurses, roster_input.config)
 
     solver = cp_model.CpSolver()
     # Bounded wall-clock time so a hard week returns a sensible result rather than
