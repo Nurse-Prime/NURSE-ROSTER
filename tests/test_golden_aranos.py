@@ -4,10 +4,10 @@ Feeds the engine the confirmed Aranos inputs (samples/aranos.py) and asserts the
 is correct *by its properties*, not by a frozen grid:
 
 - every hard rule (H2/H3/H4/H5/H7) re-derived independently from the output grid,
-- the soft rules that reach zero penalty at the optimum: no back-to-back full shifts
-  (S6), rest days kept together (S5), every working nurse on 2F/3H/2R (S2 — no unfair
-  1-full-4-half), morning/afternoon balanced with the morning never lighter (S10), and
-  each nurse's half-days split across Am/Pm (S11),
+- the arrangement guarantees: no back-to-back full shifts (hard H9), rest days kept
+  together (hard H8), every working nurse on 2F/3H/2R (S2 — no unfair 1-full-4-half),
+  morning/afternoon balanced with the morning never lighter (S10), and each nurse's
+  half-days split across Am/Pm (S11),
 - coverage met, and the SRN on her fixed 4-7 Mon-Fri schedule.
 
 CP-SAT runs in parallel and may return any of several equally-optimal rosters, so an
@@ -89,7 +89,7 @@ def test_h7_no_more_than_six_consecutive_days(roster: RosterOutput) -> None:
 
 
 def test_s6_no_back_to_back_full_shifts(roster: RosterOutput) -> None:
-    """S6: two 11h full shifts must not fall on adjacent days."""
+    """H9 (hard, was S6): two 11h full shifts must not fall on adjacent days."""
     for name, sched in roster.grid.items():
         for d in range(6):
             assert not (
@@ -98,7 +98,7 @@ def test_s6_no_back_to_back_full_shifts(roster: RosterOutput) -> None:
 
 
 def test_s5_rest_days_are_consecutive(roster: RosterOutput) -> None:
-    """S5: each nurse's days off form a single block, not scattered.
+    """H8 (hard, was S5): each nurse's days off form a single block, not scattered.
 
     The SRN is excluded — her fixed 4-7 Mon–Fri schedule rests Sun and Sat, which are
     deliberately split (she is not a solver decision).

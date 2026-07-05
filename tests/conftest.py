@@ -107,6 +107,7 @@ def make_input(
     leave: list[LeaveEntry] | None = None,
     config: FacilityConfig | None = None,
     limits: LegalLimits | None = None,
+    prev_saturday_full: dict[str, bool] | None = None,
 ) -> RosterInput:
     """Construct a RosterInput with sensible defaults for tests.
 
@@ -121,6 +122,7 @@ def make_input(
         leave=leave or [],
         config=config or FacilityConfig(),
         limits=limits or STATUTORY_LIMITS,
+        prev_saturday_full=prev_saturday_full or {},
     )
 
 

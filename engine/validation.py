@@ -77,6 +77,13 @@ def validate_input(roster_input: RosterInput) -> None:
                 f"Carry-over for {name!r} is {streak}; it must be between 0 and {cap}."
             )
 
+    for name in roster_input.prev_saturday_full:
+        if name not in name_set:
+            problems.append(
+                f"Previous-Saturday 7-7 flag for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+
     problems.extend(_config_problems(roster_input.config))
     problems.extend(_limits_problems(roster_input.limits))
 

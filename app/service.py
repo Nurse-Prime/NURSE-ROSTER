@@ -20,6 +20,7 @@ from engine import (
     LeaveEntry,
     RosterInput,
     RosterOutput,
+    ShiftState,
     solve_week,
 )
 
@@ -69,13 +70,15 @@ def generate_week(
     facility = store.load_facility(conn, facility_id)  # KeyError if unknown
     _ensure_week_free(conn, facility_id, week_start)
 
+    carry_over, prev_saturday_full = _seam_inputs_for(conn, facility, week_start)
     roster_input = RosterInput(
         week_start=week_start,
         nurses=facility.nurses,
-        carry_over=_carry_over_for(conn, facility, week_start),
+        carry_over=carry_over,
         requests=requests or [],
         leave=leave or [],
         config=facility.config,
+        prev_saturday_full=prev_saturday_full,
     )
 
     result = solve_week(roster_input)
@@ -84,22 +87,25 @@ def generate_week(
     return result
 
 
-def _carry_over_for(
+def _seam_inputs_for(
     conn: store.Connection,
     facility: store.StoredFacility,
     week_start: datetime.date,
-) -> dict[str, int]:
-    """The carry-over streaks to feed this week's solve, closing the week seam.
+) -> tuple[dict[str, int], dict[str, bool]]:
+    """The seam inputs for this week's solve: H7 carry-over streaks and the H9
+    previous-Saturday 7-7 flags.
 
     For any week with an earlier stored roster, the previous week's ending streaks
-    carry forward (the seam this layer exists to close). For the facility's very
-    first week there is no prior roster, so the cold-start streaks entered at
-    onboarding are used instead (engine spec §10) — most in-charges are already
-    mid-register when they adopt the tool, and starting everyone at 0 could miss a
-    nurse already near the 6-day limit.
+    carry forward (the seam this layer exists to close), and its Saturday column
+    says who ended on a 7-7 (the H9 seam). For the facility's very first week
+    there is no prior roster, so the cold-start streaks entered at onboarding are
+    used instead (engine spec §10) — most in-charges are already mid-register when
+    they adopt the tool, and starting everyone at 0 could miss a nurse already
+    near the 6-day limit. The Saturday 7-7 flag is not collected at onboarding:
+    unknown reads as "not a full", the documented cold-start default (spec H9).
 
     Names no longer on the team (a nurse who has since left) are dropped — their
-    streak is irrelevant, and passing an unknown name would rightly fail engine
+    seam data is irrelevant, and passing an unknown name would rightly fail engine
     validation. A nurse absent from the prior week reads as a zero (cold) start.
     """
     current = {n.name for n in facility.nurses}
@@ -109,7 +115,7 @@ def _carry_over_for(
         # default for an absent name, so drop zeros — carry_over stays minimal and
         # a never-onboarded facility hands over an empty map, exactly as before.
         cold = store.load_carry_over_streaks(conn, facility.id)
-        return {name: s for name, s in cold.items() if name in current and s}
+        return {name: s for name, s in cold.items() if name in current and s}, {}
     # Only an *immediately preceding* week makes the seam valid: the legal max run
     # is 6 days (< 7), so a real streak never reaches back past last week. A gap
     # means the stored streak is stale — and silently trusting it re-opens the
@@ -119,9 +125,16 @@ def _carry_over_for(
         raise CarryOverGapError(
             last_stored_week=prior.week_start, requested_week=week_start
         )
-    return {
+    carry_over = {
         name: streak for name, streak in prior.ending_streak.items() if name in current
     }
+    # Only True entries are passed; an absent name already means False (spec H9).
+    prev_saturday_full = {
+        name: True
+        for name, states in prior.grid.items()
+        if name in current and states[-1] == ShiftState.FULL
+    }
+    return carry_over, prev_saturday_full
 
 
 def _ensure_week_free(

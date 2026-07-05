@@ -3,10 +3,14 @@
 S4 is a no-op in v1 — all requests are hard D(r) pins enforced by H2, and there is
 no separate soft-preference input type in the current data model.
 
+S5 (rests together) and S6 (fulls apart) were promoted to hard constraints H8/H9
+on 2026-07-04 and no longer appear here — see engine/constraints.py. Soft quality
+decays when the solver times out on a slow host; those two rules must not.
+
 Priority order (spec §5, strongest first):
 
     coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ AM/PM balance (S10 + S11)
-    ≫ rests-together (S5) + fulls-apart (S6)
+    + kind week-ending (S12)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
 Weights are tuned to preserve this ordering. S2 sits ABOVE the arrangement rules on
@@ -40,8 +44,9 @@ _W_S2: int = 200  # per unit deviation from the 2F/3H/2R weekly count, per nurse
 _W_S10_GAP: int = 100  # per unit of morning/afternoon staff gap, per day
 _W_S10_DIR: int = 50  # extra per unit the afternoon exceeds the morning, per day
 _W_S11: int = 100  # per unit of a nurse's Am/Pm half-day imbalance beyond one
-_W_S5: int = 60  # per rest-block beyond the first (rest days should sit together)
-_W_S6: int = 60  # per adjacent pair of full shifts (fulls should be separated)
+_W_S12_STREAK5: int = 100  # per nurse whose in-week trailing work run reaches 5 days
+_W_S12_STREAK6: int = 100  # again on top when it reaches 6 (cumulative 200)
+_W_S12_SAT_FULL: int = 60  # per Saturday 7-7 (blocks next Sunday's 7-7 via H9)
 _W_S7: int = 10  # per worked day after rest that is not Am
 _W_S8: int = 10  # per worked day before rest that is not Pm
 _W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
@@ -66,8 +71,7 @@ def add_objective(
     terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
     terms += _s10_block_balance(model, shift_vars, num_nurses)
     terms += _s11_nurse_am_pm_spread(model, shift_vars, num_nurses)
-    terms += _s5_rest_days_together(model, shift_vars, num_nurses)
-    terms += _s6_fulls_separated(model, shift_vars, num_nurses)
+    terms += _s12_kind_week_ending(model, shift_vars, num_nurses)
     terms += _s7_am_after_rest(model, shift_vars, num_nurses)
     terms += _s8_pm_before_rest(model, shift_vars, num_nurses)
     terms += _s9_separator_is_am(model, shift_vars, num_nurses)
@@ -222,59 +226,42 @@ def _s11_nurse_am_pm_spread(
     return terms
 
 
-def _s5_rest_days_together(
+def _s12_kind_week_ending(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     num_nurses: int,
 ) -> list[cp_model.LinearExprT]:
-    """S5: penalise rest days split into more than one block (spec S5).
+    """S12: prefer endings that leave next week room to be staffed (spec S12).
 
-    A nurse's days off should sit together. A rest day whose previous day was worked
-    starts a new block; penalise each block beyond the first. Strong, but below S2 —
-    never worth distorting the weekly count to cluster rests.
+    Each week is solved on its own; with H8/H9 hard, a week ending in long
+    trailing streaks and Saturday 7-7s can make the FOLLOWING week provably
+    impossible on a small ward. Penalise an in-week trailing work run reaching
+    5 days (again at 6), and a Saturday 7-7 (which bans next Sunday's 7-7 via
+    the H9 seam). Weights sit below S2: never worth distorting a weekly count.
     """
     terms: list[cp_model.LinearExprT] = []
 
     for n in range(num_nurses):
-        # starts[d] = 1 when day d is a rest that begins a new block of rest days.
-        starts: list[cp_model.LinearExprT] = [shift_vars[n][0][ShiftState.REST]]
-        for d in range(1, NUM_DAYS):
-            rest_d = shift_vars[n][d][ShiftState.REST]
-            rest_prev = shift_vars[n][d - 1][ShiftState.REST]
-            start = model.new_bool_var(f"s5_start_n{n}_d{d}")
-            model.add(start >= rest_d - rest_prev)
-            starts.append(start)
-
-        extra = model.new_int_var(0, NUM_DAYS, f"s5_extra_n{n}")
-        # Minimisation drives extra to max(0, number_of_rest_blocks - 1).
-        model.add(extra >= cp_model.LinearExpr.sum(starts) - 1)
-        terms.append(_W_S5 * extra)
-
-    return terms
-
-
-def _s6_fulls_separated(
-    model: cp_model.CpModel,
-    shift_vars: ShiftVars,
-    num_nurses: int,
-) -> list[cp_model.LinearExprT]:
-    """S6: penalise full shifts on adjacent days (spec S6).
-
-    Two back-to-back 11h days are tiring; a half (or rest) should separate them.
-    """
-    terms: list[cp_model.LinearExprT] = []
-
-    for n in range(num_nurses):
-        for d in range(NUM_DAYS - 1):
-            both = model.new_bool_var(f"s6_n{n}_d{d}")
-            # both = 1 when day d and day d+1 are both full shifts.
-            model.add(
-                both
-                >= shift_vars[n][d][ShiftState.FULL]
-                + shift_vars[n][d + 1][ShiftState.FULL]
-                - 1
+        work = [
+            cp_model.LinearExpr.sum(
+                [
+                    shift_vars[n][d][s]
+                    for s in (ShiftState.AM, ShiftState.PM, ShiftState.FULL)
+                ]
             )
-            terms.append(_W_S6 * both)
+            for d in range(NUM_DAYS)
+        ]
+
+        # Lower-bounded indicators: forced to 1 only when every day in the
+        # trailing window is worked; minimisation keeps them 0 otherwise.
+        run5 = model.new_bool_var(f"s12_run5_n{n}")  # worked days 2..6
+        model.add(run5 >= cp_model.LinearExpr.sum([work[d] for d in range(2, 7)]) - 4)
+        run6 = model.new_bool_var(f"s12_run6_n{n}")  # worked days 1..6
+        model.add(run6 >= cp_model.LinearExpr.sum([work[d] for d in range(1, 7)]) - 5)
+
+        terms.append(_W_S12_STREAK5 * run5)
+        terms.append(_W_S12_STREAK6 * run6)
+        terms.append(_W_S12_SAT_FULL * shift_vars[n][NUM_DAYS - 1][ShiftState.FULL])
 
     return terms
 
