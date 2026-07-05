@@ -7,6 +7,7 @@ solve_week() is the only public entry point. It returns either a RosterOutput
 import datetime
 
 from ortools.sat.python import cp_model
+from ortools.sat.python.cp_model_helper import CpSolverStatus
 
 from engine.config import FacilityConfig, LegalLimits
 from engine.constraints import (
@@ -19,6 +20,8 @@ from engine.constraints import (
     add_h5,
     add_h6,
     add_h7,
+    add_h8,
+    add_h9,
 )
 from engine.model import (
     NUM_DAYS,
@@ -78,6 +81,15 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
     add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
+    add_h8(
+        model,
+        shift_vars,
+        nurses,
+        roster_input.requests,
+        roster_input.leave,
+        roster_input.week_start,
+    )
+    add_h9(model, shift_vars, nurses, roster_input.prev_saturday_full)
 
     add_objective(model, shift_vars, len(nurses), roster_input.config)
 
@@ -90,7 +102,7 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     status = solver.solve(model)
 
     if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return _extract_solution(solver, shift_vars, nurses, srn, roster_input)
+        return _extract_solution(solver, shift_vars, nurses, srn, roster_input, status)
 
     if status == cp_model.INFEASIBLE:
         return _diagnose_infeasibility(
@@ -172,13 +184,15 @@ def _diagnose_infeasibility(
                 failing_day=date,
             )
 
-    # Hours cap (H5) and complex H7 interactions are hard to diagnose upfront.
+    # Hours cap (H5) and the interaction of H7 carry-over, H8 consecutive-rest
+    # and H9 fulls-apart are hard to diagnose upfront.
     return InfeasibleResult(
         reason=(
             "No schedule satisfies all hard constraints for this week. "
-            "The likely cause is H5 (hours cap too tight for required coverage) or "
-            "a complex H7 carry-over interaction. "
-            "Check individual carry-over streaks, hours caps, and leave load."
+            "The likely cause is H5 (hours cap too tight for required coverage), "
+            "a complex H7 carry-over interaction, or the consecutive-rest (H8) / "
+            "no-back-to-back-full (H9) rules colliding with coverage on a thin "
+            "week. Check carry-over streaks, hours caps, and leave load."
         ),
         failing_constraint="unknown",
         failing_day=None,
@@ -233,12 +247,33 @@ def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
     return streak
 
 
+def _quality_warning(
+    status: CpSolverStatus, objective: float, bound: float
+) -> str | None:
+    """An advisory when the solver stopped at the time limit with real slack left.
+
+    FEASIBLE (not OPTIMAL) means "best found so far, not proven best". Every hard
+    rule still holds — only soft polish can be on the table. Warn only when the
+    objective gap is at least one S2 unit (a weekly-count or coverage-relevant
+    amount); smaller gaps are cosmetic and would cry wolf on every solve.
+    """
+    if status != cp_model.FEASIBLE:
+        return None
+    if objective - bound < 200:  # one S2 unit — see engine/objective.py weights
+        return None
+    return (
+        "The solver ran out of time polishing this week. The roster is legal and "
+        "every hard rule holds; generating again may improve the arrangement."
+    )
+
+
 def _extract_solution(
     solver: cp_model.CpSolver,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     srn: Nurse | None,
     roster_input: RosterInput,
+    status: CpSolverStatus,
 ) -> RosterOutput:
     """Build a RosterOutput from the solved CP-SAT model."""
     week_start = roster_input.week_start
@@ -338,11 +373,18 @@ def _extract_solution(
             )
         )
 
+    warnings = generate_warnings(grid, weekly_hours, coverage, config, srn_name)
+    quality = _quality_warning(
+        status, solver.objective_value, solver.best_objective_bound
+    )
+    if quality is not None:
+        warnings.append(quality)
+
     return RosterOutput(
         week_start=week_start,
         grid=grid,
         weekly_hours=weekly_hours,
         ending_streak=ending_streak,
         coverage=coverage,
-        warnings=generate_warnings(grid, weekly_hours, coverage, config, srn_name),
+        warnings=warnings,
     )

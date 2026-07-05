@@ -5,7 +5,7 @@ It has zero imports from OR-Tools so the vocabulary stays usable anywhere.
 """
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 
 from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
@@ -141,6 +141,10 @@ class RosterInput:
     leave: list[LeaveEntry]
     config: FacilityConfig
     limits: LegalLimits = STATUTORY_LIMITS
+    # True per nurse when the previous Saturday was a 7-7 — the H9 seam input.
+    # Derived from the stored prior week from week 2 onward; an absent name means
+    # "unknown / not a full", the documented cold-start default (spec §1, H9).
+    prev_saturday_full: dict[str, bool] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -166,6 +170,9 @@ class RosterOutput:
     ending_streak[nurse_name] is the count of consecutive working days as of
     Saturday — it becomes next week's incoming carry_over, closing the week seam
     automatically (spec §10).
+    ending_saturday_full (property) is True per nurse when this week's Saturday
+    is a 7-7 — it becomes next week's prev_saturday_full, closing the H9 seam
+    the same way ending_streak closes H7's.
     """
 
     week_start: datetime.date
@@ -174,6 +181,17 @@ class RosterOutput:
     ending_streak: dict[str, int]
     coverage: list[tuple[BlockCoverage, BlockCoverage]]
     warnings: list[str]
+
+    @property
+    def ending_saturday_full(self) -> dict[str, bool]:
+        """True per nurse when Saturday is a 7-7 — next week's H9 seam input.
+
+        Derived from the grid rather than stored, so it can never disagree
+        with it.
+        """
+        return {
+            name: states[-1] == ShiftState.FULL for name, states in self.grid.items()
+        }
 
 
 @dataclass(frozen=True)

@@ -1,4 +1,4 @@
-"""Hard constraint implementations (H1–H7) for the CP-SAT model.
+"""Hard constraint implementations (H1–H9) for the CP-SAT model.
 
 One function per constraint. Each mutates the model in place; all return None.
 Constraint IDs reference docs/nurse-roster-engine-v1-spec_2.md §3 — the rule source.
@@ -186,3 +186,70 @@ def add_h7(
 
             week_terms = [is_working[d] for d in range(week_start_pos, week_end_pos)]
             model.add(sum(week_terms) <= max_consec - fixed)
+
+
+def add_h8(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    week_start: datetime.date,
+) -> None:
+    """H8: each nurse's off days form one consecutive block (spec H8, hard).
+
+    In the model every off day IS the REST state (H2 forces REST on D(r)/leave
+    cells; the requested/leave distinction is re-applied at extraction), so the
+    rule is a cap on the number of REST-blocks. The cap honours the nurse's own
+    pins: the engine may never create MORE off-blocks than her D(r)+leave days
+    already form (her split request stands; the engine adds no new split). With
+    no pins the cap is one block. Hard on purpose — a weighted preference decays
+    when the solver hits its time limit on a slow host; a constraint cannot.
+    """
+    pins = pinned_cells(requests, leave, nurses, week_start)
+
+    for n_idx, nurse in enumerate(nurses):
+        # Number of blocks the nurse's own pinned days form (a compile-time
+        # constant): count pinned days whose previous day is not pinned.
+        pinned_days = {d for (name, d) in pins.all if name == nurse.name}
+        pin_blocks = sum(1 for d in pinned_days if d - 1 not in pinned_days)
+        allowance = max(1, pin_blocks)
+
+        # starts[d] = 1 when day d is a rest that begins a new block. Only a
+        # lower bound is needed: a real transition forces the bool to 1, and a
+        # spurious 1 could only ever tighten the cap, which search relaxes away.
+        starts: list[cp_model.LinearExprT] = [shift_vars[n_idx][0][ShiftState.REST]]
+        for d in range(1, NUM_DAYS):
+            start = model.new_bool_var(f"h8_start_n{n_idx}_d{d}")
+            model.add(
+                start
+                >= shift_vars[n_idx][d][ShiftState.REST]
+                - shift_vars[n_idx][d - 1][ShiftState.REST]
+            )
+            starts.append(start)
+
+        model.add(cp_model.LinearExpr.sum(starts) <= allowance)
+
+
+def add_h9(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+    prev_saturday_full: dict[str, bool],
+) -> None:
+    """H9: no 7-7 on adjacent days, including the week seam (spec H9, hard).
+
+    Two back-to-back 11h days are never acceptable. The seam case reads
+    prev_saturday_full (derived from the stored prior week from week 2 onward);
+    an absent name means "unknown / not a full" — the documented cold-start
+    default, where the engine cannot know and must not guess.
+    """
+    for n_idx, nurse in enumerate(nurses):
+        if prev_saturday_full.get(nurse.name, False):
+            model.add(shift_vars[n_idx][0][ShiftState.FULL] == 0)
+        for d in range(NUM_DAYS - 1):
+            model.add(
+                shift_vars[n_idx][d][ShiftState.FULL]
+                + shift_vars[n_idx][d + 1][ShiftState.FULL]
+                <= 1
+            )

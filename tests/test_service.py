@@ -215,9 +215,11 @@ def test_end_to_end_two_weeks_real_engine(
     conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """The real engine generates two consecutive legal weeks, seam intact."""
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
-    )
+    # A sixth floor nurse: under the hard seam rules (H8/H9) a floor-3 ward of
+    # five has no slack, and week 0's Saturday 7-7s can legitimately corner
+    # week 1 into infeasibility. The seam mechanics under test need headroom.
+    nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
+    facility_id = store.save_facility(conn, OWNER, "Aranos", FacilityConfig(), nurses)
 
     week0 = service.generate_week(conn, facility_id, _week(0))
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -242,10 +244,14 @@ def test_removed_nurse_drops_out_of_next_week(
     actually be removed (B2): the next week generates legally without them, while
     the stored earlier week still records them.
     """
-    # Lower floor so the point under test is the *removal/seam*, not coverage
-    # stress: 4 nurses after the removal must comfortably staff the week.
+    # Lower floor AND a sixth floor nurse so the point under test is the
+    # *removal/seam*, not coverage stress: under the hard H8/H9 rules, four
+    # nurses at floor 2 supply exactly the demanded presences (zero slack), and
+    # feasibility would hinge on which week-0 ending the solver happened to
+    # pick. Five remaining nurses staff the week comfortably every time.
     config = FacilityConfig(coverage_floor=2, coverage_target=2)
-    facility_id = store.save_facility(conn, OWNER, "Aranos", config, base_nurses)
+    nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
+    facility_id = store.save_facility(conn, OWNER, "Aranos", config, nurses)
     week0 = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(week0, RosterOutput)
 

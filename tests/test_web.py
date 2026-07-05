@@ -28,6 +28,10 @@ from web.views import _parse_carry_streak, _parse_off_entries
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
+# Six floor nurses, not five: with the hard seam rules (H8/H9) a floor-3 ward
+# of five runs everyone at 51-56h with no slack, and week N's Saturday 7-7s can
+# legitimately corner week N+1 into infeasibility. One extra EN restores the
+# headroom a real ward would need under the same law.
 _TEAM = [
     ("SRN1", "SRN"),
     ("RN1", "RN"),
@@ -35,6 +39,7 @@ _TEAM = [
     ("EN1", "EN"),
     ("EN2", "EN"),
     ("EN3", "EN"),
+    ("EN4", "EN"),
 ]
 
 
@@ -46,7 +51,12 @@ def _run(path: str, *args: str) -> int:
 @pytest.fixture
 def db(dsn: str) -> str:
     """The per-test clean database, seeded with one facility, a team, one week."""
-    assert _run(dsn, "add-facility", "Aranos") == 0
+    # Target 3 / floor 2, not the 4/3 defaults: a six-nurse ward cannot
+    # sustain target 4 (56 demanded presences vs ~42 supplied) — S1's weight
+    # then works everyone into 6-day runs and the hard seam rules (H8/H9)
+    # legitimately corner some following weeks despite S12. The web tests
+    # exercise seam PLUMBING, so seed a ward the product actually supports.
+    assert _run(dsn, "add-facility", "Aranos", "--target", "3", "--floor", "2") == 0
     for name, rank in _TEAM:
         assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
     assert _run(dsn, "generate", "Aranos", "--week", _SUNDAY) == 0
@@ -223,7 +233,7 @@ def test_hub_links_to_team_and_weeks(client: FlaskClient) -> None:
     resp = client.get("/facility/Aranos")
     assert resp.status_code == 200
     body = resp.data.decode()
-    assert "6 staff" in body  # the Team tile's count
+    assert "7 staff" in body  # the Team tile's count
     assert "/facility/Aranos/team" in body
     assert "/facility/Aranos/weeks" in body
     # The latest week still links through to its own roster page.
@@ -410,7 +420,7 @@ def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     assert resp.status_code == 302
     assert "/facility/Aranos" in resp.headers["Location"]
     # The hub's Team tile reflects the new count; the nurse appears on the Team page.
-    assert "7 staff" in client.get("/facility/Aranos").get_data(as_text=True)
+    assert "8 staff" in client.get("/facility/Aranos").get_data(as_text=True)
     assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
 
 
@@ -491,7 +501,7 @@ def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
     # Gone from the TEAM list (no edit link). The hub's latest-week preview may
     # still show the name — past rosters are a snapshot of who was scheduled (B2).
     assert "/facility/Aranos/team/EN3/edit" not in body
-    assert "5 staff" in body  # six seeded, one removed
+    assert "6 staff" in body  # seven seeded, one removed
 
 
 def test_remove_nurse_keeps_past_roster_intact(client: FlaskClient) -> None:

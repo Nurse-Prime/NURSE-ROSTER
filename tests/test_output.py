@@ -104,6 +104,10 @@ def test_fairness_warning_fires_for_leave_heavy_nurse(
     base_nurses: list[Nurse],
 ) -> None:
     """Nurse on leave for 5 of 7 days has far fewer working days → fairness flag."""
+    # A third RN keeps the week feasible under hard H9: with only two RNs, the
+    # one not on leave would need back-to-back 7-7s to hold H3 alone — which the
+    # engine now rightly refuses (see tests/test_h8_h9.py).
+    nurses = [*base_nurses, Nurse(name="RN_3", rank=Rank.RN)]
     # RN_1 on leave Tue–Sat → at most 2 working days vs ~5 for the rest of the team.
     leave = [
         LeaveEntry(
@@ -113,7 +117,7 @@ def test_fairness_warning_fires_for_leave_heavy_nurse(
             leave_type=LeaveType.ANNUAL,
         )
     ]
-    result = solve_week(make_input(base_nurses, leave=leave))
+    result = solve_week(make_input(nurses, leave=leave))
     assert isinstance(result, RosterOutput)
     fairness_warnings = [w for w in result.warnings if "RN_1" in w and "below" in w]
     assert len(fairness_warnings) >= 1
