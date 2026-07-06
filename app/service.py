@@ -21,8 +21,13 @@ from engine import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    SundayHistory,
     solve_week,
 )
+
+# S16 lookback: how many stored weeks feed the Sunday-rotation history — about
+# one rotation cycle at Aranos scale (engine spec §1, "Sunday history").
+_SUNDAY_HISTORY_WEEKS = 4
 
 
 class CarryOverGapError(Exception):
@@ -70,7 +75,9 @@ def generate_week(
     facility = store.load_facility(conn, facility_id)  # KeyError if unknown
     _ensure_week_free(conn, facility_id, week_start)
 
-    carry_over, prev_saturday_full = _seam_inputs_for(conn, facility, week_start)
+    carry_over, prev_saturday_full, sunday_history = _seam_inputs_for(
+        conn, facility, week_start
+    )
     roster_input = RosterInput(
         week_start=week_start,
         nurses=facility.nurses,
@@ -79,6 +86,7 @@ def generate_week(
         leave=leave or [],
         config=facility.config,
         prev_saturday_full=prev_saturday_full,
+        sunday_history=sunday_history,
     )
 
     result = solve_week(roster_input)
@@ -91,9 +99,9 @@ def _seam_inputs_for(
     conn: store.Connection,
     facility: store.StoredFacility,
     week_start: datetime.date,
-) -> tuple[dict[str, int], dict[str, bool]]:
-    """The seam inputs for this week's solve: H7 carry-over streaks and the H9
-    previous-Saturday 7-7 flags.
+) -> tuple[dict[str, int], dict[str, bool], dict[str, SundayHistory]]:
+    """The stored-week inputs for this week's solve: H7 carry-over streaks, the
+    H9 previous-Saturday 7-7 flags, and the S16 Sunday-rotation history.
 
     For any week with an earlier stored roster, the previous week's ending streaks
     carry forward (the seam this layer exists to close), and its Saturday column
@@ -104,18 +112,27 @@ def _seam_inputs_for(
     near the 6-day limit. The Saturday 7-7 flag is not collected at onboarding:
     unknown reads as "not a full", the documented cold-start default (spec H9).
 
+    The Sunday history reads the last ``_SUNDAY_HISTORY_WEEKS`` stored weeks'
+    Sunday columns (engine spec §1): counts of full and half Sundays per nurse,
+    zero-count names dropped. Unlike the H7 seam it tolerates gaps — fairness
+    over "the recent stored weeks" stays meaningful even if a middle week was
+    deleted — so it never raises; at cold start it is simply empty.
+
     Names no longer on the team (a nurse who has since left) are dropped — their
     seam data is irrelevant, and passing an unknown name would rightly fail engine
     validation. A nurse absent from the prior week reads as a zero (cold) start.
     """
     current = {n.name for n in facility.nurses}
-    prior = store.load_latest_roster_before(conn, facility.id, week_start)
-    if prior is None:
+    recent = store.load_recent_rosters_before(
+        conn, facility.id, week_start, _SUNDAY_HISTORY_WEEKS
+    )
+    if not recent:
         # Cold start: the streaks entered at onboarding. Zero is the engine's
         # default for an absent name, so drop zeros — carry_over stays minimal and
         # a never-onboarded facility hands over an empty map, exactly as before.
         cold = store.load_carry_over_streaks(conn, facility.id)
-        return {name: s for name, s in cold.items() if name in current and s}, {}
+        return {name: s for name, s in cold.items() if name in current and s}, {}, {}
+    prior = recent[0]  # newest stored week — the seam week
     # Only an *immediately preceding* week makes the seam valid: the legal max run
     # is 6 days (< 7), so a real streak never reaches back past last week. A gap
     # means the stored streak is stale — and silently trusting it re-opens the
@@ -134,7 +151,31 @@ def _seam_inputs_for(
         for name, states in prior.grid.items()
         if name in current and states[-1] == ShiftState.FULL
     }
-    return carry_over, prev_saturday_full
+    return carry_over, prev_saturday_full, _sunday_history_from(recent, current)
+
+
+def _sunday_history_from(
+    recent: list[store.StoredRoster], current: set[str]
+) -> dict[str, SundayHistory]:
+    """Count each current nurse's full and half Sundays across the given weeks.
+
+    Zero-count names are dropped — the engine reads an absent name as zero
+    history (spec §1), keeping the input minimal like carry_over.
+    """
+    fulls: dict[str, int] = {}
+    halves: dict[str, int] = {}
+    for week in recent:
+        for name, states in week.grid.items():
+            if name not in current:
+                continue
+            if states[0] == ShiftState.FULL:
+                fulls[name] = fulls.get(name, 0) + 1
+            elif states[0] in (ShiftState.AM, ShiftState.PM):
+                halves[name] = halves.get(name, 0) + 1
+    return {
+        name: SundayHistory(fulls=fulls.get(name, 0), halves=halves.get(name, 0))
+        for name in fulls.keys() | halves.keys()
+    }
 
 
 def _ensure_week_free(
