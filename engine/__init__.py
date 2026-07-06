@@ -17,6 +17,7 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    SundayHistory,
 )
 from engine.render import render_roster
 from engine.solver import SolverTimedOut, solve_week
@@ -38,6 +39,7 @@ __all__ = [
     "RosterOutput",
     "ShiftState",
     "SolverTimedOut",
+    "SundayHistory",
     "render_roster",
     "solve_week",
     "validate_input",

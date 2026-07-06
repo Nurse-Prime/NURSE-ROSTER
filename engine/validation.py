@@ -84,6 +84,17 @@ def validate_input(roster_input: RosterInput) -> None:
                 "check the spelling."
             )
 
+    for name, history in roster_input.sunday_history.items():
+        if name not in name_set:
+            problems.append(
+                f"Sunday history for unknown nurse {name!r} — check the spelling."
+            )
+        elif history.fulls < 0 or history.halves < 0:
+            problems.append(
+                f"Sunday history for {name!r} has negative counts "
+                f"({history.fulls} fulls, {history.halves} halves)."
+            )
+
     problems.extend(_config_problems(roster_input.config))
     problems.extend(_limits_problems(roster_input.limits))
 

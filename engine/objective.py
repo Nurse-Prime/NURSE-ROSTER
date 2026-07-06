@@ -11,7 +11,7 @@ Priority order (spec §5, strongest first):
 
     coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ RN depth (S14)
     ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
-    + kind week-ending (S12) > Sunday halves (S15)
+    + kind week-ending (S12) > Sunday halves (S15) + Sunday rotation (S16)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
 S13/S14/S15 were added 2026-07-05 from first-user feedback: the guardrails
@@ -32,7 +32,7 @@ from ortools.sat.python import cp_model
 
 from engine.config import FacilityConfig
 from engine.constraints import ShiftVars
-from engine.model import NUM_DAYS, Nurse, Rank, ShiftState
+from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
 
 # LIMITATION (review #11): this is a single weighted sum, not a true lexicographic
 # objective. The weights below are calibrated so the spec's "≫" priority holds at
@@ -56,6 +56,8 @@ _W_S12_STREAK5: int = 100  # per nurse whose in-week trailing work run reaches 5
 _W_S12_STREAK6: int = 100  # again on top when it reaches 6 (cumulative 200)
 _W_S12_SAT_FULL: int = 60  # per Saturday 7-7 (blocks next Sunday's 7-7 via H9)
 _W_S15: int = 40  # per Sunday 7-7 — Sunday OT is shared via halves, not stacked
+_W_S16_FULL: int = 30  # per recent full Sunday when assigning this Sunday's 7-7
+_W_S16_HALF: int = 8  # per recent half Sunday when assigning a Sunday Am/Pm
 _W_S7: int = 10  # per worked day after rest that is not Am
 _W_S8: int = 10  # per worked day before rest that is not Pm
 _W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
@@ -72,10 +74,12 @@ def add_objective(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     config: FacilityConfig,
+    sunday_history: dict[str, SundayHistory] | None = None,
 ) -> None:
     """Add every soft-constraint penalty term and call model.minimize() (spec §4–§5).
 
-    Takes the floor-nurse list (not just a count) because S14 needs ranks.
+    Takes the floor-nurse list (not just a count) because S14 needs ranks;
+    sunday_history feeds S16 (an empty/absent map is the cold-start state).
     """
     num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
@@ -88,6 +92,7 @@ def add_objective(
     terms += _s11_nurse_am_pm_spread(model, shift_vars, num_nurses)
     terms += _s12_kind_week_ending(model, shift_vars, num_nurses)
     terms += _s15_sunday_halves(shift_vars, num_nurses)
+    terms += _s16_sunday_rotation(shift_vars, nurses, sunday_history or {})
     terms += _s7_am_after_rest(model, shift_vars, num_nurses)
     terms += _s8_pm_before_rest(model, shift_vars, num_nurses)
     terms += _s9_separator_is_am(model, shift_vars, num_nurses)
@@ -288,6 +293,38 @@ def _s15_sunday_halves(
     bodies available). Day 0 is Sunday — the week always starts there.
     """
     return [_W_S15 * shift_vars[n][0][ShiftState.FULL] for n in range(num_nurses)]
+
+
+def _s16_sunday_rotation(
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+    sunday_history: dict[str, SundayHistory],
+) -> list[cp_model.LinearExprT]:
+    """S16: rotate the Sunday premium using recent history (spec S16).
+
+    Assigning this Sunday's 7-7 to a nurse costs proportionally to her recent
+    full-Sunday count, and a Sunday half to her half-Sunday count — so the
+    solver picks fulls from whoever hasn't had one and shares halves the same
+    way. Zero history costs nothing: the first stored-free week rotates freely
+    and the rule sharpens as weeks accumulate. S15 fixes HOW MANY Sunday fulls
+    exist; S16 only decides WHO — swapping people costs the balance rules
+    nothing, so the tiers rarely conflict by construction.
+    """
+    terms: list[cp_model.LinearExprT] = []
+
+    for i, nurse in enumerate(nurses):
+        history = sunday_history.get(nurse.name)
+        if history is None:
+            continue
+        if history.fulls:
+            terms.append(
+                _W_S16_FULL * history.fulls * shift_vars[i][0][ShiftState.FULL]
+            )
+        if history.halves:
+            for state in (ShiftState.AM, ShiftState.PM):
+                terms.append(_W_S16_HALF * history.halves * shift_vars[i][0][state])
+
+    return terms
 
 
 def _s10_block_balance(
