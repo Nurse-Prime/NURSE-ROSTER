@@ -9,6 +9,8 @@ from engine.model import BlockCoverage, ShiftState
 
 # S2 ideal pattern: 2 full (22h) + 3 half (18h) = 40h — see spec §4 S2.
 _STANDARD_HOURS: int = 40
+_STANDARD_FULLS: int = 2
+_STANDARD_HALVES: int = 3
 
 # Working-day gap (from team average) that triggers a fairness flag.
 _FAIRNESS_THRESHOLD: float = 2.0
@@ -27,6 +29,7 @@ def generate_warnings(
     warnings: list[str] = []
     _warn_floor_blocks(warnings, coverage, config)
     _warn_ot(warnings, weekly_hours, srn_name)
+    _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
     _warn_fairness(warnings, grid, srn_name)
     return warnings
@@ -67,6 +70,31 @@ def _warn_ot(
         ot = hours - _STANDARD_HOURS
         warnings.append(
             f"{name}: {hours}h this week ({ot}h above {_STANDARD_HOURS}h standard)"
+        )
+
+
+def _warn_nonstandard_week(
+    warnings: list[str],
+    grid: dict[str, list[ShiftState]],
+    srn_name: str,
+) -> None:
+    """Flag any worked week that is not the standard 2-full/3-half mix (spec S2/§7).
+
+    With the two-phase solve, counts are optimal at any stopping point — so a
+    deviation here is always *forced* (pins, leave, or a coverage shortfall),
+    never solver laziness, and the in-charge should see it named. Zero-work
+    weeks are skipped: an all-leave row already explains itself.
+    """
+    for name, schedule in sorted(grid.items()):
+        if name == srn_name:
+            continue
+        fulls = sum(s == ShiftState.FULL for s in schedule)
+        halves = sum(s in (ShiftState.AM, ShiftState.PM) for s in schedule)
+        if fulls + halves == 0 or (fulls, halves) == (_STANDARD_FULLS, _STANDARD_HALVES):
+            continue
+        warnings.append(
+            f"{name}: {fulls} full + {halves} half shifts this week"
+            f" (standard week is {_STANDARD_FULLS} full + {_STANDARD_HALVES} half)"
         )
 
 

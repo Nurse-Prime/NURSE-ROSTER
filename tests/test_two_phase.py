@@ -12,8 +12,10 @@ that value is locked in as a hard bound while phase B polishes the rest. These
 tests starve the solver on purpose and assert the counts still come out right.
 """
 
+from ortools.sat.python import cp_model
+
 from engine.model import InfeasibleResult, Nurse, Rank, RosterOutput
-from engine.solver import solve_week
+from engine.solver import _quality_note, solve_week
 from tests.conftest import make_input
 from tests.test_spread import july5_input
 
@@ -52,3 +54,43 @@ def test_starved_solver_still_reports_infeasibility() -> None:
     )
     assert isinstance(result, InfeasibleResult)
     assert result.failing_constraint == "H3"
+
+
+# ---------------------------------------------------------------------------
+# The solve-quality note — transparency about a cut-short search (spec §7).
+# Replaces the old objective-gap warning, whose "meaningful gap" heuristic
+# fired even on healthy solves (the bound stays loose long after the solution
+# is optimal) — phase statuses are the sharp signal the two-phase design buys.
+# ---------------------------------------------------------------------------
+
+
+def test_quality_note_silent_when_counts_are_proven() -> None:
+    """Phase A OPTIMAL is the normal case — no note, even if phase B only
+    reached FEASIBLE (full-objective optimality is rarely *proven* in time;
+    that gap is polish, and reporting it every week would cry wolf)."""
+    assert _quality_note(cp_model.OPTIMAL, cp_model.OPTIMAL) is None
+    assert _quality_note(cp_model.OPTIMAL, cp_model.FEASIBLE) is None
+
+
+def test_quality_note_flags_unproven_counts() -> None:
+    """Phase A stopping at FEASIBLE means the counts tier itself is best-effort."""
+    note = _quality_note(cp_model.FEASIBLE, cp_model.FEASIBLE)
+    assert note is not None
+    assert "legal" in note  # reassures the nurse the roster still holds
+
+
+def test_quality_note_flags_unpolished_arrangement() -> None:
+    """Phase B UNKNOWN means the returned roster is phase A's — unpolished."""
+    note = _quality_note(cp_model.OPTIMAL, cp_model.UNKNOWN)
+    assert note is not None
+    assert "legal" in note
+
+
+def test_quality_note_is_none_on_a_healthy_solve() -> None:
+    """A comfortable week on a fast machine carries no note at all."""
+    nurses = [Nurse("RN_1", Rank.RN), Nurse("RN_2", Rank.RN)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 5)
+    ]
+    result = solve_week(make_input(nurses))
+    assert isinstance(result, RosterOutput)
+    assert result.quality_note is None

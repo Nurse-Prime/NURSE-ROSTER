@@ -317,24 +317,32 @@ def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
     return streak
 
 
-def _quality_warning(
-    status: CpSolverStatus, objective: float, bound: float
+def _quality_note(
+    status_a: CpSolverStatus, status_b: CpSolverStatus
 ) -> str | None:
-    """An advisory when the solver stopped at the time limit with real slack left.
+    """A transient note when the search was cut short in a way that matters.
 
-    FEASIBLE (not OPTIMAL) means "best found so far, not proven best". Every hard
-    rule still holds — only soft polish can be on the table. Warn only when the
-    objective gap is at least one S2 unit (a weekly-count or coverage-relevant
-    amount); smaller gaps are cosmetic and would cry wolf on every solve.
+    The phase statuses are the sharp signal the two-phase design buys — the old
+    objective-gap heuristic fired even on healthy solves, because CP-SAT's bound
+    stays loose long after the incumbent is optimal. Phase A OPTIMAL means the
+    coverage + counts tier is *proven* best, so a phase B that merely ran out of
+    proving time (FEASIBLE) is polish, not substance: stay silent rather than
+    cry wolf on every week. Every roster this note rides on is already legal.
     """
-    if status != cp_model.FEASIBLE:
-        return None
-    if objective - bound < 200:  # one S2 unit — see engine/objective.py weights
-        return None
-    return (
-        "The solver ran out of time polishing this week. The roster is legal and "
-        "every hard rule holds; generating again may improve the arrangement."
-    )
+    if status_a == cp_model.FEASIBLE:
+        return (
+            "The solver ran out of time improving this week's coverage and "
+            "weekly counts. The roster is legal and every hard rule holds; "
+            "generating again may find fairer counts."
+        )
+    if status_b == cp_model.UNKNOWN:
+        return (
+            "The solver ran out of time arranging this week's shifts. The "
+            "roster is legal, every hard rule holds, and coverage and weekly "
+            "counts are already as good as they can be; generating again may "
+            "improve the arrangement."
+        )
+    return None
 
 
 def _extract_solution(
@@ -445,11 +453,6 @@ def _extract_solution(
         )
 
     warnings = generate_warnings(grid, weekly_hours, coverage, config, srn_name)
-    quality = _quality_warning(
-        status_b, solver.objective_value, solver.best_objective_bound
-    )
-    if quality is not None:
-        warnings.append(quality)
 
     return RosterOutput(
         week_start=week_start,
@@ -458,4 +461,5 @@ def _extract_solution(
         ending_streak=ending_streak,
         coverage=coverage,
         warnings=warnings,
+        quality_note=_quality_note(status_a, status_b),
     )

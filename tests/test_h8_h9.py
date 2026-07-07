@@ -9,8 +9,6 @@ proves the engine refuses rather than bends (the core trust guarantee).
 
 import datetime
 
-from ortools.sat.python import cp_model
-
 from engine.config import FacilityConfig
 from engine.model import (
     DayOffRequest,
@@ -22,7 +20,7 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
-from engine.solver import _quality_warning, solve_week
+from engine.solver import solve_week
 from tests.conftest import TEST_WEEK_START, make_input
 
 # Any non-working state counts as "off" for H8: engine rest, requested rest,
@@ -173,26 +171,6 @@ def test_h9_seam_makes_impossible_week_infeasible(
         "every nurse ended Saturday on a 7-7 and Sunday needs one — "
         "the engine must declare the week infeasible, not violate H9"
     )
-
-
-# ---------------------------------------------------------------------------
-# Timeout transparency — the quality warning
-# ---------------------------------------------------------------------------
-
-
-def test_quality_warning_silent_when_optimal() -> None:
-    assert _quality_warning(cp_model.OPTIMAL, 5000.0, 0.0) is None
-
-
-def test_quality_warning_silent_on_cosmetic_gap() -> None:
-    # A gap below one S2 unit (200) is polish, not substance — stay quiet.
-    assert _quality_warning(cp_model.FEASIBLE, 150.0, 0.0) is None
-
-
-def test_quality_warning_fires_on_meaningful_gap() -> None:
-    warning = _quality_warning(cp_model.FEASIBLE, 900.0, 100.0)
-    assert warning is not None
-    assert "legal" in warning  # reassures the nurse the roster still holds
 
 
 # ---------------------------------------------------------------------------
