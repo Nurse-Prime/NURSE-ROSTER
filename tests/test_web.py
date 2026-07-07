@@ -223,7 +223,7 @@ def test_landing_page_for_logged_out_visitor(db: str) -> None:
     resp = app.test_client().get("/")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "who works every weekend" in body  # the fairness hook (English default)
+    assert "weekend arguments end here" in body  # the hook (English default)
     assert "Create your free account" in body  # signup CTA, not a quiz
     assert "application/ld+json" in body  # structured data for search engines
     assert '<meta name="robots" content="index, follow"' in body

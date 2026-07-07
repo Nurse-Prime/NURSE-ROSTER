@@ -1,21 +1,29 @@
-/* Public landing page (2026-07 facelift).
-   The hero stages the PRODUCT, not a poster photo: headline + one action on
-   the left, and a live roster card on the right that assembles itself cell by
-   cell — the exact artifact a nurse-in-charge gets. The founder portrait moved
-   to the credibility section, framed on a tinted panel where it reads as a
-   real person, not a cut-out floating on a colour it clashes with.
+/* Public landing page (2026-07 premium pass).
+   The page runs as full-bleed bands — deep teal stage, light paper, sunken
+   ledger, light again, then back to the stage — instead of rounded boxes
+   floating on grey. One serif voice at true display scale carries the brand;
+   the product's own roster grid (assembling itself, standing in front of the
+   paper register it retires) is the only imagery the hero needs.
    Everything reads from the theme tokens in style.css (--stage, --on-stage,
    --color-primary…), so all three themes restyle this page with no edits. */
 
 :root {
-  --landing-max: 1140px;
+  --landing-max: 1200px;
 }
 
-.landing {
-  padding-bottom: var(--space-16);
-}
+/* The landing owns the full viewport width; sections centre their own
+   content through .shell. The body itself paints stage-deep so the hero
+   runs to the very top edge and phone overscroll stays on the stage. */
 main:has(.landing) {
-  max-width: var(--landing-max);
+  max-width: none;
+  padding: 0;
+}
+body:has(.landing) {
+  background: var(--stage-deep);
+}
+.landing .shell {
+  width: min(var(--landing-max), 100% - clamp(2rem, 6vw, 4rem));
+  margin-inline: auto;
 }
 
 /* =========================================================================
@@ -127,21 +135,18 @@ main:has(.landing) {
   box-shadow: var(--shadow-2);
 }
 .btn-lg {
-  min-height: 56px;
-  padding: 1rem 1.9rem;
-  font-size: 1.05rem;
+  min-height: 60px;
+  padding: 1.05rem 2.1rem;
+  font-size: 1.08rem;
 }
 
-/* Section rhythm — generous and deliberate. */
-.landing section {
-  padding: clamp(var(--space-12), 8vw, var(--space-16)) 0;
-}
+/* Display voice — one serif at real scale, tight and confident. */
 .landing h2 {
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: clamp(1.7rem, 4.2vw, 2.35rem);
-  line-height: 1.1;
-  letter-spacing: -0.022em;
+  font-size: clamp(2.1rem, 4.6vw, 3.3rem);
+  line-height: 1.05;
+  letter-spacing: -0.028em;
   color: var(--color-ink);
   text-wrap: balance;
   margin: 0 0 var(--space-8);
@@ -152,56 +157,56 @@ main:has(.landing) {
 }
 
 /* =========================================================================
-   ① Hero — the deep brand stage. Serif promise + one action on the left,
-   the finished roster assembling itself on the right.
+   ① Hero — the full-bleed stage. Display promise left, the product proving
+   itself right, and the facts row grounding it all.
    ========================================================================= */
 .hero {
-  position: relative;
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 0;
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-3);
-  margin-top: var(--space-6);
+  /* Pull up under the sticky topbar so the stage runs from the very top.
+     overflow: clip lets the paper sheet bleed off the edge by design without
+     ever creating a horizontal scrollbar. */
+  overflow: clip;
+  margin-top: calc(-1 * (var(--space-3) + 62px));
+  padding-top: calc(var(--space-3) + 62px + clamp(var(--space-8), 6vw, var(--space-16)));
+  padding-bottom: clamp(var(--space-8), 5vw, var(--space-12));
   color: var(--on-stage);
   background:
-    radial-gradient(70% 90% at 85% 0%, var(--color-accent-tint) 0%, transparent 55%),
-    linear-gradient(168deg, var(--stage) 0%, var(--stage-deep) 92%);
+    radial-gradient(56% 72% at 88% -4%, var(--color-accent-tint) 0%, transparent 60%),
+    radial-gradient(40% 52% at -6% 104%, rgb(255 255 255 / 0.05) 0%, transparent 62%),
+    linear-gradient(166deg, var(--stage) 0%, var(--stage-deep) 90%);
 }
-@media (min-width: 920px) {
-  .hero {
-    grid-template-columns: 1.04fr 0.96fr;
-    align-items: center;
+.hero-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: clamp(var(--space-8), 5vw, var(--space-12));
+  align-items: center;
+}
+@media (min-width: 980px) {
+  .hero-grid {
+    grid-template-columns: 1.02fr 0.98fr;
   }
 }
 
 .hero-panel {
-  position: relative;
-  z-index: 2;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding: clamp(var(--space-8), 5vw, var(--space-16));
+  padding-block: clamp(var(--space-4), 3vw, var(--space-10));
 }
 
-/* One kicker on the whole page — the audience line. Quiet, not a chip.
-   Written as `.landing p.hero-kicker` so it outranks the `.landing p` default
-   (which would otherwise paint it dark ink on the dark stage). */
+/* One kicker on the whole page — the audience line. Quiet, not a chip. */
 .landing p.hero-kicker {
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  margin: 0 0 var(--space-5);
-  font-size: 0.88rem;
+  margin: 0 0 var(--space-6);
+  font-size: 0.92rem;
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--on-stage-muted);
 }
 .landing p.hero-kicker::before {
   content: "";
-  width: 22px;
+  width: 26px;
   height: 2px;
   flex-shrink: 0;
   background: var(--color-accent);
@@ -210,20 +215,21 @@ main:has(.landing) {
 .hero-panel h1 {
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: clamp(1.75rem, 4.6vw, 3.05rem);
-  line-height: 1.08;
-  letter-spacing: -0.025em;
+  font-size: clamp(2.7rem, 6.2vw, 5rem);
+  line-height: 1.03;
+  letter-spacing: -0.034em;
   color: var(--on-stage);
   text-wrap: balance;
   overflow-wrap: break-word;
-  margin: 0 0 var(--space-5);
+  margin: 0 0 var(--space-6);
+  max-width: 13ch;
 }
 .hero-sub {
-  font-size: clamp(1.02rem, 1.4vw, 1.16rem);
-  line-height: 1.55;
+  font-size: clamp(1.06rem, 1.5vw, 1.22rem);
+  line-height: 1.62;
   color: var(--on-stage-muted) !important;
   margin: 0 0 var(--space-8);
-  max-width: 46ch;
+  max-width: 50ch;
 }
 
 .hero-cta {
@@ -239,12 +245,12 @@ main:has(.landing) {
   color: var(--stage);
   border: none;
   font-weight: 800;
-  box-shadow: var(--shadow-1);
+  box-shadow: var(--shadow-2);
 }
 .hero-go:hover {
   background: #ffffff;
   transform: translateY(-1px);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-3);
 }
 .hero-signin-link {
   display: inline-flex;
@@ -269,7 +275,7 @@ main:has(.landing) {
   align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-6);
-  font-size: 0.92rem;
+  font-size: 0.94rem;
   color: var(--on-stage-muted) !important;
 }
 .hero-note .icon {
@@ -277,40 +283,70 @@ main:has(.landing) {
   flex-shrink: 0;
 }
 
-/* --- The proof card: the real weekly output, assembling itself. ---------- */
+/* --- The proof composition: crisp digital week in front, the old paper
+   register fading behind it. The whole story in one picture. -------------- */
 .hero-proof {
   position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 clamp(var(--space-5), 4vw, var(--space-12))
-    clamp(var(--space-8), 5vw, var(--space-12));
+  padding-block: clamp(var(--space-6), 3vw, var(--space-10));
 }
-@media (min-width: 920px) {
-  .hero-proof {
-    padding-top: clamp(var(--space-8), 5vw, var(--space-12));
-  }
-}
-/* A soft accent glow grounds the card on the stage. */
-.hero-proof::before {
-  content: "";
+
+/* The retired paper register: a ruled sheet, pencil rows, one red-pen
+   correction — abstract enough to stay quiet, concrete enough to read. */
+.paper-sheet {
   position: absolute;
   z-index: 0;
-  inset: 10% 6%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, var(--color-accent-tint), transparent 78%);
+  width: min(440px, 84%);
+  aspect-ratio: 4 / 3;
+  top: -7%;
+  right: -3%;
+  transform: rotate(6.5deg);
+  border-radius: 6px;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 34px,
+      rgb(38 33 30 / 0.12) 34px 35px
+    ),
+    #f3eede;
+  box-shadow: 0 14px 34px rgb(0 0 0 / 0.35);
+  opacity: 0.78;
+}
+.paper-line {
+  position: absolute;
+  left: 8%;
+  height: 8px;
+  border-radius: 4px;
+  background: rgb(38 33 30 / 0.22);
+}
+.paper-line.l1 { top: 12%; width: 38%; }
+.paper-line.l2 { top: 27%; width: 56%; }
+.paper-line.l3 { top: 42%; width: 47%; }
+.paper-line.l4 { top: 57%; width: 60%; }
+.paper-line.l5 { top: 72%; width: 33%; }
+.paper-red {
+  position: absolute;
+  top: 39%;
+  left: 52%;
+  width: 30%;
+  height: 14px;
+  border-radius: 50% 40% 55% 45% / 90% 80% 100% 70%;
+  border-bottom: 3px solid rgb(212 76 71 / 0.75);
+  transform: rotate(-4deg);
 }
 
 .proof-card {
   position: relative;
   z-index: 1;
   margin: 0;
-  width: min(470px, 100%);
+  width: min(560px, 100%);
   background: var(--color-surface);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-3);
-  padding: var(--space-4);
+  box-shadow: 0 24px 60px rgb(0 0 0 / 0.38);
+  padding: var(--space-5);
+  transform: rotate(-1.4deg);
 }
 .proof-head {
   display: flex;
@@ -326,11 +362,11 @@ main:has(.landing) {
   gap: 5px;
   color: var(--color-primary);
   font-weight: 800;
-  font-size: 0.82rem;
+  font-size: 0.86rem;
 }
 .proof-week {
   margin-left: auto;
-  font-size: 0.74rem;
+  font-size: 0.78rem;
   font-weight: 700;
   color: var(--color-ink-muted);
   font-variant-numeric: tabular-nums;
@@ -340,22 +376,22 @@ main:has(.landing) {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 8px;
+  padding: 4px 9px;
   border-radius: 999px;
   background: var(--color-success-bg);
   color: var(--color-success-ink);
-  font-size: 0.66rem;
+  font-size: 0.7rem;
   font-weight: 800;
   letter-spacing: 0.02em;
 }
 
 .mr-grid {
   display: grid;
-  grid-template-columns: minmax(3.6rem, 4.4rem) repeat(7, 1fr);
-  gap: 3px;
+  grid-template-columns: minmax(3.9rem, 5rem) repeat(7, 1fr);
+  gap: 4px;
   align-items: stretch;
   text-align: left;
-  font-size: 0.68rem;
+  font-size: 0.74rem;
 }
 .mr-day {
   text-align: center;
@@ -380,7 +416,7 @@ main:has(.landing) {
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 26px;
+  min-height: 31px;
   min-width: 0;
   border-radius: 6px;
   font-weight: 800;
@@ -400,7 +436,7 @@ main:has(.landing) {
   padding-top: var(--space-3);
   border-top: 1px solid var(--border-subtle);
   color: var(--color-ink-muted);
-  font-size: 0.64rem;
+  font-size: 0.68rem;
   font-weight: 700;
 }
 .mr-legend span {
@@ -418,10 +454,37 @@ main:has(.landing) {
   border: 1px solid var(--color-border);
 }
 
+/* --- The facts row: quiet, true, and doing the logo strip's job. --------- */
+.hero-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-6);
+  margin-top: clamp(var(--space-6), 4vw, var(--space-10));
+  padding-top: var(--space-5);
+  border-top: 1px solid rgb(255 255 255 / 0.16);
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--on-stage-muted);
+}
+.hero-facts span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.hero-facts span + span::before {
+  content: "·";
+  margin-right: var(--space-4);
+  color: var(--color-accent);
+  font-weight: 800;
+}
+
 /* =========================================================================
-   ② How it works — a real 3-step sequence (the one numbered list the page
-   earns). Editorial columns under a shared hairline, serif numerals.
+   ② How it works — three numbered columns under shared hairlines.
    ========================================================================= */
+.how {
+  padding-block: clamp(var(--space-12), 9vw, 7.5rem);
+  background: var(--color-bg);
+}
 .how-steps {
   list-style: none;
   margin: 0;
@@ -432,7 +495,7 @@ main:has(.landing) {
 @media (min-width: 760px) {
   .how-steps {
     grid-template-columns: repeat(3, 1fr);
-    gap: var(--space-8);
+    gap: var(--space-10);
   }
 }
 .how-steps li {
@@ -444,7 +507,7 @@ main:has(.landing) {
   display: block;
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 1.9rem;
+  font-size: 2.4rem;
   line-height: 1;
   color: var(--color-primary);
   font-variant-numeric: tabular-nums;
@@ -454,89 +517,167 @@ main:has(.landing) {
   margin: 0 0 var(--space-2);
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 1.25rem;
-  letter-spacing: -0.01em;
+  font-size: 1.4rem;
+  letter-spacing: -0.014em;
   color: var(--color-ink);
 }
 .how-steps p {
   margin: 0;
   max-width: 34ch;
+  font-size: 1.02rem;
 }
 
 /* =========================================================================
-   ③ Value — three claims on a sunken band that breaks the page's white run.
-   Typographic: a small inline mark, a serif claim, a plain answer. No chips.
+   ③ The rules ledger — specific guarantees, each demonstrated in the
+   roster's own cell vocabulary, separated by working hairlines.
    ========================================================================= */
-.features {
+.rules {
+  padding-block: clamp(var(--space-12), 9vw, 7.5rem);
   background: var(--color-sunken);
-  border-radius: var(--radius-xl);
-  padding: clamp(var(--space-8), 6vw, var(--space-12)) !important;
-  margin: var(--space-8) 0;
 }
-.feature-grid {
+.rules h2 {
+  margin-bottom: var(--space-4);
+}
+.rules-intro {
+  font-size: 1.1rem;
+  max-width: 52ch;
+  margin: 0 0 clamp(var(--space-8), 5vw, var(--space-12));
+}
+.rules-ledger {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rule {
   display: grid;
   grid-template-columns: 1fr;
-  gap: var(--space-8);
-}
-@media (min-width: 760px) {
-  .feature-grid {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 0;
-  }
-  .feature {
-    padding: 0 var(--space-8);
-  }
-  .feature + .feature {
-    border-left: 1px solid var(--color-border);
-  }
-  .feature:first-child {
-    padding-left: 0;
-  }
-  .feature:last-child {
-    padding-right: 0;
-  }
-}
-.feature h3 {
-  display: flex;
+  gap: var(--space-4) var(--space-10);
   align-items: center;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-3);
+  padding-block: clamp(var(--space-6), 3.5vw, var(--space-8));
+  border-top: 1px solid var(--border-strong);
+}
+.rule:last-child {
+  border-bottom: 1px solid var(--border-strong);
+}
+@media (min-width: 860px) {
+  .rule {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  }
+  .rule-viz {
+    justify-content: flex-end;
+  }
+}
+.rule-copy h3 {
+  margin: 0 0 var(--space-2);
   font-family: var(--font-serif);
   font-weight: 600;
-  font-size: 1.3rem;
+  font-size: clamp(1.4rem, 2.4vw, 1.85rem);
+  letter-spacing: -0.02em;
   color: var(--color-ink);
-  letter-spacing: -0.012em;
+  text-wrap: balance;
 }
-.feature h3 .icon {
-  color: var(--color-primary);
-}
-.feature p {
+.rule-copy p {
   margin: 0;
-  max-width: 38ch;
+  max-width: 52ch;
+  font-size: 1.02rem;
+}
+.rule-viz {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+.rv-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  min-height: 38px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  line-height: 1.25;
+}
+.rv-cell b {
+  font-size: 0.62rem;
+  font-weight: 700;
+  color: inherit;
+  opacity: 0.66;
+  text-transform: uppercase;
+}
+.rv-rest {
+  background: var(--color-surface);
+  border: 1.5px dashed var(--border-strong);
+  color: var(--color-ink-muted);
+}
+.rv-rn {
+  background: var(--color-primary-tint);
+  color: var(--color-primary-press);
+  min-width: 40px;
+}
+.rv-sun {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink);
+}
+.rv-sun b {
+  color: var(--color-primary);
+  opacity: 1;
+}
+.rv-pair {
+  display: inline-flex;
+  gap: 0;
+  border-radius: 9px;
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}
+.rv-pair .rv-cell:first-child {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+  border-right-width: 0;
+}
+.rv-pair .rv-cell:last-child {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.rv-flag {
+  display: inline-flex;
+  align-items: center;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: var(--color-warn-bg);
+  color: var(--color-warn-ink);
+  font-size: 0.92rem;
+  font-weight: 700;
 }
 
 /* =========================================================================
-   ④ Credibility — the real builder beside the law. The portrait stands on a
-   tinted panel: the panel's bottom edge is the intentional crop line, and a
-   soft floor shadow grounds the figure in every theme.
+   ④ Credibility — the real builder beside the law.
    ========================================================================= */
+.credibility {
+  padding-block: clamp(var(--space-12), 9vw, 7.5rem);
+  background: var(--color-bg);
+}
 .cred-layout {
   display: grid;
   grid-template-columns: 1fr;
   gap: var(--space-8);
   align-items: center;
 }
-@media (min-width: 820px) {
+@media (min-width: 860px) {
   .cred-layout {
-    grid-template-columns: 0.8fr 1.2fr;
-    gap: var(--space-12);
+    grid-template-columns: 0.78fr 1.22fr;
+    gap: clamp(var(--space-10), 6vw, var(--space-16));
   }
 }
 .cred-figure {
   position: relative;
   margin: 0;
   width: 100%;
-  max-width: 440px; /* stacked layouts: a portrait, not a billboard */
+  max-width: 430px;
   margin-inline: auto;
   aspect-ratio: 4 / 5;
   display: flex;
@@ -571,11 +712,11 @@ main:has(.landing) {
   object-position: bottom center;
 }
 .cred-card h2 {
-  margin: 0 0 var(--space-4);
+  margin: 0 0 var(--space-5);
 }
 .cred-card p {
-  font-size: 1.06rem;
-  max-width: 56ch;
+  font-size: 1.1rem;
+  max-width: 58ch;
 }
 .cred-builtby {
   display: flex;
@@ -585,46 +726,109 @@ main:has(.landing) {
   padding-top: var(--space-6);
   border-top: 1px solid var(--color-border);
   font-weight: 700;
-  font-size: 1.02rem;
+  font-size: 1.04rem;
   color: var(--color-ink) !important;
 }
 .cred-builtby::before {
   content: "";
-  width: 22px;
+  width: 26px;
   height: 2px;
   flex-shrink: 0;
   background: var(--color-accent);
 }
 
 /* =========================================================================
-   ⑤ Final call to action — the closing stage band.
+   ⑤ FAQ — native details, generous targets, one open by default.
+   ========================================================================= */
+.faq {
+  padding-block: clamp(var(--space-12), 9vw, 7.5rem);
+  background: var(--color-bg);
+}
+.faq-shell {
+  max-width: 760px;
+}
+.faq h2 {
+  margin-bottom: var(--space-8);
+}
+.faq-item {
+  border-top: 1px solid var(--border-strong);
+}
+.faq-item:last-of-type {
+  border-bottom: 1px solid var(--border-strong);
+}
+.faq-item summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--tap-min);
+  padding-block: var(--space-5);
+  cursor: pointer;
+  list-style: none;
+  font-weight: 700;
+  font-size: 1.12rem;
+  color: var(--color-ink);
+}
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+.faq-item summary:hover {
+  color: var(--color-primary);
+}
+.faq-mark {
+  position: relative;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+}
+.faq-mark::before,
+.faq-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: var(--color-primary);
+  border-radius: 2px;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+.faq-mark::before {
+  width: 18px;
+  height: 2.5px;
+}
+.faq-mark::after {
+  width: 2.5px;
+  height: 18px;
+}
+.faq-item[open] .faq-mark::after {
+  transform: rotate(90deg);
+}
+.faq-item p {
+  margin: 0;
+  padding: 0 0 var(--space-6);
+  max-width: 60ch;
+  font-size: 1.04rem;
+}
+
+/* =========================================================================
+   ⑥ Closing stage — the page ends where it began.
    ========================================================================= */
 .final-cta {
   text-align: center;
+  color: var(--on-stage);
   background:
-    radial-gradient(120% 160% at 50% 0%, var(--stage) 0%, var(--stage-deep) 100%);
-  border-radius: var(--radius-xl);
-  margin-top: var(--space-8);
-  padding: clamp(var(--space-12), 9vw, var(--space-16)) var(--space-6) !important;
-  box-shadow: var(--shadow-2);
+    radial-gradient(110% 140% at 50% 0%, var(--stage) 0%, var(--stage-deep) 100%);
+  padding-top: clamp(var(--space-16), 12vw, 9rem);
+}
+.final-cta .hero-go {
+  display: inline-flex;
+  width: auto;
 }
 .final-cta h2 {
   color: var(--on-stage);
   margin: 0 auto var(--space-8);
-  max-width: 20ch;
-  font-size: clamp(1.8rem, 4.4vw, 2.5rem);
-}
-.final-cta .btn-primary {
-  display: inline-flex;
-  width: auto;
-  background: var(--on-stage);
-  color: var(--stage);
-  font-weight: 800;
-  box-shadow: var(--shadow-1);
-}
-.final-cta .btn-primary:hover {
-  background: #ffffff;
-  box-shadow: var(--shadow-2);
+  max-width: 16ch;
+  font-size: clamp(2.4rem, 5.6vw, 4.2rem);
+  letter-spacing: -0.032em;
 }
 .final-note {
   margin: var(--space-6) auto 0;
@@ -633,36 +837,45 @@ main:has(.landing) {
   max-width: 44ch;
 }
 
-/* =========================================================================
-   Footer
-   ========================================================================= */
+/* Footer — on the same dark band. */
 .landing-footer {
-  padding: var(--space-12) 0 var(--space-2);
-  text-align: center;
-  color: var(--color-ink-muted);
+  margin-top: clamp(var(--space-12), 9vw, var(--space-16));
+  border-top: 1px solid rgb(255 255 255 / 0.14);
+  padding-block: var(--space-6);
   font-size: 0.9rem;
-  border-top: 1px solid var(--border-subtle);
+  color: var(--on-stage-muted);
+}
+.landing-footer-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  text-align: left;
+}
+.landing-footer p {
+  margin: 0;
+  color: var(--on-stage-muted);
 }
 .landing-footer-links {
   display: flex;
-  justify-content: center;
-  gap: var(--space-4);
-  margin-top: var(--space-2);
+  gap: var(--space-5);
 }
 .landing-footer-links a {
-  color: var(--color-ink-muted);
+  color: var(--on-stage);
   text-decoration: none;
 }
 .landing-footer-links a:hover {
-  color: var(--color-ink);
   text-decoration: underline;
 }
 
 /* =========================================================================
-   Motion. Two moves, both meaningful:
-   1. The hero copy rises in once (an already-visible default under reduce).
+   Motion. Three moves, all meaningful:
+   1. The hero copy rises in once.
    2. The roster assembles cell by cell — the product doing its actual job —
       and the "legal" verdict lands only after the last cell.
+   3. Each ledger rule lifts in as it enters the viewport (observer adds the
+      class; the default state is fully visible, so no JS = no loss).
    ========================================================================= */
 @media (prefers-reduced-motion: no-preference) {
   .hero-panel > * {
@@ -679,11 +892,18 @@ main:has(.landing) {
   }
 
   .proof-card {
-    animation: proof-in 0.6s 0.25s var(--ease-out) backwards;
+    animation: proof-in 0.7s 0.25s var(--ease-out) backwards;
   }
   @keyframes proof-in {
-    from { opacity: 0; transform: translateY(16px); }
-    to { opacity: 1; transform: translateY(0); }
+    from { opacity: 0; transform: rotate(-1.4deg) translateY(18px); }
+    to { opacity: 1; transform: rotate(-1.4deg) translateY(0); }
+  }
+  .paper-sheet {
+    animation: paper-in 0.9s 0.15s var(--ease-out) backwards;
+  }
+  @keyframes paper-in {
+    from { opacity: 0; transform: rotate(7deg) translateY(10px); }
+    to { opacity: 0.78; transform: rotate(6.5deg) translateY(0); }
   }
 
   /* Each cell pops in on its own beat; --d is set per cell in the template
@@ -704,6 +924,14 @@ main:has(.landing) {
   @keyframes legal-in {
     from { opacity: 0; transform: scale(0.7); }
     to { opacity: 1; transform: scale(1); }
+  }
+
+  .rule.is-in {
+    animation: rule-in 0.55s var(--ease-out) backwards;
+  }
+  @keyframes rule-in {
+    from { opacity: 0; transform: translateY(14px); }
+    to { opacity: 1; transform: translateY(0); }
   }
 }
 
@@ -740,16 +968,38 @@ main:has(.landing) {
   }
 
   .hero {
-    margin-top: var(--space-4);
-  }
-  .hero-panel {
-    padding: var(--space-8) var(--space-5) var(--space-6);
-  }
-  .hero-proof {
-    padding: 0 var(--space-4) var(--space-6);
+    margin-top: calc(-1 * (var(--space-2) + 54px));
+    padding-top: calc(var(--space-2) + 54px + var(--space-8));
   }
   .proof-card {
     padding: var(--space-3);
+    transform: none;
+  }
+  .paper-sheet {
+    top: -3%;
+    right: -4%;
+    width: 72%;
+  }
+  .mr-grid {
+    font-size: 0.66rem;
+  }
+  .mr-cell {
+    min-height: 27px;
+  }
+  .hero-facts {
+    gap: var(--space-2) var(--space-4);
+    font-size: 0.84rem;
+  }
+  .hero-facts span + span::before {
+    margin-right: var(--space-3);
+  }
+  .rule-viz {
+    justify-content: flex-start;
+  }
+  .rv-cell {
+    min-width: 40px;
+    min-height: 34px;
+    font-size: 0.7rem;
   }
 }
 
@@ -766,7 +1016,18 @@ main:has(.landing) {
   .hero-signin-link {
     justify-content: center;
   }
-  .final-cta .btn-primary {
-    width: 100%;
+  .final-cta .hero-go {
+    width: min(100%, 340px);
+  }
+  .landing-footer-inner {
+    flex-direction: column;
+    text-align: center;
+  }
+}
+
+/* Reduced motion: the proof card still sits at its resting angle. */
+@media (prefers-reduced-motion: reduce) {
+  .proof-card {
+    transform: rotate(-1.4deg);
   }
 }

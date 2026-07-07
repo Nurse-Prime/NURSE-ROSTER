@@ -23,7 +23,20 @@
    Each theme must keep: white-on-primary ≥ 4.5:1, primary-on-bg ≥ 4.5:1.
    ========================================================================== */
 
-@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400..600&display=swap');
+/* Self-hosted brand serif. The old Google-Fonts @import was silently BLOCKED
+   by our own CSP (style-src 'self') — production rendered fallback Georgia
+   from the day the policy shipped. Self-hosting fixes that, keeps every byte
+   on our origin (weak-connection audience, offline PWA), and needs no CSP
+   change. Variable file: opsz 8–60, wght 400–600, latin subset. */
+@font-face {
+  font-family: 'Source Serif 4';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('fonts/source-serif-4-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+2000-206F, U+20AC, U+2122, U+2212, U+FEFF, U+FFFD;
+}
 
 /* ===========================================================================
    Design tokens. Primitives → semantic roles → legacy aliases. Raw hex never

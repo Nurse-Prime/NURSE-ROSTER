@@ -51,14 +51,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- public landing page (Afrikaans is a first draft to be corrected) ---
     "landing.hero.title": {
-        "en": (
-            "Tired of the arguments over who works every weekend — no matter how "
-            "fair you try to be?"
-        ),
-        "af": (
-            "Moeg vir die rusies oor wie elke naweek werk — maak nie saak hoe "
-            "billik jy probeer wees nie?"
-        ),
+        "en": "The weekend arguments end here.",
+        "af": "Die naweek-rusies eindig hier.",
     },
     "landing.hero.subtitle": {
         "en": (
@@ -90,55 +84,174 @@ _CATALOG: dict[str, dict[str, str]] = {
             "MoHSS-gesondheidsfasiliteite."
         ),
     },
-    "landing.value.title": {
-        "en": "Off-On Duty measures and improves three things",
-        "af": "Off-On Duty meet en verbeter drie dinge",
-    },
-    "landing.value.fair.title": {
-        "en": "Fairness, settled",
-        "af": "Billikheid, opgelos",
-    },
-    "landing.value.fair.body": {
-        "en": (
-            "Weekends, Sundays and total hours are spread evenly across your team "
-            "— so the same people aren't always stuck with the hard shifts, and "
-            "the arguments stop."
-        ),
-        "af": (
-            "Naweke, Sondae en totale ure word eweredig oor jou span versprei — "
-            "sodat dieselfde mense nie altyd met die moeilike skofte sit nie, en "
-            "die rusies ophou."
-        ),
-    },
     "landing.value.legal.title": {"en": "Always legal", "af": "Altyd wettig"},
-    "landing.value.legal.body": {
+    # --- hero fact strip (the social-proof line: real law, real ward) ---
+    "landing.fact.law": {
+        "en": "Namibian Labour Act 11 of 2007",
+        "af": "Namibiese Arbeidswet 11 van 2007",
+    },
+    "landing.fact.ward": {
+        "en": "Built inside a working MoHSS ward",
+        "af": "Gebou binne 'n werkende MoHSS-saal",  # review
+    },
+    "landing.fact.lang": {
+        "en": "English & Afrikaans",
+        "af": "Engels & Afrikaans",
+    },
+    "landing.fact.phone": {
+        "en": "Works on any phone",
+        "af": "Werk op enige foon",
+    },
+    # --- the rules ledger (replaces the old three-claim band) ---
+    "landing.rules.title": {
+        "en": "The rules it never breaks",
+        "af": "Die reëls wat dit nooit breek nie",
+    },
+    "landing.rules.intro": {
         "en": (
-            "Never breaks the Labour Act. Maximum hours, rest days, and at least "
-            "one registered nurse on every shift are guaranteed — including the "
-            "seam between weeks, where the illegal 8–9-day streaks usually slip "
-            "in."
+            "Every roster is checked against the law before you ever see it. "
+            "These aren't promises — they're mathematics."
         ),
         "af": (
-            "Breek nooit die Arbeidswet nie. Maksimum ure, rusdae, en ten minste "
-            "een geregistreerde verpleegkundige op elke skof is gewaarborg — "
-            "insluitend die naat tussen weke, waar die onwettige 8–9-dae-rye "
-            "gewoonlik inglip."
+            "Elke rooster word teen die wet gekontroleer voordat jy dit ooit "
+            "sien. Dit is nie beloftes nie — dit is wiskunde."  # review
         ),
     },
-    "landing.value.time.title": {
-        "en": "Minutes, not hours",
-        "af": "Minute, nie ure nie",
+    "landing.rules.r1.title": {
+        "en": "Never more than six days in a row",
+        "af": "Nooit meer as ses dae aanmekaar nie",
     },
-    "landing.value.time.body": {
+    "landing.rules.r1.body": {
         "en": (
-            "Set up your team once. Each week, mark who's off and press generate "
-            "— a complete roster comes back in seconds, ready to print or share "
-            "with your matron."
+            "Checked across the join between weeks — exactly where hand-drawn "
+            "rosters quietly slip to eight or nine."
         ),
         "af": (
-            "Stel jou span een keer op. Elke week, merk wie af is en druk skep — "
-            "'n volledige rooster kom binne sekondes terug, gereed om te druk of "
-            "met jou matrone te deel."
+            "Gekontroleer oor die naat tussen weke — presies waar handgetekende "
+            "roosters stilweg na agt of nege gly."  # review
+        ),
+    },
+    "landing.rules.r2.title": {
+        "en": "A registered nurse on every shift",
+        "af": "'n Geregistreerde verpleegkundige op elke skof",
+    },
+    "landing.rules.r2.body": {
+        "en": (
+            "Morning and afternoon, every day of the week — weekends included, "
+            "no exceptions."
+        ),
+        "af": (
+            "Oggend en middag, elke dag van die week — naweke ingesluit, geen "
+            "uitsonderings nie."
+        ),
+    },
+    "landing.rules.r3.title": {
+        "en": "Rest days come together",
+        "af": "Rusdae kom saam",
+    },
+    "landing.rules.r3.body": {
+        "en": (
+            "Days off form one proper break — never lonely single days "
+            "scattered through the week."
+        ),
+        "af": (
+            "Afdae vorm een behoorlike breek — nooit enkele los dae deur die "
+            "week gestrooi nie."  # review
+        ),
+    },
+    "landing.rules.r4.title": {
+        "en": "Sundays take turns",
+        "af": "Sondae maak beurte",
+    },
+    "landing.rules.r4.body": {
+        "en": (
+            "The Sunday premium rotates through the whole team. Everyone gets "
+            "a share; nobody carries them all."
+        ),
+        "af": (
+            "Die Sondag-premie roteer deur die hele span. Almal kry 'n deel; "
+            "niemand dra almal nie."  # review
+        ),
+    },
+    "landing.rules.r5.title": {
+        "en": "It never bluffs",
+        "af": "Dit bluf nooit nie",
+    },
+    "landing.rules.r5.chip": {
+        "en": "Thursday can't be staffed legally",
+        "af": "Donderdag kan nie wettig beman word nie",
+    },
+    "landing.rules.r5.body": {
+        "en": (
+            "If a week truly can't be staffed legally, it names the day and "
+            "the rule — it will not hand you a broken roster."
+        ),
+        "af": (
+            "As 'n week werklik nie wettig beman kan word nie, noem dit die dag "
+            "en die reël — dit sal jou nooit 'n gebroke rooster gee nie."
+        ),
+    },
+    # --- FAQ ---
+    "landing.faq.title": {
+        "en": "Questions, answered",
+        "af": "Vrae, beantwoord",
+    },
+    "landing.faq.q1": {
+        "en": "Does it work on my phone?",
+        "af": "Werk dit op my foon?",
+    },
+    "landing.faq.a1": {
+        "en": (
+            "Yes. It runs in the browser on any phone and installs to your home "
+            "screen like an app — built for weak hospital Wi-Fi from day one."
+        ),
+        "af": (
+            "Ja. Dit loop in die blaaier op enige foon en installeer op jou "
+            "tuisskerm soos 'n app — van dag een af gebou vir swak "
+            "hospitaal-Wi-Fi."  # review
+        ),
+    },
+    "landing.faq.q2": {
+        "en": "What does it cost?",
+        "af": "Wat kos dit?",
+    },
+    "landing.faq.a2": {
+        "en": (
+            "Nothing while we're in early access. Pricing will be about N$50 a "
+            "month when it arrives — and early users hear first."
+        ),
+        "af": (
+            "Niks terwyl ons in vroeë toegang is nie. Pryse sal sowat N$50 per "
+            "maand wees wanneer dit kom — en vroeë gebruikers hoor eerste."
+        ),
+    },
+    "landing.faq.q3": {
+        "en": "What happens if a week can't be staffed?",
+        "af": "Wat gebeur as 'n week nie beman kan word nie?",
+    },
+    "landing.faq.a3": {
+        "en": (
+            "The app tells you which day fails and which rule it breaks, so you "
+            "can escalate early — it never quietly hands you an illegal roster."
+        ),
+        "af": (
+            "Die app sê vir jou watter dag faal en watter reël dit breek, sodat "
+            "jy vroeg kan eskaleer — dit gee nooit stilweg 'n onwettige rooster "
+            "nie."
+        ),
+    },
+    "landing.faq.q4": {
+        "en": "Who can see my team?",
+        "af": "Wie kan my span sien?",
+    },
+    "landing.faq.a4": {
+        "en": (
+            "Only you. Your facility, your team and every roster are private to "
+            "your account."
+        ),
+        "af": (
+            "Net jy. Jou fasiliteit, jou span en elke rooster is privaat tot jou "
+            "rekening."
         ),
     },
     "landing.grid.caption": {
