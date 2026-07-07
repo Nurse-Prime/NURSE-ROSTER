@@ -313,6 +313,18 @@ _CATALOG: dict[str, dict[str, str]] = {
         "reeds aan die wetlike reëls.",
     },
     "action.print_share": {"en": "Print / share", "af": "Druk / deel"},
+    # The warning lines themselves come from the engine in English (names,
+    # hours, and day codes — largely language-neutral); only the frame is
+    # translated for now.
+    "warnings.heading": {"en": "Worth checking", "af": "Om na te kyk"},
+    "warnings.note": {
+        "en": "Notes from the generator. The roster is legal — these point out "
+        "overtime, tight staffing, Sunday duty and nonstandard weeks so nothing "
+        "surprises you.",
+        "af": "Notas van die genereerder. Die rooster is wettig — dit wys oortyd, "
+        "min personeel, Sondagdiens en nie-standaard weke uit sodat niks jou "
+        "verras nie.",  # review
+    },
     # --- sign in / sign up (P3) ---
     "auth.login.title": {"en": "Sign in", "af": "Meld aan"},
     "auth.signup.title": {"en": "Create account", "af": "Skep rekening"},

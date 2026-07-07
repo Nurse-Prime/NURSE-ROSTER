@@ -9,6 +9,7 @@ import datetime
 from ortools.sat.python import cp_model
 from ortools.sat.python.cp_model_helper import CpSolverStatus
 
+from engine import objective
 from engine.config import FacilityConfig, LegalLimits
 from engine.constraints import (
     SCHED_STATES,
@@ -25,7 +26,6 @@ from engine.constraints import (
 )
 from engine.model import (
     NUM_DAYS,
-    BlockCoverage,
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
@@ -35,10 +35,9 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
-from engine import objective
 from engine.pins import pinned_cells
 from engine.validation import validate_input
-from engine.warnings import generate_warnings
+from engine.warnings import coverage_summary, generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
 
@@ -317,9 +316,7 @@ def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
     return streak
 
 
-def _quality_note(
-    status_a: CpSolverStatus, status_b: CpSolverStatus
-) -> str | None:
+def _quality_note(status_a: CpSolverStatus, status_b: CpSolverStatus) -> str | None:
     """A transient note when the search was cut short in a way that matters.
 
     The phase statuses are the sharp signal the two-phase design buys — the old
@@ -413,44 +410,10 @@ def _extract_solution(
         for name, schedule in grid.items()
     }
 
-    # Coverage summary per day
+    # Coverage summary per day — shared with the web's view-time recompute.
     rn_names = {n.name for n in nurses if n.rank == Rank.RN}
     srn_name = srn.name if srn is not None else ""
-
-    coverage: list[tuple[BlockCoverage, BlockCoverage]] = []
-    for d in range(NUM_DAYS):
-        morning_count = 0
-        morning_rn = False
-        afternoon_count = 0
-        afternoon_rn = False
-
-        for name, schedule in grid.items():
-            if name == srn_name:
-                continue  # SRN excluded from floor count
-            state = schedule[d]
-            if state.counts_morning:
-                morning_count += 1
-                if name in rn_names:
-                    morning_rn = True
-            if state.counts_afternoon:
-                afternoon_count += 1
-                if name in rn_names:
-                    afternoon_rn = True
-
-        coverage.append(
-            (
-                BlockCoverage(
-                    staff_count=morning_count,
-                    rn_present=morning_rn,
-                    at_floor=morning_count == config.coverage_floor,
-                ),
-                BlockCoverage(
-                    staff_count=afternoon_count,
-                    rn_present=afternoon_rn,
-                    at_floor=afternoon_count == config.coverage_floor,
-                ),
-            )
-        )
+    coverage = coverage_summary(grid, rn_names, srn_name, config)
 
     warnings = generate_warnings(grid, weekly_hours, coverage, config, srn_name)
 

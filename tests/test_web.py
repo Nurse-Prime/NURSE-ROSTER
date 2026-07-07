@@ -19,8 +19,16 @@ from flask.testing import FlaskClient
 from werkzeug.exceptions import HTTPException
 
 import web
-from app import cli, store
-from engine import DayOffRequest, FacilityConfig, LeaveType, Nurse, Rank
+from app import cli, service, store
+from engine import (
+    DayOffRequest,
+    FacilityConfig,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterOutput,
+    ShiftState,
+)
 from tests.conftest import OWNER
 from web import auth, create_app
 from web.views import _parse_carry_streak, _parse_off_entries
@@ -303,6 +311,52 @@ def test_generate_duplicate_week_is_friendly(client: FlaskClient) -> None:
     resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     assert b"already done" in resp.data
+
+
+def test_roster_page_shows_engine_warnings(client: FlaskClient) -> None:
+    """The saved-week page lists the engine's advisory warnings (spec §7).
+
+    Warnings are derivable from the stored grid + team + config, so they are
+    recomputed at view time — no schema change, and weeks saved before this
+    feature existed get them too. "Sunday duty:" appears on every real week
+    (the coverage floor guarantees Sunday workers), so it is the stable probe.
+    """
+    resp = client.get(f"/facility/Aranos/week/{_SUNDAY}")
+    assert resp.status_code == 200
+    assert b"Sunday duty" in resp.data
+
+
+def test_generate_flashes_the_quality_note(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A cut-short solve's note is flashed once at generation time (spec §7).
+
+    The note describes the solve run, not the roster — it is not derivable
+    from the stored grid, so the redirect must carry it via flash or it is
+    lost (exactly how the 2026-07-06 live decay went unnoticed). The service
+    is stubbed: starving the real solver through three layers would make the
+    test slow and flaky, and the flash plumbing is what's under test.
+    """
+    # No apostrophes: Jinja autoescape would render them as &#39; and the
+    # byte-level assertion below would miss a real render.
+    note = "The solver ran out of time arranging the shifts for this week."
+    canned = RosterOutput(
+        week_start=datetime.date.fromisoformat(_SUNDAY),
+        grid={"RN1": [ShiftState.REST] * 7},
+        weekly_hours={"RN1": 0},
+        ending_streak={"RN1": 0},
+        coverage=[],
+        warnings=[],
+        quality_note=note,
+    )
+    monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
+    # The redirect lands on _SUNDAY's page, which the fixture already saved —
+    # the stub only supplies the note; the page renders the stored week.
+    resp = client.post(
+        "/facility/Aranos/generate", data={"week": _SUNDAY}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    assert note.encode() in resp.data
 
 
 def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -> None:

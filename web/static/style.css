@@ -441,6 +441,24 @@ p { text-wrap: pretty; }
 }
 .flash-success { background: var(--color-success-bg); color: var(--color-success-ink); }
 .flash-info { background: var(--color-info-bg); color: var(--color-info-ink); }
+.flash-warning { background: var(--color-warn-bg); color: var(--color-warn-ink); }
+
+/* Advisory warnings on the saved-week page (spec §7) — informative, not
+   alarming: the roster is legal; these are the engine's margin notes. */
+.warnings-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 var(--space-3);
+}
+.warnings-list li {
+  background: var(--color-warn-bg);
+  color: var(--color-warn-ink);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+  line-height: 1.45;
+}
+.warnings-note { margin-top: 0; }
 
 .banner-warn,
 .banner-info {
