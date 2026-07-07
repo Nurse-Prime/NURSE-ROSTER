@@ -100,9 +100,7 @@ Minimise the weighted sum of soft-constraint penalties. Priority (strongest firs
 
 **AM/PM balance (S10 + S11) ranks above the remaining arrangement rules** because morning/afternoon balance is a visible fairness and coverage concern, and it must override the structural morning-bias of S7/S9. It stays **below S2**: balance only chooses `Am` vs `Pm` among the half-days the count already fixes — it is orthogonal to the 2F/3H/2R total and never distorts it.
 
----
-
-## 6. Infeasibility handling
+**The S1+S2 tier is solved lexicographically, not just weighted (added 2026-07-06).** A weighted sum only honours the "≫" ordering if the search runs long enough to optimise every tier — and on a slow production host it doesn't. Observed live 2026-07-06 (the same decay mechanism that forced H8/H9 hard on 2026-07-04, one layer down): a week whose healthy solve gives every nurse the standard 40h came back with hours ranging 17–51 and 1F+4H mixes, because the host's single shared vCPU gave CP-SAT a fraction of a laptop's search and the incumbent at the time limit still had the S2 layer unoptimised. Every hard rule held; the fairness layer silently decayed. The fix is structural: **phase A** minimises coverage + weekly-count penalties (S1+S2) alone — a small objective the solver optimises quickly even on one core; that value is then **locked in as a hard bound** while **phase B** minimises the full objective (warm-started from phase A's roster). Whenever the search is stopped, coverage and weekly counts are already as good as they can be — S1/S2 quality no longer depends on the time limit. The lower tiers (S13, S14, arrangement) remain a weighted sum inside phase B; their decay is cosmetic by comparison and bounded by the warm start.
 
 If no roster can satisfy all hard constraints (too few RNs, too many requests/leave colliding, supply too thin), the engine **declares the week infeasible and reports which constraint fails on which day(s)** — so the in-charge can escalate (borrow staff, refer patients). It **never silently emits an illegal roster.** That refusal is a feature, not a failure.
 
@@ -114,7 +112,10 @@ A 7-day grid (nurse × day → state), plus:
 
 - Per-nurse weekly hours
 - Per-day, per-block coverage summary (count + RN present yes/no)
-- Warnings: any block sitting at the floor (3) rather than target (4), fairness flags, per-nurse OT/Sunday tallies
+- Warnings: any block sitting at the floor (3) rather than target (4), fairness flags, per-nurse OT/Sunday tallies, and any nurse whose week deviates from the standard 2-full/3-half count (with the two-phase solve, such a deviation is always *forced* — by pins, leave, or a genuine coverage shortfall — so the message tells the in-charge something real, never solver laziness)
+- A transient **solve-quality note**, separate from the warnings, set only when the solver was cut short in a way that matters (counts not proven optimal, or the arrangement never polished). Warnings are durable facts about the roster and are derivable from the grid; the note is about the solve run itself and is shown once at generation time.
+
+**The warnings are part of the output contract (2026-07-06).** The interface must actually show them — the first live decay went unnoticed because the engine attached its warnings and the web page silently dropped them. A roster page that says only "legal" while the engine flagged 51-hour weeks is a silent failure (production checklist §7).
 
 ---
 

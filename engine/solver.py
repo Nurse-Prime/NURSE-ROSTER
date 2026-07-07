@@ -35,12 +35,21 @@ from engine.model import (
     RosterOutput,
     ShiftState,
 )
-from engine.objective import add_objective
+from engine import objective
 from engine.pins import pinned_cells
 from engine.validation import validate_input
 from engine.warnings import generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
+
+# Phase A (counts only) gets this share of the budget — measured ~0.1s
+# single-worker at real ward size, so half is generous headroom; phase B
+# (full objective) gets whatever phase A left unused.
+_PHASE_A_FRACTION = 0.5
+
+# Phase B always gets at least this much, so a phase A that somehow ate the
+# whole budget still leaves the warm start a chance to be accepted.
+_PHASE_B_MIN_SECONDS = 1.0
 
 
 class SolverTimedOut(RuntimeError):
@@ -52,11 +61,20 @@ class SolverTimedOut(RuntimeError):
     """
 
 
-def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
+def solve_week(
+    roster_input: RosterInput,
+    *,
+    time_limit_s: float = _SOLVER_TIME_LIMIT_SECONDS,
+    num_workers: int | None = None,
+) -> RosterOutput | InfeasibleResult:
     """Generate a legal weekly roster, or report why the week cannot be staffed.
 
     Returns RosterOutput if a valid roster exists, InfeasibleResult otherwise.
     Never returns a roster that violates any hard constraint.
+
+    ``time_limit_s`` bounds total solve wall-clock; ``num_workers`` caps CP-SAT's
+    parallelism (None = library default). Real callers use the defaults — the
+    overrides exist so tests can starve the solver and prove quality holds.
     """
     validate_input(roster_input)
 
@@ -91,22 +109,24 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
     )
     add_h9(model, shift_vars, nurses, roster_input.prev_saturday_full)
 
-    add_objective(
-        model, shift_vars, nurses, roster_input.config, roster_input.sunday_history
+    # Two-phase lexicographic solve (spec §5): phase A optimises coverage +
+    # weekly counts alone, phase B locks that in and polishes everything else.
+    # A weighted sum only honours "≫" when the search runs to completion; on a
+    # slow host the time limit was observed returning rosters with the S2 layer
+    # unoptimised (hours 17–51 where the healthy solve gives everyone 40h).
+    counts = objective.count_terms(model, shift_vars, nurses, roster_input.config)
+    arrangement = objective.arrangement_terms(
+        model, shift_vars, nurses, roster_input.sunday_history
     )
+    counts_expr = cp_model.LinearExpr.sum(counts)
 
-    solver = cp_model.CpSolver()
-    # Bounded wall-clock time so a hard week returns a sensible result rather than
-    # hanging. CP-SAT runs workers in parallel (fast), so the exact roster is not
-    # guaranteed identical run-to-run — but every roster it returns is provably legal,
-    # and the soft rules drive it to the same *quality* (see tests/test_golden_aranos).
-    solver.parameters.max_time_in_seconds = _SOLVER_TIME_LIMIT_SECONDS
-    status = solver.solve(model)
+    # --- Phase A: counts only. Measured ~0.1s single-worker at real ward size,
+    # so half the budget is generous; the remainder goes to phase B polish.
+    model.minimize(counts_expr)
+    solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
+    status_a = solver_a.solve(model)
 
-    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        return _extract_solution(solver, shift_vars, nurses, srn, roster_input, status)
-
-    if status == cp_model.INFEASIBLE:
+    if status_a == cp_model.INFEASIBLE:
         return _diagnose_infeasibility(
             nurses,
             roster_input.requests,
@@ -119,16 +139,64 @@ def solve_week(roster_input: RosterInput) -> RosterOutput | InfeasibleResult:
 
     # UNKNOWN: the time limit hit before the week was proven solvable or impossible.
     # Never report "infeasible" here — we have not shown the week is impossible.
-    if status == cp_model.UNKNOWN:
+    if status_a == cp_model.UNKNOWN:
         raise SolverTimedOut(
-            f"No roster found within {_SOLVER_TIME_LIMIT_SECONDS:.0f}s, and the week "
+            f"No roster found within {time_limit_s:.0f}s, and the week "
             "was not proven impossible — it may be solvable. Try again or simplify."
         )
 
-    # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+    if status_a not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+        raise RuntimeError(
+            f"Solver returned an unexpected status: {solver_a.status_name(status_a)}"
+        )
+
+    # --- Phase B: full objective, with the counts tier locked so it can improve
+    # but never regress, warm-started from phase A's roster so the first
+    # incumbent already has optimal counts. Stopping early costs polish only.
+    model.add(counts_expr <= round(solver_a.objective_value))
+    for n_idx in range(len(nurses)):
+        for d in range(NUM_DAYS):
+            for var in shift_vars[n_idx][d].values():
+                model.add_hint(var, solver_a.value(var))
+    model.minimize(counts_expr + cp_model.LinearExpr.sum(arrangement))
+
+    remaining = max(time_limit_s - solver_a.wall_time, _PHASE_B_MIN_SECONDS)
+    solver_b = _make_solver(remaining, num_workers)
+    status_b = solver_b.solve(model)
+
+    if status_b in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return _extract_solution(
+            solver_b, shift_vars, nurses, srn, roster_input, status_a, status_b
+        )
+
+    if status_b == cp_model.UNKNOWN:
+        # Phase B ran out of time before even accepting its warm start — fall
+        # back to phase A's roster: provably legal, counts optimal, arrangement
+        # unpolished. Never discard a legal roster for lack of polish.
+        return _extract_solution(
+            solver_a, shift_vars, nurses, srn, roster_input, status_a, status_b
+        )
+
+    # Phase A's own roster satisfies every phase-B constraint by construction,
+    # so INFEASIBLE (or anything else) here is a model-building bug, never user error.
     raise RuntimeError(
-        f"Solver returned an unexpected status: {solver.status_name(status)}"
+        f"Phase B returned an impossible status: {solver_b.status_name(status_b)}"
     )
+
+
+def _make_solver(time_limit_s: float, num_workers: int | None) -> cp_model.CpSolver:
+    """A CP-SAT solver with the run's wall-clock and parallelism bounds applied.
+
+    CP-SAT runs workers in parallel (fast), so the exact roster is not guaranteed
+    identical run-to-run — but every roster it returns is provably legal, and the
+    soft rules drive it to the same *quality* (see tests/test_golden_aranos).
+    """
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = time_limit_s
+    if num_workers is not None:
+        solver.parameters.num_workers = num_workers
+    return solver
 
 
 # ---------------------------------------------------------------------------
@@ -275,7 +343,8 @@ def _extract_solution(
     nurses: list[Nurse],
     srn: Nurse | None,
     roster_input: RosterInput,
-    status: CpSolverStatus,
+    status_a: CpSolverStatus,
+    status_b: CpSolverStatus,
 ) -> RosterOutput:
     """Build a RosterOutput from the solved CP-SAT model."""
     week_start = roster_input.week_start
@@ -377,7 +446,7 @@ def _extract_solution(
 
     warnings = generate_warnings(grid, weekly_hours, coverage, config, srn_name)
     quality = _quality_warning(
-        status, solver.objective_value, solver.best_objective_bound
+        status_b, solver.objective_value, solver.best_objective_bound
     )
     if quality is not None:
         warnings.append(quality)
