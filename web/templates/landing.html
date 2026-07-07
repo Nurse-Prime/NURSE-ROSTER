@@ -50,110 +50,186 @@
 {% block content %}
   <div class="landing">
 
-    {# ① HERO — the serif promise and one action beside the product itself:
-       a finished week that assembles cell by cell, then gets its legal tick.
-       Showing the real artifact beats any poster photo for a utility tool. #}
+    {# ① HERO — a full-bleed stage. The promise at display scale on the left;
+       on the right the real product output assembling itself cell by cell,
+       standing in front of the paper register it replaces. #}
     <section class="hero">
-      <div class="hero-panel">
-        <p class="hero-kicker">{{ t('landing.hero.note') }}</p>
-        <h1>{{ t('landing.hero.title') }}</h1>
-        <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
-        <div class="hero-cta">
-          <a class="btn btn-lg hero-go" href="{{ url_for('pages.signup') }}">
-            {{ t('landing.cta.create') }}
-          </a>
-          <a class="hero-signin-link" href="{{ url_for('pages.login') }}">
-            {{ t('action.login') }} <span aria-hidden="true">→</span>
-          </a>
+      <div class="shell hero-grid">
+        <div class="hero-panel">
+          <p class="hero-kicker">{{ t('landing.hero.note') }}</p>
+          <h1>{{ t('landing.hero.title') }}</h1>
+          <p class="hero-sub">{{ t('landing.hero.subtitle') }}</p>
+          <div class="hero-cta">
+            <a class="btn btn-lg hero-go" href="{{ url_for('pages.signup') }}">
+              {{ t('landing.cta.create') }}
+            </a>
+            <a class="hero-signin-link" href="{{ url_for('pages.login') }}">
+              {{ t('action.login') }} <span aria-hidden="true">→</span>
+            </a>
+          </div>
+          <p class="hero-note">
+            {{ icon('check', 16) }} {{ t('landing.cta.nocard') }}
+          </p>
         </div>
-        <p class="hero-note">
-          {{ icon('check', 16) }} {{ t('landing.cta.nocard') }}
-        </p>
+
+        {% set cells = {
+          'am': t('shift.am.label'), 'pm': t('shift.pm.label'),
+          'full': t('shift.full.label'), 'off': t('shift.rest.label')
+        } %}
+        {% set rows = [
+          ('S. Amukwa',  ['am','full','pm','off','off','am','full']),
+          ('T. Nashongo',['full','off','am','pm','full','off','pm']),
+          ('M. Iipinge', ['off','pm','full','am','full','pm','off']),
+          ('K. Shilongo',['pm','am','off','full','off','full','am']),
+          ('L. David',   ['off','full','am','off','pm','am','full']),
+        ] %}
+        <div class="hero-proof">
+          {# The paper off-duty register this product retires — ruled sheet,
+             pencilled rows, one red correction. Purely decorative. #}
+          <div class="paper-sheet" aria-hidden="true">
+            <span class="paper-line l1"></span>
+            <span class="paper-line l2"></span>
+            <span class="paper-line l3"></span>
+            <span class="paper-line l4"></span>
+            <span class="paper-line l5"></span>
+            <span class="paper-red"></span>
+          </div>
+          <figure class="proof-card" role="img" aria-label="{{ t('landing.grid.caption') }}">
+            <div class="proof-head" aria-hidden="true">
+              <span class="proof-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
+              <span class="proof-week">7–13 Jun</span>
+              <span class="proof-legal">{{ icon('check', 12) }} {{ t('landing.value.legal.title') }}</span>
+            </div>
+            <div class="mr-grid" aria-hidden="true">
+              <span class="mr-corner"></span>
+              {% for d in day_initials %}<span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>{% endfor %}
+              {% for name, week in rows %}
+                {% set row = loop.index0 %}
+                <span class="mr-name">{{ name }}</span>
+                {% for c in week %}
+                  <span class="mr-cell c-{{ c }}" style="--d: {{ row * 7 + loop.index0 }}">{{ cells[c] }}</span>
+                {% endfor %}
+              {% endfor %}
+            </div>
+            <div class="mr-legend" aria-hidden="true">
+              <span><i class="sw c-am"></i>{{ cells['am'] }}</span>
+              <span><i class="sw c-pm"></i>{{ cells['pm'] }}</span>
+              <span><i class="sw c-full"></i>{{ cells['full'] }}</span>
+              <span><i class="sw c-off"></i>{{ cells['off'] }}</span>
+            </div>
+          </figure>
+        </div>
       </div>
 
-      {% set cells = {
-        'am': t('shift.am.label'), 'pm': t('shift.pm.label'),
-        'full': t('shift.full.label'), 'off': t('shift.rest.label')
-      } %}
-      {% set rows = [
-        ('S. Amukwa',  ['am','full','pm','off','off','am','full']),
-        ('T. Nashongo',['full','off','am','pm','full','off','pm']),
-        ('M. Iipinge', ['off','pm','full','am','full','pm','off']),
-        ('K. Shilongo',['pm','am','off','full','off','full','am']),
-        ('L. David',   ['off','full','am','off','pm','am','full']),
-      ] %}
-      <div class="hero-proof">
-        <figure class="proof-card" role="img" aria-label="{{ t('landing.grid.caption') }}">
-          <div class="proof-head" aria-hidden="true">
-            <span class="proof-brand">{{ icon('hospital', 15) }} Off-On Duty</span>
-            <span class="proof-week">7–13 Jun</span>
-            <span class="proof-legal">{{ icon('check', 12) }} {{ t('landing.value.legal.title') }}</span>
-          </div>
-          <div class="mr-grid" aria-hidden="true">
-            <span class="mr-corner"></span>
-            {% for d in day_initials %}<span class="mr-day{% if loop.first or loop.last %} is-weekend{% endif %}">{{ d }}</span>{% endfor %}
-            {% for name, week in rows %}
-              {% set row = loop.index0 %}
-              <span class="mr-name">{{ name }}</span>
-              {% for c in week %}
-                <span class="mr-cell c-{{ c }}" style="--d: {{ row * 7 + loop.index0 }}">{{ cells[c] }}</span>
-              {% endfor %}
-            {% endfor %}
-          </div>
-          <div class="mr-legend" aria-hidden="true">
-            <span><i class="sw c-am"></i>{{ cells['am'] }}</span>
-            <span><i class="sw c-pm"></i>{{ cells['pm'] }}</span>
-            <span><i class="sw c-full"></i>{{ cells['full'] }}</span>
-            <span><i class="sw c-off"></i>{{ cells['off'] }}</span>
-          </div>
-        </figure>
+      {# The quiet facts row — real law, real ward, both languages, any phone. #}
+      <div class="shell hero-facts" role="list">
+        <span role="listitem">{{ t('landing.fact.law') }}</span>
+        <span role="listitem">{{ t('landing.fact.ward') }}</span>
+        <span role="listitem">{{ t('landing.fact.lang') }}</span>
+        <span role="listitem">{{ t('landing.fact.phone') }}</span>
       </div>
     </section>
 
     {# ② How it works — the one numbered sequence the page earns. #}
     <section class="how">
-      <h2>{{ t('landing.how.title') }}</h2>
-      <ol class="how-steps">
-        <li>
-          <span class="how-num" aria-hidden="true">1</span>
-          <h3>{{ t('landing.how.s1.title') }}</h3>
-          <p>{{ t('landing.how.s1.body') }}</p>
-        </li>
-        <li>
-          <span class="how-num" aria-hidden="true">2</span>
-          <h3>{{ t('landing.how.s2.title') }}</h3>
-          <p>{{ t('landing.how.s2.body') }}</p>
-        </li>
-        <li>
-          <span class="how-num" aria-hidden="true">3</span>
-          <h3>{{ t('landing.how.s3.title') }}</h3>
-          <p>{{ t('landing.how.s3.body') }}</p>
-        </li>
-      </ol>
-    </section>
-
-    {# ③ Value — three claims on the sunken band. #}
-    <section class="features">
-      <h2>{{ t('landing.value.title') }}</h2>
-      <div class="feature-grid">
-        <article class="feature">
-          <h3>{{ icon('users', 20) }} {{ t('landing.value.fair.title') }}</h3>
-          <p>{{ t('landing.value.fair.body') }}</p>
-        </article>
-        <article class="feature">
-          <h3>{{ icon('check', 20) }} {{ t('landing.value.legal.title') }}</h3>
-          <p>{{ t('landing.value.legal.body') }}</p>
-        </article>
-        <article class="feature">
-          <h3>{{ icon('calendar', 20) }} {{ t('landing.value.time.title') }}</h3>
-          <p>{{ t('landing.value.time.body') }}</p>
-        </article>
+      <div class="shell">
+        <h2>{{ t('landing.how.title') }}</h2>
+        <ol class="how-steps">
+          <li>
+            <span class="how-num" aria-hidden="true">1</span>
+            <h3>{{ t('landing.how.s1.title') }}</h3>
+            <p>{{ t('landing.how.s1.body') }}</p>
+          </li>
+          <li>
+            <span class="how-num" aria-hidden="true">2</span>
+            <h3>{{ t('landing.how.s2.title') }}</h3>
+            <p>{{ t('landing.how.s2.body') }}</p>
+          </li>
+          <li>
+            <span class="how-num" aria-hidden="true">3</span>
+            <h3>{{ t('landing.how.s3.title') }}</h3>
+            <p>{{ t('landing.how.s3.body') }}</p>
+          </li>
+        </ol>
       </div>
     </section>
 
-    {# ④ Credibility — real law + real practice, beside the real builder. #}
+    {# ③ The rules ledger — what the engine guarantees, each rule beside a
+       small demonstration in the roster's own cell vocabulary. This is the
+       depth section: specific, checkable claims, not marketing adjectives. #}
+    <section class="rules">
+      <div class="shell">
+        <h2>{{ t('landing.rules.title') }}</h2>
+        <p class="rules-intro">{{ t('landing.rules.intro') }}</p>
+        <ul class="rules-ledger">
+          <li class="rule" data-reveal>
+            <div class="rule-copy">
+              <h3>{{ t('landing.rules.r1.title') }}</h3>
+              <p>{{ t('landing.rules.r1.body') }}</p>
+            </div>
+            <div class="rule-viz" aria-hidden="true">
+              <span class="rv-cell c-full">{{ cells['full'] }}</span>
+              <span class="rv-cell c-am">{{ cells['am'] }}</span>
+              <span class="rv-cell c-pm">{{ cells['pm'] }}</span>
+              <span class="rv-cell c-full">{{ cells['full'] }}</span>
+              <span class="rv-cell c-am">{{ cells['am'] }}</span>
+              <span class="rv-cell c-pm">{{ cells['pm'] }}</span>
+              <span class="rv-cell rv-rest">{{ cells['off'] }}</span>
+            </div>
+          </li>
+          <li class="rule" data-reveal>
+            <div class="rule-copy">
+              <h3>{{ t('landing.rules.r2.title') }}</h3>
+              <p>{{ t('landing.rules.r2.body') }}</p>
+            </div>
+            <div class="rule-viz" aria-hidden="true">
+              {% for d in day_initials %}
+                <span class="rv-cell rv-rn"><b>{{ d }}</b>RN</span>
+              {% endfor %}
+            </div>
+          </li>
+          <li class="rule" data-reveal>
+            <div class="rule-copy">
+              <h3>{{ t('landing.rules.r3.title') }}</h3>
+              <p>{{ t('landing.rules.r3.body') }}</p>
+            </div>
+            <div class="rule-viz" aria-hidden="true">
+              <span class="rv-cell c-pm">{{ cells['pm'] }}</span>
+              <span class="rv-cell c-full">{{ cells['full'] }}</span>
+              <span class="rv-pair">
+                <span class="rv-cell rv-rest">{{ cells['off'] }}</span><span class="rv-cell rv-rest">{{ cells['off'] }}</span>
+              </span>
+              <span class="rv-cell c-am">{{ cells['am'] }}</span>
+            </div>
+          </li>
+          <li class="rule" data-reveal>
+            <div class="rule-copy">
+              <h3>{{ t('landing.rules.r4.title') }}</h3>
+              <p>{{ t('landing.rules.r4.body') }}</p>
+            </div>
+            <div class="rule-viz" aria-hidden="true">
+              <span class="rv-cell rv-sun"><b>{{ day_initials[0] }}</b>S.A.</span>
+              <span class="rv-cell rv-sun"><b>{{ day_initials[0] }}</b>T.N.</span>
+              <span class="rv-cell rv-sun"><b>{{ day_initials[0] }}</b>M.I.</span>
+              <span class="rv-cell rv-sun"><b>{{ day_initials[0] }}</b>K.S.</span>
+            </div>
+          </li>
+          <li class="rule" data-reveal>
+            <div class="rule-copy">
+              <h3>{{ t('landing.rules.r5.title') }}</h3>
+              <p>{{ t('landing.rules.r5.body') }}</p>
+            </div>
+            <div class="rule-viz" aria-hidden="true">
+              <span class="rv-flag">{{ t('landing.rules.r5.chip') }}</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    {# ④ Credibility — the real builder beside the law. #}
     <section class="credibility">
-      <div class="cred-layout">
+      <div class="shell cred-layout">
         <figure class="cred-figure">
           <img
             src="{{ url_for('static', filename='img/nurse-cutout.png') }}"
@@ -171,25 +247,69 @@
       </div>
     </section>
 
-    {# ⑤ Closing call to action — the stage returns. #}
-    <section class="final-cta">
-      <h2>{{ t('landing.final.title') }}</h2>
-      <a class="btn btn-primary btn-lg" href="{{ url_for('pages.signup') }}">
-        {{ t('landing.cta.create') }}
-      </a>
-      <p class="final-note">{{ t('landing.cta.nocard') }}</p>
+    {# ⑤ FAQ — the four questions a nurse actually asks before signing up. #}
+    <section class="faq">
+      <div class="shell faq-shell">
+        <h2>{{ t('landing.faq.title') }}</h2>
+        {% for n in (1, 2, 3, 4) %}
+          <details class="faq-item" {% if loop.first %}open{% endif %}>
+            <summary>
+              {{ t('landing.faq.q' ~ n) }}
+              <span class="faq-mark" aria-hidden="true"></span>
+            </summary>
+            <p>{{ t('landing.faq.a' ~ n) }}</p>
+          </details>
+        {% endfor %}
+      </div>
     </section>
 
-    <footer class="landing-footer">
-      <p>&copy; {{ current_year }} Off-On Duty</p>
-      <p class="landing-footer-links">
-        <a href="{{ url_for('pages.privacy') }}">{{ t('footer.privacy') }}</a>
-        <a href="{{ url_for('pages.terms') }}">{{ t('footer.terms') }}</a>
-      </p>
-    </footer>
+    {# ⑥ Closing stage — one line, one action, and the footer lives on the
+       same dark band so the page ends where it began. #}
+    <section class="final-cta">
+      <div class="shell">
+        <h2>{{ t('landing.final.title') }}</h2>
+        <a class="btn btn-lg hero-go" href="{{ url_for('pages.signup') }}">
+          {{ t('landing.cta.create') }}
+        </a>
+        <p class="final-note">{{ t('landing.cta.nocard') }}</p>
+      </div>
+      <footer class="landing-footer">
+        <div class="shell landing-footer-inner">
+          <p>&copy; {{ current_year }} Off-On Duty</p>
+          <p class="landing-footer-links">
+            <a href="{{ url_for('pages.privacy') }}">{{ t('footer.privacy') }}</a>
+            <a href="{{ url_for('pages.terms') }}">{{ t('footer.terms') }}</a>
+          </p>
+        </div>
+      </footer>
+    </section>
   </div>
+
+  {# Rules rows lift in as they enter the viewport. Content is fully visible
+     by default — the observer only adds the class that PLAYS the animation,
+     so no JS, old browsers, and reduced-motion all read a complete page. #}
+  <script>
+    (function () {
+      if (!("IntersectionObserver" in window)) return;
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      var io = new IntersectionObserver(
+        function (entries) {
+          entries.forEach(function (e) {
+            if (e.isIntersecting) {
+              e.target.classList.add("is-in");
+              io.unobserve(e.target);
+            }
+          });
+        },
+        { rootMargin: "0px 0px -12% 0px" }
+      );
+      document.querySelectorAll("[data-reveal]").forEach(function (el) {
+        io.observe(el);
+      });
+    })();
+  </script>
 {% endblock %}
 
-{# The landing page carries its own footer (above) inside its layout, so
+{# The landing page carries its own footer (above, on the closing band), so
    suppress the shared site footer to avoid showing two. #}
 {% block footer %}{% endblock %}
