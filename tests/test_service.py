@@ -512,3 +512,149 @@ def test_sunday_history_drops_departed_nurses(
     service.generate_week(conn, solo_facility, _week(1))
 
     assert seen["ri"].sunday_history == {"A": SundayHistory(fulls=1, halves=0)}
+
+
+# ---------------------------------------------------------------------------
+# S17 weekend-off seam (spec §1: derived from stored weeks, never hand-entered)
+# ---------------------------------------------------------------------------
+
+
+def _output_with_grid(
+    week_start: datetime.date, grid: dict[str, list[ShiftState]]
+) -> RosterOutput:
+    """A canned RosterOutput with every cell chosen exactly (7 per nurse)."""
+    return RosterOutput(
+        week_start=week_start,
+        grid=grid,
+        weekly_hours=dict.fromkeys(grid, 40),
+        ending_streak=dict.fromkeys(grid, 0),
+        coverage=[],
+        warnings=[],
+    )
+
+
+_W = ShiftState.PM  # a worked day
+_R = ShiftState.REST  # an engine-chosen rest day
+
+
+def test_weekend_seam_derived_from_stored_weeks(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Week N's input says who ended week N-1 Fri+Sat off (teed up) and who has
+    completed 4-day blocks (S17 rotation history).
+
+    A rested Fri+Sat in week 0 and Sun+Mon in week 1 — one completed block.
+    B ends week 1 off via a requested rest day and leave: off days count
+    toward a block whatever their source (H2 pins are still days off).
+    """
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(0),
+            {
+                "A": [_W, _W, _W, _W, _W, _R, _R],
+                "B": [_R, _R, _W, _W, _W, _W, _W],
+                "C": [_W, _W, _W, _W, _W, _W, _W],
+            },
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(1),
+            {
+                "A": [_R, _R, _W, _W, _W, _W, _W],
+                "B": [_W, _W, _W, _W, _W, ShiftState.REST_REQUESTED, ShiftState.LEAVE],
+                "C": [_W, _W, _W, _W, _W, _W, _W],
+            },
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_grid(ri.week_start, {n: [_R] * 7 for n in ("A", "B", "C")})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(2))
+
+    assert seen["ri"].prev_weekend_rest == {"B": True}
+    assert seen["ri"].weekend_off_history == {"A": 1}
+
+
+def test_weekend_history_skips_gap_pairs_and_departed_nurses(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A block cannot span a missing week, and departed nurses are dropped.
+
+    Week 1 was deleted: A's Fri+Sat off (week 0) + Sun+Mon off (week 2) is NOT
+    a completed block across that gap. 'Departed' ends week 2 off but is no
+    longer on the team, so neither S17 input may name her.
+    """
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(0),
+            {
+                "A": [_W, _W, _W, _W, _W, _R, _R],
+                "B": [_W, _W, _W, _W, _W, _W, _W],
+                "C": [_W, _W, _W, _W, _W, _W, _W],
+                "Departed": [_W, _W, _W, _W, _W, _R, _R],
+            },
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(2),
+            {
+                "A": [_R, _R, _W, _W, _W, _W, _W],
+                "B": [_W, _W, _W, _W, _W, _W, _W],
+                "C": [_W, _W, _W, _W, _W, _W, _W],
+                "Departed": [_W, _W, _W, _W, _W, _R, _R],
+            },
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_grid(ri.week_start, {n: [_R] * 7 for n in ("A", "B", "C")})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(3))
+
+    assert seen["ri"].weekend_off_history == {}
+    assert seen["ri"].prev_weekend_rest == {}
+
+
+def test_end_to_end_weekend_off_forms_across_real_weeks(
+    conn: store.Connection,
+) -> None:
+    """The whole stack delivers S17: over two really-generated weeks, someone's
+    standard rest days line up Fri+Sat then Sun+Mon — a 4-day weekend off —
+    while both weeks stay standard (40h, phase-A-guaranteed counts).
+    """
+    nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
+    ]
+    fid = store.save_facility(conn, OWNER, "Roomy", FacilityConfig(), nurses)
+
+    first = service.generate_week(conn, fid, _week(0))
+    second = service.generate_week(conn, fid, _week(1))
+    assert isinstance(first, RosterOutput)
+    assert isinstance(second, RosterOutput)
+
+    completed = [
+        n.name
+        for n in nurses
+        if not first.grid[n.name][5].is_working
+        and not first.grid[n.name][6].is_working
+        and not second.grid[n.name][0].is_working
+        and not second.grid[n.name][1].is_working
+    ]
+    assert completed, "no nurse received a 4-day weekend off across the seam"

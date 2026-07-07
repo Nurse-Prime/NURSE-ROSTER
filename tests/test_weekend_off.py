@@ -17,7 +17,8 @@ from engine.validation import InvalidRosterInput
 from tests.conftest import make_input
 
 # One worker = deterministic search; 10s is ample for these ward sizes.
-_DET = {"time_limit_s": 10.0, "num_workers": 1}
+_TIME_LIMIT_S = 10.0
+_ONE_WORKER = 1
 
 
 def _team(rns: int, ens: int) -> list[Nurse]:
@@ -35,7 +36,9 @@ def test_completion_gives_sun_mon_off_after_a_teed_up_week() -> None:
     closes a 4-day block — while her week stays the standard 2F/3H/2R.
     """
     result = solve_week(
-        make_input(_team(3, 7), prev_weekend_rest={"EN_1": True}), **_DET
+        make_input(_team(3, 7), prev_weekend_rest={"EN_1": True}),
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
     )
     assert isinstance(result, RosterOutput)
     assert not result.grid["EN_1"][0].is_working, "EN_1 should rest Sunday"
@@ -51,7 +54,9 @@ def test_tee_up_steers_a_due_nurse_to_rest_fri_sat() -> None:
     """
     history = {f"RN_{i}": 1 for i in range(1, 4)} | {f"EN_{i}": 1 for i in range(1, 6)}
     result = solve_week(
-        make_input(_team(3, 7), weekend_off_history=history), **_DET
+        make_input(_team(3, 7), weekend_off_history=history),
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
     )
     assert isinstance(result, RosterOutput)
     teed = [
@@ -70,7 +75,6 @@ def test_completion_collapses_gracefully_when_sunday_needs_her() -> None:
     completed. The engine must staff Sunday with her rather than refuse or
     short the floor; her turn simply stands for a later week.
     """
-    import datetime
 
     from engine.model import DayOffRequest
     from tests.conftest import TEST_WEEK_START
@@ -82,7 +86,8 @@ def test_completion_collapses_gracefully_when_sunday_needs_her() -> None:
     ]
     result = solve_week(
         make_input(nurses, requests=requests, prev_weekend_rest={"EN_1": True}),
-        **_DET,
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
     )
     assert isinstance(result, RosterOutput)
     assert result.grid["EN_1"][0].is_working, "coverage must win over S17"
