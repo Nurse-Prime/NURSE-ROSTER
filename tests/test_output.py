@@ -100,6 +100,46 @@ def test_sunday_duty_warning_is_present(valid_input: RosterInput) -> None:
     assert len(sunday_warnings) == 1
 
 
+def test_nonstandard_week_warning_invariant(valid_input: RosterInput) -> None:
+    """Every worked week off the 2F/3H standard is flagged; standard ones are not.
+
+    With the two-phase solve a deviation is always *forced* (pins, leave, or a
+    coverage shortfall) — never solver laziness — so the flag tells the
+    in-charge something real about her week (spec §7). Zero-work weeks are
+    skipped: an all-leave nurse's row already says why.
+    """
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    srn_names = {n.name for n in valid_input.nurses if n.rank == Rank.SRN}
+    for name, schedule in result.grid.items():
+        if name in srn_names:
+            continue
+        fulls = sum(s == ShiftState.FULL for s in schedule)
+        halves = sum(s in (ShiftState.AM, ShiftState.PM) for s in schedule)
+        flagged = any(name in w and "2 full + 3 half" in w for w in result.warnings)
+        if (fulls, halves) == (2, 3) or fulls + halves == 0:
+            assert not flagged, f"{name} has a standard week but was flagged"
+        else:
+            assert flagged, f"{name}: {fulls}F+{halves}H week not flagged"
+
+
+def test_nonstandard_week_warning_fires_when_pins_force_it(
+    base_nurses: list[Nurse],
+) -> None:
+    """EN_1 pinned off Sun–Tue has at most 4 working days — 2F+3H needs 5.
+
+    Whatever mix the solver chooses for the 4 remaining days, it cannot be the
+    standard week, so EN_1 must appear in a nonstandard-week warning.
+    """
+    requests = [
+        DayOffRequest(nurse_name="EN_1", date=TEST_WEEK_START + datetime.timedelta(d))
+        for d in range(3)
+    ]
+    result = solve_week(make_input(base_nurses, requests=requests))
+    assert isinstance(result, RosterOutput)
+    assert any("EN_1" in w and "2 full + 3 half" in w for w in result.warnings)
+
+
 def test_fairness_warning_fires_for_leave_heavy_nurse(
     base_nurses: list[Nurse],
 ) -> None:

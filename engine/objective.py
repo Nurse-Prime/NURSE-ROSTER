@@ -34,14 +34,15 @@ from engine.config import FacilityConfig
 from engine.constraints import ShiftVars
 from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
 
-# LIMITATION (review #11): this is a single weighted sum, not a true lexicographic
-# objective. The weights below are calibrated so the spec's "≫" priority holds at
-# real Aranos scale (~18 nurses) — each tier dominates the realistic magnitude of
-# the tiers beneath it. Because penalty mass grows with pool size, a much larger
-# team could in principle let many small lower-tier penalties outweigh one
-# higher-tier unit and invert the priority. A hierarchical solve (optimise tier 1,
-# fix it, then tier 2, …) would make "≫" exact; that is a deferred milestone (see
-# docs/review-findings.md). The ordering is validated on the Aranos golden week.
+# LEXICOGRAPHIC GUARD (2026-07-06, was "LIMITATION review #11"): the S1+S2 tier
+# is now solved exactly — phase A optimises count_terms() alone, and the solver
+# locks that value in as a hard bound before phase B minimises the full sum (see
+# engine/solver.py). The tiers BELOW S2 remain a single weighted sum, calibrated
+# so the spec's "≫" priority holds at real Aranos scale (~18 nurses); a much
+# larger team could in principle let many small lower-tier penalties outweigh
+# one higher-tier unit within phase B. Extending the hierarchy further down is
+# deferred until a real facility shows the need — S1/S2 got it first because a
+# distorted weekly count is unfair pay-affecting output, not cosmetics.
 
 # Penalty weights — strongest first (see module docstring / spec §5).
 _W_S1: int = 1000  # per staff deficit below coverage_target, per block per day
@@ -69,23 +70,45 @@ _TARGET_HALF: int = 3
 _TARGET_REST: int = 2
 
 
-def add_objective(
+def count_terms(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     config: FacilityConfig,
+) -> list[cp_model.LinearExprT]:
+    """The lexicographic top tier: S1 coverage + S2 weekly counts (spec §5).
+
+    Solved to (proven or best-effort) optimum on its own in phase A, then locked
+    in as a hard bound while phase B optimises the full objective — so coverage
+    and count quality never depend on when the search is stopped. The split
+    exists because a slow host's time limit was observed (2026-07-06) returning
+    rosters with the S2 layer unoptimised: hours 17–51 on a week whose healthy
+    solve gives everyone the standard 40h.
+    """
+    num_nurses = len(nurses)
+    terms: list[cp_model.LinearExprT] = []
+    terms += _s1_coverage_deficit(model, shift_vars, num_nurses, config)
+    terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
+    return terms
+
+
+def arrangement_terms(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
     sunday_history: dict[str, SundayHistory] | None = None,
-) -> None:
-    """Add every soft-constraint penalty term and call model.minimize() (spec §4–§5).
+) -> list[cp_model.LinearExprT]:
+    """Every soft tier below S1+S2 (spec §4–§5): placement, never totals.
 
     Takes the floor-nurse list (not just a count) because S14 needs ranks;
     sunday_history feeds S16 (an empty/absent map is the cold-start state).
+    These remain a single weighted sum inside phase B — their decay under a
+    time limit is cosmetic next to a distorted weekly count, and the phase-A
+    warm start bounds how bad it can be.
     """
     num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
 
-    terms += _s1_coverage_deficit(model, shift_vars, num_nurses, config)
-    terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
     terms += _s14_rn_depth(model, shift_vars, nurses)
     terms += _s13_even_presence(model, shift_vars, num_nurses)
     terms += _s10_block_balance(model, shift_vars, num_nurses)
@@ -99,8 +122,7 @@ def add_objective(
     terms += _s3_fairness_spread(model, shift_vars, num_nurses)
     # S4: no-op in v1 — all requests are hard H2 pins; no soft preference list yet.
 
-    if terms:
-        model.minimize(cp_model.LinearExpr.sum(terms))
+    return terms
 
 
 def _s1_coverage_deficit(

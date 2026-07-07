@@ -42,6 +42,8 @@ from engine import (
     Rank,
     RosterOutput,
     SolverTimedOut,
+    coverage_summary,
+    generate_warnings,
 )
 from web import auth, directory, i18n
 from web.db import get_connection
@@ -233,6 +235,12 @@ def roster(name: str, week: str) -> str:
         stored = store.load_roster(conn, fac.id, week_start)
     except KeyError:
         abort(404, f"No saved roster for the week of {week}.")
+    # Warnings are derivable facts (spec §7), recomputed from the stored grid on
+    # every view rather than persisted — weeks saved before the warnings section
+    # existed get them too, and the display can never disagree with the grid.
+    rn_names = {n.name for n in fac.nurses if n.rank == Rank.RN}
+    srn_name = next((n.name for n in fac.nurses if n.rank == Rank.SRN), "")
+    coverage = coverage_summary(stored.grid, rn_names, srn_name, fac.config)
     return render_template(
         "roster.html",
         facility=fac,
@@ -245,6 +253,9 @@ def roster(name: str, week: str) -> str:
         legend=legend(),
         presence=day_presence(stored.grid),
         floor=fac.config.coverage_floor,
+        warnings=generate_warnings(
+            stored.grid, stored.weekly_hours, coverage, fac.config, srn_name
+        ),
     )
 
 
@@ -323,6 +334,10 @@ def generate(name: str) -> ResponseReturnValue:
             # Audit only the path that actually persisted a roster (§8 [T2]); an
             # infeasible week or an already-generated one saved nothing.
             _audit("roster.generate", fac.id, week)
+            if result.quality_note:
+                # About the solve run, not the roster — not derivable from the
+                # stored grid, so it must ride the redirect or be lost (spec §7).
+                flash(result.quality_note, "warning")
             return redirect(url_for("pages.roster", name=name, week=week.isoformat()))
         return render_template(
             "infeasible.html", facility=fac, week=week, result=result

@@ -197,6 +197,11 @@ class RosterOutput:
     ending_streak: dict[str, int]
     coverage: list[tuple[BlockCoverage, BlockCoverage]]
     warnings: list[str]
+    # About the solve RUN, not the roster: set only when the search was cut
+    # short in a way that matters (counts unproven, or arrangement unpolished).
+    # Unlike warnings it is not derivable from the grid, so it is shown once
+    # at generation time and never persisted (spec §7).
+    quality_note: str | None = None
 
     @property
     def ending_saturday_full(self) -> dict[str, bool]:
