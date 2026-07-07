@@ -161,6 +161,12 @@ class RosterInput:
     # Per-nurse recent Sunday record — the S16 rotation input (spec §1). Absent
     # name = zero history; an empty dict is the documented cold-start state.
     sunday_history: dict[str, SundayHistory] = field(default_factory=dict)
+    # True per nurse when the previous stored week ended with Fri+Sat off — the
+    # teed-up half of an S17 weekend-off block (spec §1). Absent = not teed.
+    prev_weekend_rest: dict[str, bool] = field(default_factory=dict)
+    # Completed weekend-offs per nurse in the lookback window — the S17 rotation
+    # input (spec §1). Absent name = zero, the cold-start state (rotates freely).
+    weekend_off_history: dict[str, int] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------

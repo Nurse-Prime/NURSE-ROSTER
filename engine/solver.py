@@ -115,7 +115,12 @@ def solve_week(
     # unoptimised (hours 17–51 where the healthy solve gives everyone 40h).
     counts = objective.count_terms(model, shift_vars, nurses, roster_input.config)
     arrangement = objective.arrangement_terms(
-        model, shift_vars, nurses, roster_input.sunday_history
+        model,
+        shift_vars,
+        nurses,
+        roster_input.sunday_history,
+        roster_input.prev_weekend_rest,
+        roster_input.weekend_off_history,
     )
     counts_expr = cp_model.LinearExpr.sum(counts)
 

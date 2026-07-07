@@ -95,6 +95,21 @@ def validate_input(roster_input: RosterInput) -> None:
                 f"({history.fulls} fulls, {history.halves} halves)."
             )
 
+    for name in roster_input.prev_weekend_rest:
+        if name not in name_set:
+            problems.append(
+                f"Weekend-rest flag for unknown nurse {name!r} — check the spelling."
+            )
+
+    for name, count in roster_input.weekend_off_history.items():
+        if name not in name_set:
+            problems.append(
+                f"Weekend-off history for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+        elif count < 0:
+            problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
+
     problems.extend(_config_problems(roster_input.config))
     problems.extend(_limits_problems(roster_input.limits))
 
