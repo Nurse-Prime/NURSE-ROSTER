@@ -12,6 +12,7 @@ live in the engine, persistence lives in :mod:`app.store`.
 """
 
 import datetime
+from dataclasses import dataclass
 
 from app import store
 from engine import (
@@ -28,6 +29,11 @@ from engine import (
 # S16 lookback: how many stored weeks feed the Sunday-rotation history — about
 # one rotation cycle at Aranos scale (engine spec §1, "Sunday history").
 _SUNDAY_HISTORY_WEEKS = 4
+
+# S17 lookback: how many stored weeks feed the weekend-off rotation — at one
+# weekend off per week a full cycle takes ~team-size weeks, so half a year
+# covers any realistic ward (engine spec §1, "Weekend-off seam").
+_WEEKEND_OFF_WEEKS = 26
 
 
 class CarryOverGapError(Exception):
@@ -75,18 +81,18 @@ def generate_week(
     facility = store.load_facility(conn, facility_id)  # KeyError if unknown
     _ensure_week_free(conn, facility_id, week_start)
 
-    carry_over, prev_saturday_full, sunday_history = _seam_inputs_for(
-        conn, facility, week_start
-    )
+    seam = _seam_inputs_for(conn, facility, week_start)
     roster_input = RosterInput(
         week_start=week_start,
         nurses=facility.nurses,
-        carry_over=carry_over,
+        carry_over=seam.carry_over,
         requests=requests or [],
         leave=leave or [],
         config=facility.config,
-        prev_saturday_full=prev_saturday_full,
-        sunday_history=sunday_history,
+        prev_saturday_full=seam.prev_saturday_full,
+        sunday_history=seam.sunday_history,
+        prev_weekend_rest=seam.prev_weekend_rest,
+        weekend_off_history=seam.weekend_off_history,
     )
 
     result = solve_week(roster_input)
@@ -95,13 +101,26 @@ def generate_week(
     return result
 
 
+@dataclass(frozen=True)
+class _SeamInputs:
+    """Everything the stored weeks contribute to one week's solve (spec §1)."""
+
+    carry_over: dict[str, int]
+    prev_saturday_full: dict[str, bool]
+    sunday_history: dict[str, SundayHistory]
+    prev_weekend_rest: dict[str, bool]
+    weekend_off_history: dict[str, int]
+
+
 def _seam_inputs_for(
     conn: store.Connection,
     facility: store.StoredFacility,
     week_start: datetime.date,
-) -> tuple[dict[str, int], dict[str, bool], dict[str, SundayHistory]]:
+) -> _SeamInputs:
     """The stored-week inputs for this week's solve: H7 carry-over streaks, the
-    H9 previous-Saturday 7-7 flags, and the S16 Sunday-rotation history.
+    H9 previous-Saturday 7-7 flags, the S16 Sunday-rotation history, and the
+    S17 weekend-off seam (who ended last week Fri+Sat off, plus each nurse's
+    completed weekend-off count over the lookback).
 
     For any week with an earlier stored roster, the previous week's ending streaks
     carry forward (the seam this layer exists to close), and its Saturday column
@@ -123,15 +142,23 @@ def _seam_inputs_for(
     validation. A nurse absent from the prior week reads as a zero (cold) start.
     """
     current = {n.name for n in facility.nurses}
+    # One read covers both lookbacks: S17's window is the longest, and the
+    # Sunday history simply slices the newest _SUNDAY_HISTORY_WEEKS from it.
     recent = store.load_recent_rosters_before(
-        conn, facility.id, week_start, _SUNDAY_HISTORY_WEEKS
+        conn, facility.id, week_start, _WEEKEND_OFF_WEEKS
     )
     if not recent:
         # Cold start: the streaks entered at onboarding. Zero is the engine's
         # default for an absent name, so drop zeros — carry_over stays minimal and
         # a never-onboarded facility hands over an empty map, exactly as before.
         cold = store.load_carry_over_streaks(conn, facility.id)
-        return {name: s for name, s in cold.items() if name in current and s}, {}, {}
+        return _SeamInputs(
+            carry_over={name: s for name, s in cold.items() if name in current and s},
+            prev_saturday_full={},
+            sunday_history={},
+            prev_weekend_rest={},
+            weekend_off_history={},
+        )
     prior = recent[0]  # newest stored week — the seam week
     # Only an *immediately preceding* week makes the seam valid: the legal max run
     # is 6 days (< 7), so a real streak never reaches back past last week. A gap
@@ -151,7 +178,20 @@ def _seam_inputs_for(
         for name, states in prior.grid.items()
         if name in current and states[-1] == ShiftState.FULL
     }
-    return carry_over, prev_saturday_full, _sunday_history_from(recent, current)
+    # S17's teed-up flag: who ended the prior week with BOTH Fri and Sat off.
+    # Off for any reason counts (engine rest, D(r), leave) — spec S17.
+    prev_weekend_rest = {
+        name: True
+        for name, states in prior.grid.items()
+        if name in current and not states[5].is_working and not states[6].is_working
+    }
+    return _SeamInputs(
+        carry_over=carry_over,
+        prev_saturday_full=prev_saturday_full,
+        sunday_history=_sunday_history_from(recent[:_SUNDAY_HISTORY_WEEKS], current),
+        prev_weekend_rest=prev_weekend_rest,
+        weekend_off_history=_weekend_off_history_from(recent, current),
+    )
 
 
 def _sunday_history_from(
@@ -176,6 +216,35 @@ def _sunday_history_from(
         name: SundayHistory(fulls=fulls.get(name, 0), halves=halves.get(name, 0))
         for name in fulls.keys() | halves.keys()
     }
+
+
+def _weekend_off_history_from(
+    recent: list[store.StoredRoster], current: set[str]
+) -> dict[str, int]:
+    """Count each current nurse's completed weekend-off blocks (spec §1, S17).
+
+    A completed block is Fri+Sat off in week k continued by Sun+Mon off in
+    week k+1 — four consecutive days across an unbroken seam, off for any
+    reason (rest, D(r), leave). ``recent`` is newest-first; a pair with a
+    missing week between them is skipped (a block cannot span a gap). Zero
+    counts are dropped — the engine reads an absent name as zero (cold start).
+    """
+    counts: dict[str, int] = {}
+    for later, earlier in zip(recent, recent[1:]):
+        if earlier.week_start != later.week_start - datetime.timedelta(days=7):
+            continue
+        for name, states in earlier.grid.items():
+            if name not in current or name not in later.grid:
+                continue
+            start = later.grid[name]
+            if (
+                not states[5].is_working
+                and not states[6].is_working
+                and not start[0].is_working
+                and not start[1].is_working
+            ):
+                counts[name] = counts.get(name, 0) + 1
+    return counts
 
 
 def _ensure_week_free(

@@ -59,6 +59,8 @@ _W_S12_SAT_FULL: int = 60  # per Saturday 7-7 (blocks next Sunday's 7-7 via H9)
 _W_S15: int = 40  # per Sunday 7-7 — Sunday OT is shared via halves, not stacked
 _W_S16_FULL: int = 30  # per recent full Sunday when assigning this Sunday's 7-7
 _W_S16_HALF: int = 8  # per recent half Sunday when assigning a Sunday Am/Pm
+_W_S17_COMPLETE: int = 60  # per teed-up due nurse whose Sun+Mon does NOT close a block
+_W_S17_TEE: int = 25  # once per week when NO due nurse ends it resting Fri+Sat
 _W_S7: int = 10  # per worked day after rest that is not Am
 _W_S8: int = 10  # per worked day before rest that is not Pm
 _W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
@@ -97,14 +99,16 @@ def arrangement_terms(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     sunday_history: dict[str, SundayHistory] | None = None,
+    prev_weekend_rest: dict[str, bool] | None = None,
+    weekend_off_history: dict[str, int] | None = None,
 ) -> list[cp_model.LinearExprT]:
     """Every soft tier below S1+S2 (spec §4–§5): placement, never totals.
 
     Takes the floor-nurse list (not just a count) because S14 needs ranks;
-    sunday_history feeds S16 (an empty/absent map is the cold-start state).
-    These remain a single weighted sum inside phase B — their decay under a
-    time limit is cosmetic next to a distorted weekly count, and the phase-A
-    warm start bounds how bad it can be.
+    sunday_history feeds S16 and the weekend-off pair feeds S17 (empty/absent
+    maps are the documented cold-start states). These remain a single weighted
+    sum inside phase B — their decay under a time limit is cosmetic next to a
+    distorted weekly count, and the phase-A warm start bounds how bad it can be.
     """
     num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
@@ -116,6 +120,9 @@ def arrangement_terms(
     terms += _s12_kind_week_ending(model, shift_vars, num_nurses)
     terms += _s15_sunday_halves(shift_vars, num_nurses)
     terms += _s16_sunday_rotation(shift_vars, nurses, sunday_history or {})
+    terms += _s17_weekend_off(
+        model, shift_vars, nurses, prev_weekend_rest or {}, weekend_off_history or {}
+    )
     terms += _s7_am_after_rest(model, shift_vars, num_nurses)
     terms += _s8_pm_before_rest(model, shift_vars, num_nurses)
     terms += _s9_separator_is_am(model, shift_vars, num_nurses)
@@ -345,6 +352,61 @@ def _s16_sunday_rotation(
         if history.halves:
             for state in (ShiftState.AM, ShiftState.PM):
                 terms.append(_W_S16_HALF * history.halves * shift_vars[i][0][state])
+
+    return terms
+
+
+def _s17_weekend_off(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+    prev_weekend_rest: dict[str, bool],
+    weekend_off_history: dict[str, int],
+) -> list[cp_model.LinearExprT]:
+    """S17: weekend-off rotation — 2+2 rest days across the seam (spec S17).
+
+    A weekend off grants no extra rest: it is the standard two rest days on
+    Fri+Sat of one week continued by the standard two on Sun+Mon of the next.
+    "Due" nurses are those with the fewest completed weekend-offs in the
+    lookback (absent name = zero, so cold start makes everyone due). Facet (i)
+    tee-up: penalise once when NO due nurse ends this week resting Fri+Sat —
+    an OR, so steering one nurse satisfies it and the rule never pushes the
+    whole team to the weekend. Facet (ii) completion: for each due nurse whose
+    stored prior week ended Fri+Sat off, penalise (heavier) if her Sun+Mon do
+    not close the block — breaking a teed-up block wastes last week's
+    steering. REST is forced on pinned/leave days by H1+H2, so days off for
+    any reason count toward a block, exactly as the spec rules.
+    """
+    if len(nurses) < 2:
+        return []  # a solo ward cannot rotate weekends; coverage owns her days
+
+    counts = [weekend_off_history.get(n.name, 0) for n in nurses]
+    fewest = min(counts)
+    due = {i for i, c in enumerate(counts) if c == fewest}
+
+    fri, sat, sun, mon = 5, 6, 0, 1
+    terms: list[cp_model.LinearExprT] = []
+
+    # (i) tee-up: end_i may be 1 only when nurse i genuinely rests Fri AND Sat,
+    # and the miss indicator is forced up only when every due end_i is 0.
+    ends: list[cp_model.IntVar] = []
+    for i in sorted(due):
+        end = model.new_bool_var(f"s17_end_n{i}")
+        model.add(end <= shift_vars[i][fri][ShiftState.REST])
+        model.add(end <= shift_vars[i][sat][ShiftState.REST])
+        ends.append(end)
+    tee_miss = model.new_bool_var("s17_tee_miss")
+    model.add(tee_miss >= 1 - cp_model.LinearExpr.sum(ends))
+    terms.append(_W_S17_TEE * tee_miss)
+
+    # (ii) completion: miss_i is forced up when either Sun or Mon is worked.
+    for i, nurse in enumerate(nurses):
+        if i not in due or not prev_weekend_rest.get(nurse.name, False):
+            continue
+        miss = model.new_bool_var(f"s17_miss_n{i}")
+        model.add(miss >= 1 - shift_vars[i][sun][ShiftState.REST])
+        model.add(miss >= 1 - shift_vars[i][mon][ShiftState.REST])
+        terms.append(_W_S17_COMPLETE * miss)
 
     return terms
 

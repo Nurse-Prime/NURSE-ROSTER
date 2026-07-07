@@ -116,6 +116,8 @@ def make_input(
     limits: LegalLimits | None = None,
     prev_saturday_full: dict[str, bool] | None = None,
     sunday_history: dict[str, SundayHistory] | None = None,
+    prev_weekend_rest: dict[str, bool] | None = None,
+    weekend_off_history: dict[str, int] | None = None,
 ) -> RosterInput:
     """Construct a RosterInput with sensible defaults for tests.
 
@@ -132,6 +134,8 @@ def make_input(
         limits=limits or STATUTORY_LIMITS,
         prev_saturday_full=prev_saturday_full or {},
         sunday_history=sunday_history or {},
+        prev_weekend_rest=prev_weekend_rest or {},
+        weekend_off_history=weekend_off_history or {},
     )
 
 
