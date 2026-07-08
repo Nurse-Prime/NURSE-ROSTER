@@ -647,18 +647,26 @@ def settings(name: str) -> ResponseReturnValue:
         return render_template(
             "settings.html",
             facility=fac,
+            group=fac.facility_group,
             target=fac.config.coverage_target,
             floor=fac.config.coverage_floor,
         )
 
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
+    group = request.form.get("facility_group", "").strip() or None
     config, error = _parse_coverage(target, floor)
     if config is None:
         return render_template(
-            "settings.html", facility=fac, error=error, target=target, floor=floor
+            "settings.html",
+            facility=fac,
+            error=error,
+            group=group,
+            target=target,
+            floor=floor,
         )
     store.update_facility_config(get_connection(), fac.id, config)
+    store.update_facility_group(get_connection(), fac.id, group)
     _audit("facility.config_update", fac.id)
     flash(i18n.translate("flash.settings_saved", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))

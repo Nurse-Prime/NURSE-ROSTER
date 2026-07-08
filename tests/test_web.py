@@ -1058,6 +1058,31 @@ def test_settings_rejects_floor_above_target(dsn: str) -> None:
     assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig()
 
 
+def test_settings_updates_facility_group(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # A typo in the label must not be permanent — it's editable in settings.
+    resp = client.post(
+        "/facility/Aranos/settings",
+        data={"target": "3", "floor": "2", "facility_group": "Katutura Health Centre"},
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "Aranos")
+    assert fac.facility_group == "Katutura Health Centre"
+
+
+def test_settings_blank_group_clears_it(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
+    store.update_facility_group(conn, fid, "Katutura Health Centre")
+    client.post(
+        "/facility/Aranos/settings",
+        data={"target": "3", "floor": "2", "facility_group": ""},
+    )
+    assert store.load_facility_by_name(conn, OWNER, "Aranos").facility_group is None
+
+
 # --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------
 
 
