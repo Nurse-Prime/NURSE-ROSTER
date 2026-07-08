@@ -22,7 +22,7 @@
 - Form field name (HTML + POST key): `facility_group`.
 - i18n: every new key gets `en` AND `af` (Afrikaans is a first draft for Primus to correct — match the existing catalog's tone).
 - mypy runs `strict`; type hints everywhere. black line length 88.
-- The engine (`engine/`) must not change. `app/cli.py` and `app/service.py` must not change (cli's positional `save_facility` call keeps working because the new parameter is keyword-only with a default).
+- The engine (`engine/`) must not change. `app/cli.py` and `app/service.py` must not change **behavior** (cli's positional `save_facility` call keeps working because the new parameter is keyword-only with a default). *Amended during Task 3:* cli.py's `list-facilities` handler also unpacks `list_facilities` 2-tuples — the plan missed that caller; the mechanical unpack widening there is authorized (no feature change).
 
 **Deployment note (post-merge, not part of this plan's tasks):** apply the migration to the hosted Supabase project (`supabase db push`) BEFORE deploying the code to Render — the new store SELECTs the column and would 500 against an unmigrated database.
 
