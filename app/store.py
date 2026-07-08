@@ -499,13 +499,21 @@ def load_facility_by_name(
     return _row_to_facility(conn, row)
 
 
-def list_facilities(conn: Connection, owner_id: uuid.UUID) -> list[tuple[int, str]]:
-    """Return ``(id, name)`` for every facility ``owner_id`` owns, ordered by name."""
+def list_facilities(
+    conn: Connection, owner_id: uuid.UUID
+) -> list[tuple[int, str, str | None]]:
+    """Return ``(id, name, facility_group)`` for every facility ``owner_id`` owns.
+
+    Ordered for the facilities page: standalone units first in name order
+    (unchanged from before groups existed), then grouped units clustered by
+    group — the template renders this list top-to-bottom with no re-sorting.
+    """
     rows = conn.execute(
-        "SELECT id, name FROM facility WHERE owner_id = %s ORDER BY name",
+        "SELECT id, name, facility_group FROM facility "
+        "WHERE owner_id = %s ORDER BY facility_group NULLS FIRST, name",
         (owner_id,),
     ).fetchall()
-    return [(_as_int(r[0]), _as_str(r[1])) for r in rows]
+    return [(_as_int(r[0]), _as_str(r[1]), _as_opt_str(r[2])) for r in rows]
 
 
 def load_roster(
@@ -624,7 +632,7 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
     so :func:`json.dumps` needs no custom encoder.
     """
     facilities: list[dict[str, Any]] = []
-    for facility_id, _name in list_facilities(conn, owner_id):
+    for facility_id, _name, _group in list_facilities(conn, owner_id):
         facility = load_facility(conn, facility_id)
         rosters = [
             _roster_to_dict(load_roster(conn, facility_id, week))
@@ -633,6 +641,7 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
         facilities.append(
             {
                 "name": facility.name,
+                "facility_group": facility.facility_group,
                 "coverage_target": facility.config.coverage_target,
                 "coverage_floor": facility.config.coverage_floor,
                 "nurses": [

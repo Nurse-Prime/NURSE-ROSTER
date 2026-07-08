@@ -1119,7 +1119,7 @@ def test_delete_rejects_a_wrong_typed_email(client: FlaskClient) -> None:
     assert "match" in resp.get_data(as_text=True).lower()
     # The owner's facility is untouched.
     conn = store.connect(client.application.config["DATABASE_URL"])
-    assert [n for _i, n in store.list_facilities(conn, OWNER)] == ["Aranos"]
+    assert [n for _i, n, _g in store.list_facilities(conn, OWNER)] == ["Aranos"]
 
 
 def test_delete_post_requires_a_csrf_token(dsn: str) -> None:

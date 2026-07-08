@@ -244,7 +244,7 @@ def test_account_deletion_removes_data_and_signs_out(app: Flask, dsn: str) -> No
         follow_redirects=False,
     )
     conn = store.connect(dsn)
-    assert [n for _i, n in store.list_facilities(conn, owner_id)] == ["Aranos HC"]
+    assert [n for _i, n, _g in store.list_facilities(conn, owner_id)] == ["Aranos HC"]
 
     # Re-typing the exact account email confirms the irreversible action.
     resp = client.post("/account/delete", data={"confirm_email": email})
@@ -273,7 +273,7 @@ def test_account_deletion_needs_the_matching_email(app: Flask, dsn: str) -> None
     assert "match" in resp.get_data(as_text=True).lower()
 
     # Nothing deleted; still signed in (the facility list still loads).
-    assert [n for _i, n in store.list_facilities(store.connect(dsn), owner_id)] == [
+    assert [n for _i, n, _g in store.list_facilities(store.connect(dsn), owner_id)] == [
         "Keep"
     ]
     assert client.get("/facility/new").status_code == 200
