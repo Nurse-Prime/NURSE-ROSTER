@@ -73,12 +73,23 @@ class StoredFacility:
     ``id`` is the database key; callers pass it back to load or extend the
     facility. ``config`` and ``nurses`` are plain engine types, so a caller can
     build a ``RosterInput`` from a StoredFacility without touching this module.
+    ``facility_group`` optionally names the larger facility this roster unit
+    belongs to — display metadata only, never identity (departments spec,
+    2026-07-08). ``None`` = a standalone facility.
     """
 
     id: int
     name: str
     config: FacilityConfig
     nurses: list[Nurse]
+    facility_group: str | None = None
+
+    @property
+    def display_name(self) -> str:
+        """Full context for headers and print: "Group — Name", else the name."""
+        if self.facility_group:
+            return f"{self.facility_group} — {self.name}"
+        return self.name
 
 
 @dataclass(frozen=True)
@@ -162,6 +173,8 @@ def save_facility(
     name: str,
     config: FacilityConfig,
     nurses: list[Nurse],
+    *,
+    facility_group: str | None = None,
 ) -> int:
     """Insert a new facility and its whole team in one transaction; return its id.
 
@@ -169,14 +182,22 @@ def save_facility(
     globally — two owners may each run an "Aranos"). Raises ``ValueError`` if
     this owner already has a facility by that name, if two nurses share a name,
     or if the owner id is unknown. The transaction means a duplicate nurse
-    halfway through leaves *no* partial facility behind.
+    halfway through leaves *no* partial facility behind. ``facility_group``
+    optionally names the larger facility this unit belongs to.
     """
     try:
         with conn.transaction():
             cursor = conn.execute(
                 "INSERT INTO facility (owner_id, name, coverage_target, "
-                "coverage_floor) VALUES (%s, %s, %s, %s) RETURNING id",
-                (owner_id, name, config.coverage_target, config.coverage_floor),
+                "coverage_floor, facility_group) VALUES (%s, %s, %s, %s, %s) "
+                "RETURNING id",
+                (
+                    owner_id,
+                    name,
+                    config.coverage_target,
+                    config.coverage_floor,
+                    facility_group,
+                ),
             )
             facility_id = _returned_id(cursor)
             _insert_nurses(conn, facility_id, nurses)
@@ -451,7 +472,7 @@ def save_roster(conn: Connection, facility_id: int, output: RosterOutput) -> int
 def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
     """Load a facility and its team by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, name, coverage_target, coverage_floor "
+        "SELECT id, name, coverage_target, coverage_floor, facility_group "
         "FROM facility WHERE id = %s",
         (facility_id,),
     ).fetchone()
@@ -469,7 +490,7 @@ def load_facility_by_name(
     "Aranos" must never be reachable through this lookup.
     """
     row = conn.execute(
-        "SELECT id, name, coverage_target, coverage_floor "
+        "SELECT id, name, coverage_target, coverage_floor, facility_group "
         "FROM facility WHERE owner_id = %s AND name = %s",
         (owner_id, name),
     ).fetchone()
@@ -692,6 +713,7 @@ def _row_to_facility(conn: Connection, row: tuple[Any, ...]) -> StoredFacility:
         name=_as_str(row[1]),
         config=config,
         nurses=_load_nurses(conn, facility_id),
+        facility_group=_as_opt_str(row[4]),
     )
 
 
@@ -763,6 +785,11 @@ def _as_str(value: Any) -> str:
     if not isinstance(value, str):
         raise TypeError(f"expected a string from the database, got {value!r}")
     return value
+
+
+def _as_opt_str(value: Any) -> str | None:
+    """Narrow a nullable text column: None stays None, anything else must be str."""
+    return None if value is None else _as_str(value)
 
 
 def _as_bool(value: Any) -> bool:

@@ -133,6 +133,31 @@ def test_list_facilities(conn: store.Connection) -> None:
     ]
 
 
+def test_facility_group_round_trip(conn: store.Connection) -> None:
+    """The optional larger-facility label survives save -> load, by id and by name."""
+    fid = store.save_facility(
+        conn,
+        OWNER,
+        "Maternity",
+        FacilityConfig(),
+        _team(),
+        facility_group="Katutura Health Centre",
+    )
+    fac = store.load_facility(conn, fid)
+    assert fac.facility_group == "Katutura Health Centre"
+    assert fac.display_name == "Katutura Health Centre — Maternity"
+    by_name = store.load_facility_by_name(conn, OWNER, "Maternity")
+    assert by_name.facility_group == "Katutura Health Centre"
+
+
+def test_facility_group_defaults_to_none(conn: store.Connection) -> None:
+    """A facility saved without a label is standalone: no group, plain display name."""
+    fid = store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
+    fac = store.load_facility(conn, fid)
+    assert fac.facility_group is None
+    assert fac.display_name == "Aranos HC"
+
+
 def test_duplicate_facility_name_rejected(conn: store.Connection) -> None:
     """Two facilities cannot share a name — and the message says so."""
     store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
