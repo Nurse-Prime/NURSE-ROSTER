@@ -27,6 +27,21 @@
     <meta name="twitter:description" content="{{ self.meta_description() }}" />
     <meta name="twitter:image" content="{{ site_url }}/static/og-image.png" />
 
+    <!-- Browser-tab icon. PNG first, SVG second: SVG-capable browsers take the
+         later entry, Safari falls back to the PNG. Without an explicit
+         rel="icon", browsers request /favicon.ico, 404, and show a globe. -->
+    <link
+      rel="icon"
+      href="{{ url_for('static', filename='icons/icon-192.png') }}"
+      type="image/png"
+      sizes="192x192"
+    />
+    <link
+      rel="icon"
+      href="{{ url_for('static', filename='icons/favicon.svg') }}"
+      type="image/svg+xml"
+    />
+
     <!-- PWA: installable to a phone home screen, runs full-screen (build-plan W4). -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <meta name="theme-color" content="#0f766e" />

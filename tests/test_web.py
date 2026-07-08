@@ -721,9 +721,24 @@ def test_pages_wire_pwa_in_head(bare_client: FlaskClient) -> None:
     assert "/sw.js" in body
 
 
+def test_pages_wire_favicon_in_head(bare_client: FlaskClient) -> None:
+    # Without an explicit rel="icon" the browser requests /favicon.ico, 404s,
+    # and shows a generic globe in the tab — manifest icons don't cover tabs.
+    body = bare_client.get("/").get_data(as_text=True)
+    assert 'rel="icon"' in body
+    assert "icons/favicon.svg" in body  # crisp SVG for Chrome/Firefox/Edge
+    assert "icons/icon-192.png" in body  # PNG fallback for Safari
+
+
 def test_icon_assets_exist() -> None:
     icons = _STATIC / "icons"
-    for name in ("icon.svg", "icon-192.png", "icon-512.png", "apple-touch-icon.png"):
+    for name in (
+        "icon.svg",
+        "favicon.svg",
+        "icon-192.png",
+        "icon-512.png",
+        "apple-touch-icon.png",
+    ):
         assert (icons / name).is_file(), f"missing icon asset: {name}"
 
 
