@@ -466,6 +466,43 @@ def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
     assert b"enter a facility name" in resp.data.lower()
 
 
+def test_create_facility_with_group_stores_it(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # Departments spec: the optional label rides along on create.
+    resp = client.post(
+        "/facility/new",
+        data={
+            "name": "Maternity",
+            "facility_group": "Katutura Health Centre",
+            "target": "4",
+            "floor": "3",
+        },
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "Maternity")
+    assert fac.facility_group == "Katutura Health Centre"
+
+
+def test_create_facility_blank_group_stored_as_none(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # One representation for "no group": whitespace normalises to NULL, never ''.
+    client.post(
+        "/facility/new",
+        data={"name": "Outapi", "facility_group": "   ", "target": "4", "floor": "3"},
+    )
+    assert store.load_facility_by_name(conn, OWNER, "Outapi").facility_group is None
+
+
+def test_new_facility_group_field_offers_directory(client: FlaskClient) -> None:
+    # The group field is where a real MoHSS facility name belongs for a
+    # departmental unit, so it shares the same directory datalist as the name.
+    body = client.get("/facility/new").get_data(as_text=True)
+    assert 'name="facility_group"' in body
+    assert body.count('list="facility-directory"') == 2
+
+
 def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     resp = client.post(
         "/facility/Aranos/team/add",

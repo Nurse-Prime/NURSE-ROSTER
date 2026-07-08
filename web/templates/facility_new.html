@@ -34,6 +34,18 @@
       </datalist>
     {% endif %}
 
+    <label class="field">
+      <span class="field-label">{{ t('field.facility_group') }}</span>
+      <input
+        type="text"
+        name="facility_group"
+        value="{{ group or '' }}"
+        list="facility-directory"
+        autocomplete="off"
+      />
+      <span class="field-hint">{{ t('new_facility.group_hint') }}</span>
+    </label>
+
     <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
     <p class="muted">{{ t('new_facility.legal_note') }}</p>
     <label class="field">

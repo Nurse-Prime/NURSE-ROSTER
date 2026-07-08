@@ -598,6 +598,7 @@ def facility_new() -> ResponseReturnValue:
         )
 
     name = request.form.get("name", "").strip()
+    group = request.form.get("facility_group", "").strip() or None
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
 
@@ -611,6 +612,7 @@ def facility_new() -> ResponseReturnValue:
             "facility_new.html",
             error=error,
             name=name,
+            group=group,
             target=target,
             floor=floor,
             directory=directory.all_facilities(),
@@ -622,7 +624,9 @@ def facility_new() -> ResponseReturnValue:
     if config is None:
         return reshow(error or "")
     try:
-        facility_id = store.save_facility(get_connection(), _owner(), name, config, [])
+        facility_id = store.save_facility(
+            get_connection(), _owner(), name, config, [], facility_group=group
+        )
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
     _audit("facility.create", facility_id)
