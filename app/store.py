@@ -229,6 +229,23 @@ def update_facility_config(
         raise KeyError(f"no facility with id {facility_id}")
 
 
+def update_facility_group(
+    conn: Connection, facility_id: int, group: str | None
+) -> None:
+    """Set or clear the larger-facility label (display metadata; departments spec).
+
+    ``update_facility_config`` stays coverage-only on purpose — the label is a
+    separate, independently editable fact. Raises ``KeyError`` if the facility
+    is unknown — never a silent no-op.
+    """
+    cursor = conn.execute(
+        "UPDATE facility SET facility_group = %s WHERE id = %s",
+        (group, facility_id),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"no facility with id {facility_id}")
+
+
 def delete_facility(conn: Connection, owner_id: uuid.UUID, facility_id: int) -> None:
     """Delete one of ``owner_id``'s facilities (its team + rosters cascade with it).
 

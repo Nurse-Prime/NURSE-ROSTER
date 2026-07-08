@@ -645,3 +645,17 @@ def test_export_includes_facility_group(conn: store.Connection) -> None:
     )
     export = store.export_owner_data(conn, OWNER)
     assert export["facilities"][0]["facility_group"] == "Katutura Health Centre"
+
+
+def test_update_facility_group_sets_and_clears(conn: store.Connection) -> None:
+    """The label is editable after creation — set it, change it, clear it."""
+    fid = store.save_facility(conn, OWNER, "Maternity", FacilityConfig(), _team())
+    store.update_facility_group(conn, fid, "Katutura Health Centre")
+    assert store.load_facility(conn, fid).facility_group == "Katutura Health Centre"
+    store.update_facility_group(conn, fid, None)
+    assert store.load_facility(conn, fid).facility_group is None
+
+
+def test_update_facility_group_unknown_facility_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.update_facility_group(conn, 999_999, "Anywhere")
