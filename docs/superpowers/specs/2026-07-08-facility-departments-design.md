@@ -65,6 +65,8 @@ later migration with the data already in place.
 - A new `update_facility_group(conn, facility_id, group: str | None)` so the
   label is editable after creation. `update_facility_config` stays
   coverage-only.
+- `export_owner_data` includes `facility_group` per facility — the export must
+  carry all the user's data (checklist §6).
 - Normalisation in one place at the web boundary: a submitted empty/whitespace
   label is stored as NULL, never `''` — one representation for "no group".
 
