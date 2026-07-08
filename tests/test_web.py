@@ -1315,3 +1315,37 @@ def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
 def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
     body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
     assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+
+
+def test_home_groups_departments_under_facility_heading(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # Two departmental units share one heading; the standalone "Aranos" (the
+    # fixture) renders before any group, exactly as the store orders them.
+    store.save_facility(
+        conn,
+        OWNER,
+        "Maternity",
+        FacilityConfig(),
+        [],
+        facility_group="Katutura Health Centre",
+    )
+    store.save_facility(
+        conn,
+        OWNER,
+        "Casualty",
+        FacilityConfig(),
+        [],
+        facility_group="Katutura Health Centre",
+    )
+    body = client.get("/").get_data(as_text=True)
+    assert body.count("Katutura Health Centre") == 1  # one heading, not per card
+    assert "Maternity" in body and "Casualty" in body
+    assert body.index("Aranos") < body.index("Katutura Health Centre")
+
+
+def test_home_without_groups_renders_flat(client: FlaskClient) -> None:
+    # Default-unchanged regression: no labels anywhere -> no heading markup at all.
+    body = client.get("/").get_data(as_text=True)
+    assert "Aranos" in body
+    assert "facility-group-head" not in body

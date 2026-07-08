@@ -3,18 +3,23 @@
 {% block title %}{{ t('facilities.title') }}{% endblock %}
 {% block content %}
   <h1>{{ t('facilities.title') }}</h1>
-  {% if facilities %}
-    <ul class="cards">
-      {% for id, name, group in facilities %}
-        <li class="card">
-          <a href="{{ url_for('pages.facility', name=name) }}">
-            {{ icon('hospital', 20) }}
-            {{ name }}
-            <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
-          </a>
-        </li>
-      {% endfor %}
-    </ul>
+  {% if facility_groups %}
+    {% for group, items in facility_groups %}
+      {% if group %}
+        <p class="section-head facility-group-head">{{ group }}</p>
+      {% endif %}
+      <ul class="cards">
+        {% for id, name in items %}
+          <li class="card">
+            <a href="{{ url_for('pages.facility', name=name) }}">
+              {{ icon('hospital', 20) }}
+              {{ name }}
+              <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+    {% endfor %}
   {% else %}
     <section class="empty-state">
       {{ icon('hospital', 36) }}

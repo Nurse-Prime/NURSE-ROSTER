@@ -14,6 +14,7 @@ import datetime
 import json
 import uuid
 from collections.abc import Mapping
+from itertools import groupby
 from urllib.parse import urlsplit
 
 from flask import (
@@ -79,7 +80,10 @@ def home() -> str:
         )
     g.owner_id = owner
     return render_template(
-        "facilities.html", facilities=store.list_facilities(get_connection(), owner)
+        "facilities.html",
+        facility_groups=_group_facilities(
+            store.list_facilities(get_connection(), owner)
+        ),
     )
 
 
@@ -1001,6 +1005,21 @@ def _parse_off_entries(
         else:
             abort(400, "unknown day-off kind")
     return requests, leave
+
+
+def _group_facilities(
+    rows: list[tuple[int, str, str | None]],
+) -> list[tuple[str | None, list[tuple[int, str]]]]:
+    """Cluster the facility list for display: [(group_or_None, [(id, name), ...])].
+
+    ``store.list_facilities`` already orders ungrouped-first-then-by-group, so a
+    single linear groupby preserves exactly the order the page shows — the None
+    cluster (standalone facilities, today's flat list) always comes first.
+    """
+    return [
+        (group, [(fid, name) for fid, name, _ in items])
+        for group, items in groupby(rows, key=lambda r: r[2])
+    ]
 
 
 def _owner() -> uuid.UUID:
