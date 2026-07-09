@@ -466,6 +466,43 @@ def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
     assert b"enter a facility name" in resp.data.lower()
 
 
+def test_create_facility_with_group_stores_it(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # Departments spec: the optional label rides along on create.
+    resp = client.post(
+        "/facility/new",
+        data={
+            "name": "Maternity",
+            "facility_group": "Katutura Health Centre",
+            "target": "4",
+            "floor": "3",
+        },
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "Maternity")
+    assert fac.facility_group == "Katutura Health Centre"
+
+
+def test_create_facility_blank_group_stored_as_none(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # One representation for "no group": whitespace normalises to NULL, never ''.
+    client.post(
+        "/facility/new",
+        data={"name": "Outapi", "facility_group": "   ", "target": "4", "floor": "3"},
+    )
+    assert store.load_facility_by_name(conn, OWNER, "Outapi").facility_group is None
+
+
+def test_new_facility_group_field_offers_directory(client: FlaskClient) -> None:
+    # The group field is where a real MoHSS facility name belongs for a
+    # departmental unit, so it shares the same directory datalist as the name.
+    body = client.get("/facility/new").get_data(as_text=True)
+    assert 'name="facility_group"' in body
+    assert body.count('list="facility-directory"') == 2
+
+
 def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     resp = client.post(
         "/facility/Aranos/team/add",
@@ -1036,6 +1073,31 @@ def test_settings_rejects_floor_above_target(dsn: str) -> None:
     assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig()
 
 
+def test_settings_updates_facility_group(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # A typo in the label must not be permanent — it's editable in settings.
+    resp = client.post(
+        "/facility/Aranos/settings",
+        data={"target": "3", "floor": "2", "facility_group": "Katutura Health Centre"},
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "Aranos")
+    assert fac.facility_group == "Katutura Health Centre"
+
+
+def test_settings_blank_group_clears_it(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
+    store.update_facility_group(conn, fid, "Katutura Health Centre")
+    client.post(
+        "/facility/Aranos/settings",
+        data={"target": "3", "floor": "2", "facility_group": ""},
+    )
+    assert store.load_facility_by_name(conn, OWNER, "Aranos").facility_group is None
+
+
 # --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------
 
 
@@ -1134,7 +1196,7 @@ def test_delete_rejects_a_wrong_typed_email(client: FlaskClient) -> None:
     assert "match" in resp.get_data(as_text=True).lower()
     # The owner's facility is untouched.
     conn = store.connect(client.application.config["DATABASE_URL"])
-    assert [n for _i, n in store.list_facilities(conn, OWNER)] == ["Aranos"]
+    assert [n for _i, n, _g in store.list_facilities(conn, OWNER)] == ["Aranos"]
 
 
 def test_delete_post_requires_a_csrf_token(dsn: str) -> None:
@@ -1268,3 +1330,50 @@ def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
 def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
     body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
     assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+
+
+def test_home_groups_departments_under_facility_heading(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # Two departmental units share one heading; the standalone "Aranos" (the
+    # fixture) renders before any group, exactly as the store orders them.
+    store.save_facility(
+        conn,
+        OWNER,
+        "Maternity",
+        FacilityConfig(),
+        [],
+        facility_group="Katutura Health Centre",
+    )
+    store.save_facility(
+        conn,
+        OWNER,
+        "Casualty",
+        FacilityConfig(),
+        [],
+        facility_group="Katutura Health Centre",
+    )
+    body = client.get("/").get_data(as_text=True)
+    assert body.count("Katutura Health Centre") == 1  # one heading, not per card
+    assert "Maternity" in body and "Casualty" in body
+    assert body.index("Aranos") < body.index("Katutura Health Centre")
+
+
+def test_home_without_groups_renders_flat(client: FlaskClient) -> None:
+    # Default-unchanged regression: no labels anywhere -> no heading markup at all.
+    body = client.get("/").get_data(as_text=True)
+    assert "Aranos" in body
+    assert "facility-group-head" not in body
+
+
+def test_facility_and_roster_headers_show_display_name(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # The page header and the printed roster carry the full context — the sheet
+    # handed to the matron must say which facility's Maternity this is.
+    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
+    store.update_facility_group(conn, fid, "Katutura Health Centre")
+    hub = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "Katutura Health Centre — Aranos" in hub
+    week = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "Katutura Health Centre — Aranos" in week

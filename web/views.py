@@ -14,6 +14,7 @@ import datetime
 import json
 import uuid
 from collections.abc import Mapping
+from itertools import groupby
 from urllib.parse import urlsplit
 
 from flask import (
@@ -79,7 +80,10 @@ def home() -> str:
         )
     g.owner_id = owner
     return render_template(
-        "facilities.html", facilities=store.list_facilities(get_connection(), owner)
+        "facilities.html",
+        facility_groups=_group_facilities(
+            store.list_facilities(get_connection(), owner)
+        ),
     )
 
 
@@ -598,6 +602,7 @@ def facility_new() -> ResponseReturnValue:
         )
 
     name = request.form.get("name", "").strip()
+    group = request.form.get("facility_group", "").strip() or None
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
 
@@ -611,6 +616,7 @@ def facility_new() -> ResponseReturnValue:
             "facility_new.html",
             error=error,
             name=name,
+            group=group,
             target=target,
             floor=floor,
             directory=directory.all_facilities(),
@@ -622,7 +628,9 @@ def facility_new() -> ResponseReturnValue:
     if config is None:
         return reshow(error or "")
     try:
-        facility_id = store.save_facility(get_connection(), _owner(), name, config, [])
+        facility_id = store.save_facility(
+            get_connection(), _owner(), name, config, [], facility_group=group
+        )
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
     _audit("facility.create", facility_id)
@@ -643,18 +651,26 @@ def settings(name: str) -> ResponseReturnValue:
         return render_template(
             "settings.html",
             facility=fac,
+            group=fac.facility_group,
             target=fac.config.coverage_target,
             floor=fac.config.coverage_floor,
         )
 
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
+    group = request.form.get("facility_group", "").strip() or None
     config, error = _parse_coverage(target, floor)
     if config is None:
         return render_template(
-            "settings.html", facility=fac, error=error, target=target, floor=floor
+            "settings.html",
+            facility=fac,
+            error=error,
+            group=group,
+            target=target,
+            floor=floor,
         )
     store.update_facility_config(get_connection(), fac.id, config)
+    store.update_facility_group(get_connection(), fac.id, group)
     _audit("facility.config_update", fac.id)
     flash(i18n.translate("flash.settings_saved", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
@@ -989,6 +1005,21 @@ def _parse_off_entries(
         else:
             abort(400, "unknown day-off kind")
     return requests, leave
+
+
+def _group_facilities(
+    rows: list[tuple[int, str, str | None]],
+) -> list[tuple[str | None, list[tuple[int, str]]]]:
+    """Cluster the facility list for display: [(group_or_None, [(id, name), ...])].
+
+    ``store.list_facilities`` already orders ungrouped-first-then-by-group, so a
+    single linear groupby preserves exactly the order the page shows — the None
+    cluster (standalone facilities, today's flat list) always comes first.
+    """
+    return [
+        (group, [(fid, name) for fid, name, _ in items])
+        for group, items in groupby(rows, key=lambda r: r[2])
+    ]
 
 
 def _owner() -> uuid.UUID:

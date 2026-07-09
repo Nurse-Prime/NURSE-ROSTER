@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ facility.name }}{% endblock %}
+{% block title %}{{ facility.display_name }}{% endblock %}
 {% block content %}
-  <h1>{{ facility.name }}</h1>
+  <h1>{{ facility.display_name }}</h1>
 
   {# --- Where things stand: the latest week, at a glance (brief 4.2). A calm
      coverage strip (staff per block, per day) rather than the dense grid — the

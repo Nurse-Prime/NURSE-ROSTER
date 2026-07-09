@@ -336,6 +336,22 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Start typing and pick yours from the list, or enter your own name.",
         "af": "Begin tik en kies joune uit die lys, of voer jou eie naam in.",
     },
+    "field.facility_group": {
+        "en": "Part of a larger facility (optional)",
+        "af": "Deel van 'n groter fasiliteit (opsioneel)",
+    },
+    "new_facility.group_hint": {
+        "en": (
+            "Only for a ward or department that builds its own roster inside a "
+            "bigger facility — e.g. Maternity at a district hospital. Leave "
+            "blank otherwise."
+        ),
+        "af": (  # review
+            "Slegs vir 'n saal of afdeling wat sy eie rooster binne 'n groter "
+            "fasiliteit opstel — bv. Kraamsaal by 'n distrikshospitaal. Laat "
+            "andersins leeg."
+        ),
+    },
     "new_facility.staff_per_shift": {
         "en": "Staff per shift",
         "af": "Personeel per skof",

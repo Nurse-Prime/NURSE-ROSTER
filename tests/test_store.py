@@ -124,13 +124,38 @@ def test_add_nurse_extends_the_team(conn: store.Connection) -> None:
 
 
 def test_list_facilities(conn: store.Connection) -> None:
-    """Every saved facility is listed as (id, name), ordered by name."""
+    """Every saved facility is listed as (id, name, group), ordered by name."""
     store.save_facility(conn, OWNER, "Bravo", FacilityConfig(), _team())
     store.save_facility(conn, OWNER, "Alpha", FacilityConfig(), _team())
-    assert [name for _id, name in store.list_facilities(conn, OWNER)] == [
+    assert [name for _id, name, _group in store.list_facilities(conn, OWNER)] == [
         "Alpha",
         "Bravo",
     ]
+
+
+def test_facility_group_round_trip(conn: store.Connection) -> None:
+    """The optional larger-facility label survives save -> load, by id and by name."""
+    fid = store.save_facility(
+        conn,
+        OWNER,
+        "Maternity",
+        FacilityConfig(),
+        _team(),
+        facility_group="Katutura Health Centre",
+    )
+    fac = store.load_facility(conn, fid)
+    assert fac.facility_group == "Katutura Health Centre"
+    assert fac.display_name == "Katutura Health Centre — Maternity"
+    by_name = store.load_facility_by_name(conn, OWNER, "Maternity")
+    assert by_name.facility_group == "Katutura Health Centre"
+
+
+def test_facility_group_defaults_to_none(conn: store.Connection) -> None:
+    """A facility saved without a label is standalone: no group, plain display name."""
+    fid = store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
+    fac = store.load_facility(conn, fid)
+    assert fac.facility_group is None
+    assert fac.display_name == "Aranos HC"
 
 
 def test_duplicate_facility_name_rejected(conn: store.Connection) -> None:
@@ -331,7 +356,9 @@ def test_listing_is_scoped_to_the_owner(conn: store.Connection) -> None:
     store.save_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
     store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
 
-    assert [name for _id, name in store.list_facilities(conn, OWNER)] == ["Mine"]
+    assert [name for _id, name, _group in store.list_facilities(conn, OWNER)] == [
+        "Mine"
+    ]
 
 
 def test_load_by_name_cannot_reach_another_owners_facility(
@@ -477,9 +504,9 @@ def test_delete_removes_only_the_owners_data(conn: store.Connection) -> None:
     assert removed == 1
     assert store.list_facilities(conn, OWNER) == []
     # The other owner's facility (and its team) survive.
-    assert [name for _id, name in store.list_facilities(conn, _OTHER_OWNER)] == [
-        "Theirs"
-    ]
+    assert [
+        name for _id, name, _group in store.list_facilities(conn, _OTHER_OWNER)
+    ] == ["Theirs"]
 
 
 def test_delete_cascades_through_team_and_rosters(conn: store.Connection) -> None:
@@ -540,7 +567,9 @@ def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> N
     store.delete_facility(conn, OWNER, drop)
 
     # Only "Drop" is gone; "Keep" and its whole team survive.
-    assert [name for _id, name in store.list_facilities(conn, OWNER)] == ["Keep"]
+    assert [name for _id, name, _group in store.list_facilities(conn, OWNER)] == [
+        "Keep"
+    ]
     assert len(store.load_facility(conn, keep).nurses) == 3
     with pytest.raises(KeyError):
         store.load_facility(conn, drop)
@@ -569,3 +598,64 @@ def test_delete_unknown_facility_raises(conn: store.Connection) -> None:
     """Deleting a facility id that doesn't exist is a KeyError, never a silent no-op."""
     with pytest.raises(KeyError):
         store.delete_facility(conn, OWNER, 999_999)
+
+
+def test_list_facilities_ungrouped_first_then_groups_clustered(
+    conn: store.Connection,
+) -> None:
+    """Ordering contract for the facilities page: standalone units first (A-Z,
+    today's look), then grouped units clustered by group (A-Z inside each)."""
+    store.save_facility(conn, OWNER, "Bravo", FacilityConfig(), _team())
+    store.save_facility(
+        conn,
+        OWNER,
+        "Maternity",
+        FacilityConfig(),
+        _team(),
+        facility_group="Katutura Health Centre",
+    )
+    store.save_facility(conn, OWNER, "Alpha", FacilityConfig(), _team())
+    store.save_facility(
+        conn,
+        OWNER,
+        "Casualty",
+        FacilityConfig(),
+        _team(),
+        facility_group="Katutura Health Centre",
+    )
+    assert [
+        (name, group) for _id, name, group in store.list_facilities(conn, OWNER)
+    ] == [
+        ("Alpha", None),
+        ("Bravo", None),
+        ("Casualty", "Katutura Health Centre"),
+        ("Maternity", "Katutura Health Centre"),
+    ]
+
+
+def test_export_includes_facility_group(conn: store.Connection) -> None:
+    """Data-portability (§6): the export carries the label, None and set alike."""
+    store.save_facility(
+        conn,
+        OWNER,
+        "Maternity",
+        FacilityConfig(),
+        [],
+        facility_group="Katutura Health Centre",
+    )
+    export = store.export_owner_data(conn, OWNER)
+    assert export["facilities"][0]["facility_group"] == "Katutura Health Centre"
+
+
+def test_update_facility_group_sets_and_clears(conn: store.Connection) -> None:
+    """The label is editable after creation — set it, change it, clear it."""
+    fid = store.save_facility(conn, OWNER, "Maternity", FacilityConfig(), _team())
+    store.update_facility_group(conn, fid, "Katutura Health Centre")
+    assert store.load_facility(conn, fid).facility_group == "Katutura Health Centre"
+    store.update_facility_group(conn, fid, None)
+    assert store.load_facility(conn, fid).facility_group is None
+
+
+def test_update_facility_group_unknown_facility_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.update_facility_group(conn, 999_999, "Anywhere")

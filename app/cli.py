@@ -202,7 +202,7 @@ def _cmd_list_facilities(conn: store.Connection, args: argparse.Namespace) -> in
     if not facilities:
         print("No facilities yet. Create one with:  add-facility <NAME>")
         return _OK
-    for facility_id, name in facilities:
+    for facility_id, name, _group in facilities:
         print(f"{facility_id}\t{name}")
     return _OK
 
