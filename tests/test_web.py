@@ -1349,3 +1349,16 @@ def test_home_without_groups_renders_flat(client: FlaskClient) -> None:
     body = client.get("/").get_data(as_text=True)
     assert "Aranos" in body
     assert "facility-group-head" not in body
+
+
+def test_facility_and_roster_headers_show_display_name(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    # The page header and the printed roster carry the full context — the sheet
+    # handed to the matron must say which facility's Maternity this is.
+    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
+    store.update_facility_group(conn, fid, "Katutura Health Centre")
+    hub = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "Katutura Health Centre — Aranos" in hub
+    week = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "Katutura Health Centre — Aranos" in week

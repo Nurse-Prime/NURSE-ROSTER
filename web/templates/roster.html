@@ -2,10 +2,10 @@
 {% from "_grid.html" import roster_grid with context %}
 {% from "_icons.html" import icon %}
 {% block title %}
-  {{ facility.name }} &mdash; {{ roster.week_start.strftime('%d %b') }}
+  {{ facility.display_name }} &mdash; {{ roster.week_start.strftime('%d %b') }}
 {% endblock %}
 {% block content %}
-  <h1>{{ facility.name }}</h1>
+  <h1>{{ facility.display_name }}</h1>
   <p class="subtitle">
     {{ t('week.of') }} {{ roster.week_start.strftime('%a %d %b %Y') }}
   </p>
