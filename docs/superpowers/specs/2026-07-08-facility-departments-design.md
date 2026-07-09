@@ -1,7 +1,7 @@
 # Facility departments — design
 
 **Date:** 2026-07-08
-**Status:** approved (Primus, 2026-07-08)
+**Status:** approved (Primus, 2026-07-08) — implemented on feat/facility-departments (2026-07-09)
 **Scope:** web + store + one schema migration. Engine untouched.
 
 ## Problem
