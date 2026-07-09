@@ -1,16 +1,14 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
 {% block title %}{{ t('terms.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
   <article class="legal">
-    <div class="banner-warn">
-      <span class="ico">{{ icon("alert", 22) }}</span>
-      <span>{{ t('legal.draft_banner') }}</span>
-    </div>
-
     <h1>{{ t('terms.title') }}</h1>
-    <p class="muted">Last updated {{ current_year }}. Off-On Duty.</p>
+    {# The date is deliberately a literal, not today's date: §8 tells users this
+       date shows when the terms last changed, so it may only move when the text
+       does. Owner-reviewed and published 2026-07-09; attorney review is a T2
+       gate before charging money (checklist §14). #}
+    <p class="muted">Last updated 9 July 2026. Off-On Duty.</p>
 
     <h2>1. What Off-On Duty is</h2>
     <p>

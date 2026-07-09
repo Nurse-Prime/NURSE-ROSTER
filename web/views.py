@@ -459,15 +459,16 @@ def logout() -> ResponseReturnValue:
 @bp.route("/privacy")
 def privacy() -> str:
     """The Privacy Policy — public (no login), so anyone can read it before signing
-    up (checklist §6/§14). A draft pending legal review; see the banner in-page."""
-    return render_template("privacy.html", current_year=datetime.date.today().year)
+    up (checklist §6/§14). Owner-reviewed and published 2026-07-09; its last-updated
+    date is a literal in the template and moves only when the text does."""
+    return render_template("privacy.html")
 
 
 @bp.route("/terms")
 def terms() -> str:
     """The Terms of Service — public (checklist §14). States plainly that the tool
     produces a *suggested* roster and the in-charge + matron stay responsible."""
-    return render_template("terms.html", current_year=datetime.date.today().year)
+    return render_template("terms.html")
 
 
 @bp.route("/account/delete-info")

@@ -1116,12 +1116,15 @@ def test_legal_pages_are_reachable_without_login(dsn: str, path: str) -> None:
     assert resp.status_code == 200, path
 
 
-def test_legal_pages_show_the_draft_banner(dsn: str) -> None:
-    """Privacy and Terms carry the visible 'draft — pending legal review' banner."""
+def test_legal_pages_are_published_not_draft(dsn: str) -> None:
+    """Privacy and Terms are published policy (owner-reviewed 2026-07-09): the old
+    'draft — pending legal review' banner is gone, and each page carries the real
+    last-updated date its own change clause (terms §8) leans on."""
     client = _public_client(dsn)
     for path in ("/privacy", "/terms"):
         body = client.get(path).get_data(as_text=True)
-        assert "Draft" in body and "not legal advice" in body, path
+        assert "pending legal review" not in body, path
+        assert "Last updated 9 July 2026" in body, path
 
 
 def test_terms_states_the_scheduling_aid_disclaimer(dsn: str) -> None:
