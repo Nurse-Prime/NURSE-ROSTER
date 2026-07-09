@@ -791,10 +791,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Iets het verkeerd geloop",  # review
     },
     # --- legal pages + footer (checklist §6/§14) ---
-    "legal.draft_banner": {
-        "en": "Draft — pending legal review; not legal advice.",
-        "af": ("Konsep — wag op regskontrole; nie regsadvies nie."),  # review
-    },
     "footer.privacy": {"en": "Privacy", "af": "Privaatheid"},
     "footer.terms": {"en": "Terms", "af": "Bepalings"},
     "privacy.title": {"en": "Privacy Policy", "af": "Privaatheidsbeleid"},

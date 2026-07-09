@@ -1,20 +1,17 @@
 {% extends "base.html" %}
-{% from "_icons.html" import icon %}
 {% block title %}{{ t('privacy.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
   <article class="legal">
-    <div class="banner-warn">
-      <span class="ico">{{ icon("alert", 22) }}</span>
-      <span>{{ t('legal.draft_banner') }}</span>
-    </div>
-
     <h1>{{ t('privacy.title') }}</h1>
-    <p class="muted">Last updated {{ current_year }}. Off-On Duty.</p>
+    {# Date is a literal on purpose: it may only move when the policy text
+       changes, never with the calendar. #}
+    <p class="muted">Last updated 9 July 2026. Off-On Duty.</p>
 
     {# This policy is written for what the app ACTUALLY does — no data is
        collected beyond what is named here (checklist §6 "only the data you
-       need"). It is a draft for legal review, not legal advice. #}
+       need"). Owner-reviewed and published 2026-07-09; attorney review is a T2
+       gate before charging money (checklist §14). #}
 
     <h2>Who we are</h2>
     <p>
