@@ -175,21 +175,29 @@ def set_language(code: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>")
 def facility(name: str) -> str:
-    """The facility hub (design brief 4.2): where things stand + start the week.
+    """The facility hub (design brief 4.2).
 
-    Shows the latest saved week as a calm coverage strip (or an honest empty
-    state), one big primary action labelled with the actual week it will generate,
-    and tiles through to the Team and Past weeks pages.
+    For a **departmental** facility this is the departments landing — the list of
+    departments plus an "add department" action. For a **combined** facility (a
+    clinic) it is the roster hub for its single department: where things stand + the
+    one big primary action to start the week.
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name)
-    weeks = store.list_roster_weeks(conn, fac.id)
+    facility_row = _load_facility_or_404(name)
+    if facility_row.kind == store.FACILITY_KIND_DEPARTMENTAL:
+        return render_template(
+            "facility_departments.html",
+            facility=facility_row,
+            departments=store.list_departments(conn, facility_row.id),
+        )
 
-    latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
+    dept = _resolve_department_or_404(name)
+    weeks = store.list_roster_weeks(conn, dept.id)
+    latest = store.load_roster(conn, dept.id, weeks[0]) if weeks else None
     presence = day_presence(latest.grid) if latest is not None else []
     return render_template(
         "facility.html",
-        facility=fac,
+        facility=dept,
         weeks=weeks,
         latest=latest,
         presence=presence,
@@ -201,8 +209,8 @@ def facility(name: str) -> str:
             if latest is not None
             else []
         ),
-        floor=fac.config.coverage_floor,
-        next_week=_default_week(conn, fac.id),
+        floor=dept.config.coverage_floor,
+        next_week=_default_week(conn, dept.id),
     )
 
 
@@ -590,11 +598,14 @@ def _external_url(path: str) -> str:
 
 @bp.route("/facility/new", methods=["GET", "POST"])
 def facility_new() -> ResponseReturnValue:
-    """Create a new (empty) facility, then go to its page to add nurses.
+    """Create a facility, then go to its page.
 
-    The form collects only the editable coverage settings. The legal limits
-    (weekly-hours cap, max consecutive days) are fixed in code and have no field
-    here — there is deliberately no path that can store a weakened law (B1).
+    The user chooses how it is rostered: **One combined roster** (a clinic — the
+    facility and its single department are created together, and coverage is set
+    here) or **Separate departments** (a hospital — the facility is created empty
+    and its departments, each with their own coverage + team, are added next). The
+    legal limits are fixed in code and have no field here — no path can store a
+    weakened law (B1).
     """
     if request.method != "POST":
         return render_template(
@@ -602,6 +613,7 @@ def facility_new() -> ResponseReturnValue:
         )
 
     name = request.form.get("name", "").strip()
+    kind = request.form.get("kind", store.FACILITY_KIND_COMBINED)
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
 
@@ -615,6 +627,7 @@ def facility_new() -> ResponseReturnValue:
             "facility_new.html",
             error=error,
             name=name,
+            kind=kind,
             target=target,
             floor=floor,
             directory=directory.all_facilities(),
@@ -622,19 +635,78 @@ def facility_new() -> ResponseReturnValue:
 
     if not name:
         return reshow(i18n.translate("error.enter_name", g.lang))
+
+    try:
+        if kind == store.FACILITY_KIND_DEPARTMENTAL:
+            # A hospital: create the empty facility; its departments are added next.
+            facility_id = store.save_facility(
+                get_connection(),
+                _owner(),
+                name,
+                kind=store.FACILITY_KIND_DEPARTMENTAL,
+            )
+        else:
+            # A clinic: the facility and its single department, created together.
+            config, error = _parse_coverage(target, floor)
+            if config is None:
+                return reshow(error or "")
+            facility_id, _department_id = store.save_combined_facility(
+                get_connection(), _owner(), name, config, []
+            )
+    except ValueError as exc:  # duplicate facility name / unknown owner
+        return reshow(str(exc))
+
+    _audit("facility.create", facility_id)
+    flash(i18n.translate("flash.facility_created", g.lang), "success")
+    return redirect(url_for("pages.facility", name=name))
+
+
+@bp.route("/facility/<name>/departments/new", methods=["GET", "POST"])
+def department_new(name: str) -> ResponseReturnValue:
+    """Add a department (a roster unit) to a departmental facility.
+
+    Only a departmental facility has departments to add; a combined facility *is*
+    its single department, so this 404s there (turning a clinic into departments is
+    a separate, later feature). Collects the department name and its own coverage
+    settings; the legal limits are fixed in code and have no field, mirroring
+    facility_new (B1).
+    """
+    conn = get_connection()
+    facility_row = _load_facility_or_404(name)
+    if facility_row.kind != store.FACILITY_KIND_DEPARTMENTAL:
+        abort(404, "This facility has a single combined roster, not departments.")
+
+    if request.method != "POST":
+        return render_template("department_new.html", facility=facility_row)
+
+    dept_name = request.form.get("name", "").strip()
+    target = request.form.get("target", "").strip()
+    floor = request.form.get("floor", "").strip()
+
+    def reshow(error: str) -> str:
+        return render_template(
+            "department_new.html",
+            facility=facility_row,
+            error=error,
+            name=dept_name,
+            target=target,
+            floor=floor,
+        )
+
+    if not dept_name:
+        return reshow(i18n.translate("error.enter_department_name", g.lang))
     config, error = _parse_coverage(target, floor)
     if config is None:
         return reshow(error or "")
     try:
-        # A clinic: the facility and its single department, created together.
-        facility_id, _department_id = store.save_combined_facility(
-            get_connection(), _owner(), name, config, []
+        department_id = store.save_department(
+            conn, facility_row.id, dept_name, config, []
         )
-    except ValueError as exc:  # duplicate facility name
+    except ValueError as exc:  # duplicate department name in this facility
         return reshow(str(exc))
-    _audit("facility.create", facility_id)
-    flash(i18n.translate("flash.facility_created", g.lang), "success")
-    return redirect(url_for("pages.facility", name=name))
+    _audit("department.create", department_id)
+    flash(i18n.translate("flash.department_created", g.lang), "success")
+    return redirect(url_for("pages.facility", name=facility_row.name))
 
 
 @bp.route("/facility/<name>/settings", methods=["GET", "POST"])
@@ -1028,6 +1100,18 @@ def _audit(action: str, facility_id: int, week: datetime.date | None = None) -> 
         facility_id=facility_id,
         week=week.isoformat() if week is not None else None,
     )
+
+
+def _load_facility_or_404(name: str) -> store.StoredFacility:
+    """Load the parent facility (building) by name, or abort with a 404.
+
+    Returns the facility itself — its ``kind`` decides whether the hub shows the
+    departments landing (departmental) or the roster hub (combined).
+    """
+    try:
+        return store.load_facility_by_name(get_connection(), _owner(), name)
+    except KeyError:
+        abort(404, f"No facility named {name!r}.")
 
 
 def _resolve_department_or_404(name: str) -> store.StoredDepartment:

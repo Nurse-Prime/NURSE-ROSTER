@@ -466,6 +466,100 @@ def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
     assert b"enter a facility name" in resp.data.lower()
 
 
+# --- Phase 2: combined vs departmental facility type -------------------------
+
+
+def test_new_facility_form_offers_the_type_choice(client: FlaskClient) -> None:
+    """The new-facility form lets the user pick combined vs departmental."""
+    body = client.get("/facility/new").get_data(as_text=True)
+    assert 'name="kind"' in body
+    assert 'value="combined"' in body
+    assert 'value="departmental"' in body
+
+
+def test_create_combined_facility_lands_on_the_roster_hub(
+    client: FlaskClient,
+) -> None:
+    """The combined path is unchanged: the hub is the roster hub, not the landing."""
+    resp = client.post(
+        "/facility/new",
+        data={"name": "Outapi", "kind": "combined", "target": "4", "floor": "3"},
+    )
+    assert resp.status_code == 302
+    hub = client.get("/facility/Outapi").get_data(as_text=True)
+    assert "/facility/Outapi/departments/new" not in hub  # not the landing
+    assert "/facility/Outapi/team" in hub  # the roster hub
+
+
+def test_create_departmental_facility_lands_on_departments_landing(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    """A departmental facility is created empty and lands on its departments list."""
+    resp = client.post(
+        "/facility/new", data={"name": "KatuturaH", "kind": "departmental"}
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "KatuturaH")
+    assert fac.kind == "departmental"
+    landing = client.get("/facility/KatuturaH").get_data(as_text=True)
+    assert "/facility/KatuturaH/departments/new" in landing  # the add-department link
+
+
+def test_add_department_form_renders(client: FlaskClient) -> None:
+    """The add-department form (GET) renders its name + coverage fields."""
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    body = client.get("/facility/KH/departments/new").get_data(as_text=True)
+    assert "/facility/KH/departments/new" in body  # the form posts to itself
+    assert 'name="name"' in body and 'name="target"' in body
+
+
+def test_add_department_creates_it_and_shows_it_on_the_landing(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    resp = client.post(
+        "/facility/KH/departments/new",
+        data={"name": "ICU", "target": "4", "floor": "3"},
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "KH")
+    assert [n for _i, n in store.list_departments(conn, fac.id)] == ["ICU"]
+    assert "ICU" in client.get("/facility/KH").get_data(as_text=True)
+
+
+def test_add_department_blank_name_is_rejected(client: FlaskClient) -> None:
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    resp = client.post(
+        "/facility/KH/departments/new",
+        data={"name": "  ", "target": "4", "floor": "3"},
+    )
+    assert resp.status_code == 200
+    assert b"enter a department name" in resp.data.lower()
+
+
+def test_add_department_on_a_combined_facility_is_404(client: FlaskClient) -> None:
+    """A combined facility *is* its single department — nothing to add to."""
+    assert client.get("/facility/Aranos/departments/new").status_code == 404
+    assert (
+        client.post(
+            "/facility/Aranos/departments/new",
+            data={"name": "ICU", "target": "4", "floor": "3"},
+        ).status_code
+        == 404
+    )
+
+
+def test_departments_landing_lists_several_departments(client: FlaskClient) -> None:
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    for dept in ("ICU", "Maternity"):
+        client.post(
+            "/facility/KH/departments/new",
+            data={"name": dept, "target": "4", "floor": "3"},
+        )
+    landing = client.get("/facility/KH").get_data(as_text=True)
+    assert "ICU" in landing and "Maternity" in landing
+
+
 def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     resp = client.post(
         "/facility/Aranos/team/add",

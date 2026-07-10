@@ -336,6 +336,58 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Start typing and pick yours from the list, or enter your own name.",
         "af": "Begin tik en kies joune uit die lys, of voer jou eie naam in.",
     },
+    # --- Phase 2: combined vs departmental facility type. All Afrikaans below
+    # are first drafts awaiting Primus's review (departments spec, 2026-07-09). ---
+    "new_facility.kind.legend": {
+        "en": "How is this facility rostered?",
+        "af": "Hoe word hierdie fasiliteit geskeduleer?",
+    },
+    "new_facility.kind.combined": {
+        "en": "One combined roster",
+        "af": "Een gekombineerde rooster",
+    },
+    "new_facility.kind.combined_hint": {
+        "en": "One team, one weekly roster — for a clinic or small facility.",
+        "af": "Een span, een weeklikse rooster — vir 'n kliniek of klein fasiliteit.",
+    },
+    "new_facility.kind.departmental": {
+        "en": "Separate departments",
+        "af": "Aparte afdelings",
+    },
+    "new_facility.kind.departmental_hint": {
+        "en": (
+            "Several wards or departments, each with its own team and roster — "
+            "for a hospital."
+        ),
+        "af": (
+            "Verskeie sale of afdelings, elk met sy eie span en rooster — "
+            "vir 'n hospitaal."
+        ),
+    },
+    "field.department_name": {"en": "Department name", "af": "Afdeling se naam"},
+    "department_new.title": {"en": "New department", "af": "Nuwe afdeling"},
+    "department_new.hint": {
+        "en": "e.g. ICU, Male Ward, Maternity, Outpatient.",
+        "af": "bv. ICU, Manssaal, Kraamsaal, Buitepasiënt.",
+    },
+    "action.add_department": {"en": "Add department", "af": "Voeg afdeling by"},
+    "action.create_department": {"en": "Create department", "af": "Skep afdeling"},
+    "departments.lead": {
+        "en": "The departments in this facility — each rostered on its own.",
+        "af": "Die afdelings in hierdie fasiliteit — elk apart geskeduleer.",
+    },
+    "departments.empty": {
+        "en": "No departments yet",
+        "af": "Nog geen afdelings nie",
+    },
+    "departments.empty_lead": {
+        "en": "Add your first department — a ward like ICU or Maternity.",
+        "af": "Voeg jou eerste afdeling by — 'n saal soos ICU of Kraamsaal.",
+    },
+    "error.enter_department_name": {
+        "en": "Please enter a department name.",
+        "af": "Voer asseblief 'n afdeling se naam in.",
+    },
     "new_facility.staff_per_shift": {
         "en": "Staff per shift",
         "af": "Personeel per skof",
@@ -626,6 +678,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Verlede week se diens gestoor.",
     },
     "flash.facility_created": {"en": "Facility created.", "af": "Fasiliteit geskep."},
+    "flash.department_created": {"en": "Department created.", "af": "Afdeling geskep."},
     "flash.facility_deleted": {
         "en": "Facility deleted.",
         "af": "Fasiliteit geskrap.",
