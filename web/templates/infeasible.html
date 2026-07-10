@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('infeasible.title') }}{% endblock %}
 {% block content %}
   <h1>{{ t('infeasible.title') }}</h1>
+  <p class="muted">{{ unit_name(facility) }}</p>
 
   <div class="banner-warn">
     <span class="ico">{{ icon("alert", 22) }}</span>

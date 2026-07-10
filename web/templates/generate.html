@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ t('generate.title') }}{% endblock %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('generate.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
   <h1>{{ t('generate.title') }}</h1>
-  <p class="muted">{{ facility.name }}</p>
+  <p class="muted">{{ unit_name(facility) }}</p>
 
   {% if already_exists %}
     <div class="banner-warn">

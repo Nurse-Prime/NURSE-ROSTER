@@ -765,6 +765,61 @@ def test_ward_settings_offers_department_delete_and_landing_offers_facility_dele
     assert 'href="/facility/Aranos/delete"' in combined  # unchanged for combined
 
 
+# --- Phase 4: unit header — facility/department breadcrumb ---------------------
+
+# Every roster-unit page (hub, team, weeks, settings, generate, carry-over,
+# nurse add/edit) identifies its unit through one shared header partial. The
+# ``unit-crumb`` class is that partial's stable hook: present exactly when the
+# unit is a ward of a departmental facility, never for a combined one.
+_UNIT_PAGES = (
+    "",
+    "/team",
+    "/weeks",
+    "/settings",
+    "/generate",
+    "/carry-over",
+    "/team/add",
+)
+
+
+def test_departmental_pages_carry_a_facility_breadcrumb(client: FlaskClient) -> None:
+    """Every ward page names both levels — 'KH / ICU' — with the facility name
+    linking back up to the departments landing (spec: header consistency)."""
+    _make_departmental(client, "KH", "ICU")
+    for path in _UNIT_PAGES:
+        body = client.get(f"/facility/KH/d/ICU{path}").get_data(as_text=True)
+        assert 'class="unit-crumb"' in body, path
+        assert 'href="/facility/KH"' in body, path  # facility → departments landing
+        assert "ICU" in body, path
+
+
+def test_combined_pages_keep_the_bare_facility_name(client: FlaskClient) -> None:
+    """A combined facility keeps today's look: plain name, no breadcrumb."""
+    for path in _UNIT_PAGES:
+        body = client.get(f"/facility/Aranos{path}").get_data(as_text=True)
+        assert "unit-crumb" not in body, path
+        assert "Aranos" in body, path
+    roster = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "unit-crumb" not in roster
+
+
+def test_roster_sheet_names_both_facility_and_department(client: FlaskClient) -> None:
+    """The saved-week page — the sheet handed to the matron — is unambiguous:
+    it carries the facility *and* the ward, in the page and in the tab title."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for nurse_name, rank in _TEAM:
+        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+    assert client.post(base + "/generate", data={"week": _SUNDAY}).status_code == 302
+
+    body = client.get(f"{base}/week/{_SUNDAY}").get_data(as_text=True)
+    assert 'class="unit-crumb"' in body
+    assert 'href="/facility/KH"' in body  # printed page still links back up
+    title = re.search(r"<title>(.*?)</title>", body, re.S)
+    assert title is not None
+    assert "KH" in title.group(1) and "ICU" in title.group(1)  # tab disambiguates
+
+
 def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     resp = client.post(
         "/facility/Aranos/team/add",

@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('week_delete.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
@@ -9,7 +10,7 @@
 
   <h1>{{ t('week_delete.title') }}</h1>
   <p class="muted">
-    {{ facility.name }} &middot; {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}
+    {{ unit_name(facility) }} &middot; {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}
   </p>
 
   <div class="banner-warn">

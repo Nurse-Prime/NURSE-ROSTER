@@ -103,6 +103,18 @@ class ResolvedUnit:
             return {"name": self.parent.name, "department": self.department.name}
         return {"name": self.parent.name}
 
+    @property
+    def full_name(self) -> str:
+        """The unit's unambiguous plain-text name, for ``<title>`` blocks.
+
+        Plain-text twin of the ``_unit_header.html`` crumb (spec Phase 4): a ward
+        is "Facility / Ward" so browser tabs for two ICUs stay distinguishable; a
+        combined facility keeps its bare name.
+        """
+        if self.is_departmental:
+            return f"{self.parent.name} / {self.name}"
+        return self.name
+
 
 def _unit_url(endpoint: str, unit: ResolvedUnit, **values: str) -> str:
     """``url_for`` for a unit view, addressed flat or nested by the unit's kind.
