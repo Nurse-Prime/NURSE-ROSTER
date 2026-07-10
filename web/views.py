@@ -14,7 +14,6 @@ import datetime
 import json
 import uuid
 from collections.abc import Mapping
-from itertools import groupby
 from urllib.parse import urlsplit
 
 from flask import (
@@ -81,9 +80,10 @@ def home() -> str:
     g.owner_id = owner
     return render_template(
         "facilities.html",
-        facility_groups=_group_facilities(
-            store.list_facilities(get_connection(), owner)
-        ),
+        facilities=[
+            (fid, name)
+            for fid, name, _kind in store.list_facilities(get_connection(), owner)
+        ],
     )
 
 
@@ -182,7 +182,7 @@ def facility(name: str) -> str:
     and tiles through to the Team and Past weeks pages.
     """
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     weeks = store.list_roster_weeks(conn, fac.id)
 
     latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
@@ -213,7 +213,7 @@ def team(name: str) -> str:
     Lifted off the hub (which now just links here) so the hub stays focused on the
     one job — generating the week — instead of scrolling past the whole roster.
     """
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     return render_template(
         "team.html", facility=fac, team_groups=group_by_rank(fac.nurses)
     )
@@ -223,7 +223,7 @@ def team(name: str) -> str:
 def weeks(name: str) -> str:
     """Every saved week for a facility, on its own page (lifted off the hub)."""
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     return render_template(
         "weeks.html", facility=fac, weeks=store.list_roster_weeks(conn, fac.id)
     )
@@ -233,7 +233,7 @@ def weeks(name: str) -> str:
 def roster(name: str, week: str) -> str:
     """One saved week for a facility, rendered as the visual grid."""
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     week_start = _parse_week_or_404(week)
     try:
         stored = store.load_roster(conn, fac.id, week_start)
@@ -275,7 +275,7 @@ def roster_delete(name: str, week: str) -> ResponseReturnValue:
     asks for fresh carry-over (the existing gap guard).
     """
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     week_start = _parse_week_or_404(week)
     try:
         store.load_roster(conn, fac.id, week_start)
@@ -304,7 +304,7 @@ def generate(name: str) -> ResponseReturnValue:
     with a plain note rather than overwriting an approved week.
     """
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
 
     if request.method == "POST":
         week = _parse_week_or_404(request.form.get("week", ""))
@@ -602,7 +602,6 @@ def facility_new() -> ResponseReturnValue:
         )
 
     name = request.form.get("name", "").strip()
-    group = request.form.get("facility_group", "").strip() or None
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
 
@@ -616,7 +615,6 @@ def facility_new() -> ResponseReturnValue:
             "facility_new.html",
             error=error,
             name=name,
-            group=group,
             target=target,
             floor=floor,
             directory=directory.all_facilities(),
@@ -628,8 +626,9 @@ def facility_new() -> ResponseReturnValue:
     if config is None:
         return reshow(error or "")
     try:
-        facility_id = store.save_facility(
-            get_connection(), _owner(), name, config, [], facility_group=group
+        # A clinic: the facility and its single department, created together.
+        facility_id, _department_id = store.save_combined_facility(
+            get_connection(), _owner(), name, config, []
         )
     except ValueError as exc:  # duplicate facility name
         return reshow(str(exc))
@@ -646,31 +645,27 @@ def settings(name: str) -> ResponseReturnValue:
     max consecutive days) is fixed in code and has no field — there is deliberately
     no settings path that can store a weakened law (B1), mirroring facility_new.
     """
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     if request.method != "POST":
         return render_template(
             "settings.html",
             facility=fac,
-            group=fac.facility_group,
             target=fac.config.coverage_target,
             floor=fac.config.coverage_floor,
         )
 
     target = request.form.get("target", "").strip()
     floor = request.form.get("floor", "").strip()
-    group = request.form.get("facility_group", "").strip() or None
     config, error = _parse_coverage(target, floor)
     if config is None:
         return render_template(
             "settings.html",
             facility=fac,
             error=error,
-            group=group,
             target=target,
             floor=floor,
         )
-    store.update_facility_config(get_connection(), fac.id, config)
-    store.update_facility_group(get_connection(), fac.id, group)
+    store.update_department_config(get_connection(), fac.id, config)
     _audit("facility.config_update", fac.id)
     flash(i18n.translate("flash.settings_saved", g.lang), "success")
     return redirect(url_for("pages.facility", name=name))
@@ -707,7 +702,7 @@ def facility_delete(name: str) -> ResponseReturnValue:
     it. :func:`store.delete_facility` cascades the team and rosters with it. On
     success we return to the facilities list, since the facility's pages are gone.
     """
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     if request.method != "POST":
         return render_template("facility_delete.html", facility=fac)
 
@@ -739,7 +734,7 @@ def nurse_add(name: str) -> ResponseReturnValue:
     field is not shown and any posted value is ignored: it is asked exactly once.
     """
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     cold_start = not store.list_roster_weeks(conn, fac.id)
 
     if request.method != "POST":
@@ -795,7 +790,7 @@ def nurse_edit(name: str, nurse: str) -> ResponseReturnValue:
     Removing a nurse leaves past rosters intact (those rows store the name as a
     snapshot).
     """
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     current = _find_nurse_or_404(fac, nurse)
     if request.method != "POST":
         return render_template(
@@ -856,7 +851,7 @@ def carry_over(name: str) -> ResponseReturnValue:
     so the page then shows a read-only note instead of the editable form.
     """
     conn = get_connection()
-    fac = _load_facility_or_404(name)
+    fac = _resolve_department_or_404(name)
     locked = bool(store.list_roster_weeks(conn, fac.id))
 
     if request.method == "POST" and not locked:
@@ -893,7 +888,7 @@ def _parse_carry_streak(value: str | None) -> int:
 
 
 def _streaks_from_review_form(
-    facility: store.StoredFacility, form: Mapping[str, str]
+    facility: store.StoredDepartment, form: Mapping[str, str]
 ) -> dict[str, int]:
     """Each current nurse's streak from the review page's number inputs.
 
@@ -908,8 +903,8 @@ def _streaks_from_review_form(
     }
 
 
-def _find_nurse_or_404(facility: store.StoredFacility, name: str) -> Nurse:
-    """Return the named nurse from a loaded facility, or abort with a 404."""
+def _find_nurse_or_404(facility: store.StoredDepartment, name: str) -> Nurse:
+    """Return the named nurse from a loaded department, or abort with a 404."""
     for nurse in facility.nurses:
         if nurse.name == name:
             return nurse
@@ -946,7 +941,7 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
 
 
 def _generate_context(
-    facility: store.StoredFacility, week: datetime.date, **extra: object
+    facility: store.StoredDepartment, week: datetime.date, **extra: object
 ) -> dict[str, object]:
     """Context for the generate form: the week, its stepper neighbours, and the
     team × dated-days grid the "who's off" input is built from."""
@@ -1007,21 +1002,6 @@ def _parse_off_entries(
     return requests, leave
 
 
-def _group_facilities(
-    rows: list[tuple[int, str, str | None]],
-) -> list[tuple[str | None, list[tuple[int, str]]]]:
-    """Cluster the facility list for display: [(group_or_None, [(id, name), ...])].
-
-    ``store.list_facilities`` already orders ungrouped-first-then-by-group, so a
-    single linear groupby preserves exactly the order the page shows — the None
-    cluster (standalone facilities, today's flat list) always comes first.
-    """
-    return [
-        (group, [(fid, name) for fid, name, _ in items])
-        for group, items in groupby(rows, key=lambda r: r[2])
-    ]
-
-
 def _owner() -> uuid.UUID:
     """The signed-in account every query is scoped to.
 
@@ -1050,12 +1030,23 @@ def _audit(action: str, facility_id: int, week: datetime.date | None = None) -> 
     )
 
 
-def _load_facility_or_404(name: str) -> store.StoredFacility:
-    """Load a facility by name, or abort with a 404 the user can understand."""
+def _resolve_department_or_404(name: str) -> store.StoredDepartment:
+    """Resolve a facility name to its roster unit (department), or abort with a 404.
+
+    Phase 1: every facility is ``combined`` — one implicit department — so the flat
+    ``/facility/<name>`` URL resolves to that sole department. A departmental
+    facility (several departments) resolves to its first for now; the nested
+    per-department URLs and departments UI arrive in a later phase.
+    """
+    conn = get_connection()
     try:
-        return store.load_facility_by_name(get_connection(), _owner(), name)
+        facility = store.load_facility_by_name(conn, _owner(), name)
     except KeyError:
         abort(404, f"No facility named {name!r}.")
+    departments = store.list_departments(conn, facility.id)
+    if not departments:  # a facility always has ≥1 department by construction
+        abort(404, f"No department in facility {name!r}.")
+    return store.load_department(conn, departments[0][0])
 
 
 def _parse_week_or_404(week: str) -> datetime.date:

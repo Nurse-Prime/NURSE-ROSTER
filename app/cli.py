@@ -146,7 +146,11 @@ def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
     # (hours cap, max consecutive days) is fixed law — not a flag a user can set,
     # so it is supplied by the engine's STATUTORY_LIMITS (build-plan B1).
     config = FacilityConfig(coverage_target=args.target, coverage_floor=args.floor)
-    facility_id = store.save_facility(conn, args.owner, name, config, [])
+    # A CLI-created facility is a clinic (combined): the facility and its single
+    # department are created together. Departmental facilities are a web feature.
+    facility_id, _department_id = store.save_combined_facility(
+        conn, args.owner, name, config, []
+    )
     print(
         f"Created facility {name!r} (id {facility_id}). "
         f"Add nurses with:  add-nurse {name!r} <NAME> --rank EN"
@@ -154,46 +158,69 @@ def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
     return _OK
 
 
+def _resolve_department(
+    conn: store.Connection, owner_id: uuid.UUID, facility_name: str
+) -> store.StoredDepartment:
+    """Resolve a facility name to its roster unit (department).
+
+    The CLI works on single-department (combined) facilities: it loads the named
+    facility and returns its sole department. A departmental facility — several
+    departments the in-charge rosters separately — is a web feature; here it
+    raises a clear ``ValueError`` rather than guess which department is meant.
+    Raises ``KeyError`` if the facility is unknown.
+    """
+    facility = store.load_facility_by_name(conn, owner_id, facility_name)
+    departments = store.list_departments(conn, facility.id)
+    if len(departments) != 1:
+        raise ValueError(
+            f"facility {facility_name!r} has {len(departments)} departments; "
+            "the CLI supports single-department (combined) facilities for now"
+        )
+    return store.load_department(conn, departments[0][0])
+
+
 def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
+    department = _resolve_department(conn, args.owner, args.facility)
     nurse = Nurse(
         name=args.name,
         rank=Rank(args.rank),
         is_midwife=not args.no_midwife,
     )
-    store.add_nurse(conn, facility.id, nurse)
-    print(f"Added {nurse.rank.value} {nurse.name} to {facility.name!r}.")
+    store.add_nurse(conn, department.id, nurse)
+    print(f"Added {nurse.rank.value} {nurse.name} to {department.name!r}.")
     return _OK
 
 
 def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
-    store.remove_nurse(conn, facility.id, args.name)
-    print(f"Removed {args.name} from {facility.name!r}.")
+    department = _resolve_department(conn, args.owner, args.facility)
+    store.remove_nurse(conn, department.id, args.name)
+    print(f"Removed {args.name} from {department.name!r}.")
     return _OK
 
 
 def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
-    store.rename_nurse(conn, facility.id, args.old_name, args.new_name)
+    department = _resolve_department(conn, args.owner, args.facility)
+    store.rename_nurse(conn, department.id, args.old_name, args.new_name)
     print(
-        f"Renamed {args.old_name} to {args.new_name} in {facility.name!r} "
+        f"Renamed {args.old_name} to {args.new_name} in {department.name!r} "
         "(carry-over and past rosters migrated)."
     )
     return _OK
 
 
 def _cmd_update_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
+    department = _resolve_department(conn, args.owner, args.facility)
     rank = Rank(args.rank) if args.rank else None
-    store.update_nurse(conn, facility.id, args.name, rank=rank, is_midwife=args.midwife)
+    store.update_nurse(
+        conn, department.id, args.name, rank=rank, is_midwife=args.midwife
+    )
 
     changes = []
     if rank is not None:
         changes.append(f"rank={rank.value}")
     if args.midwife is not None:
         changes.append(f"midwife={args.midwife}")
-    print(f"Updated {args.name} in {facility.name!r} ({', '.join(changes)}).")
+    print(f"Updated {args.name} in {department.name!r} ({', '.join(changes)}).")
     return _OK
 
 
@@ -202,34 +229,34 @@ def _cmd_list_facilities(conn: store.Connection, args: argparse.Namespace) -> in
     if not facilities:
         print("No facilities yet. Create one with:  add-facility <NAME>")
         return _OK
-    for facility_id, name, _group in facilities:
+    for facility_id, name, _kind in facilities:
         print(f"{facility_id}\t{name}")
     return _OK
 
 
 def _cmd_team(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
-    print(f"{facility.name} — {len(facility.nurses)} staff")
-    for nurse in facility.nurses:
+    department = _resolve_department(conn, args.owner, args.facility)
+    print(f"{department.name} — {len(department.nurses)} staff")
+    for nurse in department.nurses:
         midwife = "  (midwife)" if nurse.is_midwife else ""
         print(f"  {nurse.rank.value:<3}  {nurse.name}{midwife}")
     return _OK
 
 
 def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
+    department = _resolve_department(conn, args.owner, args.facility)
     requests = [_parse_off(spec) for spec in args.off or []]
     leave = [_parse_leave(spec) for spec in args.leave or []]
 
-    result = service.generate_week(conn, facility.id, args.week, requests, leave)
+    result = service.generate_week(conn, department.id, args.week, requests, leave)
     print(render_roster(result))
     return _OK if isinstance(result, RosterOutput) else _INFEASIBLE
 
 
 def _cmd_show(conn: store.Connection, args: argparse.Namespace) -> int:
-    facility = store.load_facility_by_name(conn, args.owner, args.facility)
-    roster = store.load_roster(conn, facility.id, args.week)
-    print(_render_stored_roster(facility.name, roster))
+    department = _resolve_department(conn, args.owner, args.facility)
+    roster = store.load_roster(conn, department.id, args.week)
+    print(_render_stored_roster(department.name, roster))
     return _OK
 
 

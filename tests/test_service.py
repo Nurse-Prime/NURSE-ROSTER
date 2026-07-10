@@ -7,6 +7,7 @@ practice. Truncated-per-test local Postgres throughout (conftest).
 """
 
 import datetime
+import uuid
 
 import pytest
 
@@ -43,12 +44,24 @@ def _output(week_start: datetime.date, ending: dict[str, int]) -> RosterOutput:
     )
 
 
+def _save_unit(
+    conn: store.Connection,
+    owner: uuid.UUID,
+    name: str,
+    config: FacilityConfig,
+    nurses: list[Nurse],
+) -> int:
+    """Create a combined facility and return its department id (the roster unit)."""
+    _facility_id, department_id = store.save_combined_facility(
+        conn, owner, name, config, nurses
+    )
+    return department_id
+
+
 @pytest.fixture
 def solo_facility(conn: store.Connection) -> int:
     """A facility with a single nurse 'A'; returns its id."""
-    return store.save_facility(
-        conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN)]
-    )
+    return _save_unit(conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
 
 
 def test_cold_start_passes_empty_carry_over(
@@ -112,9 +125,7 @@ def test_onboarding_streak_forces_rest_in_first_week(
     This is the seam the product exists to close — a nurse already mid-run when the
     facility adopts the tool must not be scheduled a 7th day in week one.
     """
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
-    )
+    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
     store.set_carry_over_streaks(conn, facility_id, {"EN_1": 6})
 
     week0 = service.generate_week(conn, facility_id, _week(0))
@@ -221,7 +232,7 @@ def test_end_to_end_two_weeks_real_engine(
     # five has no slack, and week 0's Saturday 7-7s can legitimately corner
     # week 1 into infeasibility. The seam mechanics under test need headroom.
     nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
-    facility_id = store.save_facility(conn, OWNER, "Aranos", FacilityConfig(), nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), nurses)
 
     week0 = service.generate_week(conn, facility_id, _week(0))
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -253,7 +264,7 @@ def test_removed_nurse_drops_out_of_next_week(
     # pick. Five remaining nurses staff the week comfortably every time.
     config = FacilityConfig(coverage_floor=2, coverage_target=2)
     nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
-    facility_id = store.save_facility(conn, OWNER, "Aranos", config, nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", config, nurses)
     week0 = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(week0, RosterOutput)
 
@@ -275,9 +286,7 @@ def test_carry_over_streak_forces_rest_in_next_generated_week(
     Other tests prove the streak data round-trips; this proves the engine actually
     *honours* the carried streak — the product's core guarantee.
     """
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
-    )
+    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
     # Store week 0 with EN_1 ending on a full 6-day run (everyone else rested).
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
     store.save_roster(conn, facility_id, _output(_week(0), ending))
@@ -299,9 +308,7 @@ def test_rename_preserves_the_carry_over_seam(
     run, the >6-day bug this product prevents. With rename migrating stored rosters,
     the streak follows the new name.
     """
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
-    )
+    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
     store.save_roster(conn, facility_id, _output(_week(0), ending))
 
@@ -362,9 +369,7 @@ def test_deleted_only_week_falls_back_to_team_setup_carry_over(
     the same carry-over — the engine resting the streak-6 nurse on Sunday
     proves the value actually reached it both times.
     """
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos", FacilityConfig(), base_nurses
-    )
+    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
     store.set_carry_over_streaks(conn, facility_id, {"EN_1": 6})
 
     first = service.generate_week(conn, facility_id, _week(0))
@@ -384,13 +389,13 @@ def test_coverage_settings_survive_generate_and_delete(
     """The facility's coverage numbers are configuration, not per-week state:
     generating and deleting rosters must never change them."""
     config = FacilityConfig(coverage_target=4, coverage_floor=2)
-    facility_id = store.save_facility(conn, OWNER, "Aranos", config, base_nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", config, base_nurses)
 
     result = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(result, RosterOutput)
     store.delete_roster(conn, facility_id, _week(0))
 
-    after = store.load_facility(conn, facility_id).config
+    after = store.load_department(conn, facility_id).config
     assert after.coverage_target == 4
     assert after.coverage_floor == 2
 
@@ -421,7 +426,7 @@ def _output_with_sundays(
 def trio_facility(conn: store.Connection) -> int:
     """A facility with nurses A/B/C; returns its id."""
     nurses = [Nurse("A", Rank.RN), Nurse("B", Rank.EN), Nurse("C", Rank.EN)]
-    return store.save_facility(conn, OWNER, "F", FacilityConfig(), nurses)
+    return _save_unit(conn, OWNER, "F", FacilityConfig(), nurses)
 
 
 def test_sunday_history_derived_from_stored_weeks(
@@ -642,7 +647,7 @@ def test_end_to_end_weekend_off_forms_across_real_weeks(
     nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
     ]
-    fid = store.save_facility(conn, OWNER, "Roomy", FacilityConfig(), nurses)
+    fid = _save_unit(conn, OWNER, "Roomy", FacilityConfig(), nurses)
 
     first = service.generate_week(conn, fid, _week(0))
     second = service.generate_week(conn, fid, _week(1))

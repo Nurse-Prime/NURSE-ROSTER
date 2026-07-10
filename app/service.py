@@ -60,35 +60,35 @@ class CarryOverGapError(Exception):
 
 def generate_week(
     conn: store.Connection,
-    facility_id: int,
+    department_id: int,
     week_start: datetime.date,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
 ) -> RosterOutput | InfeasibleResult:
-    """Generate, persist, and return one week's roster for a facility.
+    """Generate, persist, and return one week's roster for a department.
 
     The team and config come from storage (single source of truth); the
     ``carry_over`` is derived from the most recent earlier stored week. Per-week
-    requests and leave belong to the week being generated, not the facility, so
+    requests and leave belong to the week being generated, not the department, so
     the caller supplies them.
 
     Returns the engine's result unchanged: a ``RosterOutput`` (which is
     persisted) or an ``InfeasibleResult`` (which is not — there is no legal week
-    to store). Raises ``KeyError`` if the facility is unknown, and
+    to store). Raises ``KeyError`` if the department is unknown, and
     ``store.RosterExistsError`` if a roster for this week already exists (an
     approved week is never silently overwritten).
     """
-    facility = store.load_facility(conn, facility_id)  # KeyError if unknown
-    _ensure_week_free(conn, facility_id, week_start)
+    department = store.load_department(conn, department_id)  # KeyError if unknown
+    _ensure_week_free(conn, department_id, week_start)
 
-    seam = _seam_inputs_for(conn, facility, week_start)
+    seam = _seam_inputs_for(conn, department, week_start)
     roster_input = RosterInput(
         week_start=week_start,
-        nurses=facility.nurses,
+        nurses=department.nurses,
         carry_over=seam.carry_over,
         requests=requests or [],
         leave=leave or [],
-        config=facility.config,
+        config=department.config,
         prev_saturday_full=seam.prev_saturday_full,
         sunday_history=seam.sunday_history,
         prev_weekend_rest=seam.prev_weekend_rest,
@@ -97,7 +97,7 @@ def generate_week(
 
     result = solve_week(roster_input)
     if isinstance(result, RosterOutput):
-        store.save_roster(conn, facility_id, result)
+        store.save_roster(conn, department_id, result)
     return result
 
 
@@ -114,7 +114,7 @@ class _SeamInputs:
 
 def _seam_inputs_for(
     conn: store.Connection,
-    facility: store.StoredFacility,
+    department: store.StoredDepartment,
     week_start: datetime.date,
 ) -> _SeamInputs:
     """The stored-week inputs for this week's solve: H7 carry-over streaks, the
@@ -124,7 +124,7 @@ def _seam_inputs_for(
 
     For any week with an earlier stored roster, the previous week's ending streaks
     carry forward (the seam this layer exists to close), and its Saturday column
-    says who ended on a 7-7 (the H9 seam). For the facility's very first week
+    says who ended on a 7-7 (the H9 seam). For the department's very first week
     there is no prior roster, so the cold-start streaks entered at onboarding are
     used instead (engine spec §10) — most in-charges are already mid-register when
     they adopt the tool, and starting everyone at 0 could miss a nurse already
@@ -141,17 +141,17 @@ def _seam_inputs_for(
     seam data is irrelevant, and passing an unknown name would rightly fail engine
     validation. A nurse absent from the prior week reads as a zero (cold) start.
     """
-    current = {n.name for n in facility.nurses}
+    current = {n.name for n in department.nurses}
     # One read covers both lookbacks: S17's window is the longest, and the
     # Sunday history simply slices the newest _SUNDAY_HISTORY_WEEKS from it.
     recent = store.load_recent_rosters_before(
-        conn, facility.id, week_start, _WEEKEND_OFF_WEEKS
+        conn, department.id, week_start, _WEEKEND_OFF_WEEKS
     )
     if not recent:
         # Cold start: the streaks entered at onboarding. Zero is the engine's
         # default for an absent name, so drop zeros — carry_over stays minimal and
-        # a never-onboarded facility hands over an empty map, exactly as before.
-        cold = store.load_carry_over_streaks(conn, facility.id)
+        # a never-onboarded department hands over an empty map, exactly as before.
+        cold = store.load_carry_over_streaks(conn, department.id)
         return _SeamInputs(
             carry_over={name: s for name, s in cold.items() if name in current and s},
             prev_saturday_full={},
@@ -248,14 +248,14 @@ def _weekend_off_history_from(
 
 
 def _ensure_week_free(
-    conn: store.Connection, facility_id: int, week_start: datetime.date
+    conn: store.Connection, department_id: int, week_start: datetime.date
 ) -> None:
-    """Fail before solving if this facility already has a roster for the week."""
+    """Fail before solving if this department already has a roster for the week."""
     try:
-        store.load_roster(conn, facility_id, week_start)
+        store.load_roster(conn, department_id, week_start)
     except KeyError:
         return  # no roster yet — good to proceed
     raise store.RosterExistsError(
         f"a roster for the week of {week_start.isoformat()} already exists "
-        f"for facility {facility_id}"
+        f"for department {department_id}"
     )

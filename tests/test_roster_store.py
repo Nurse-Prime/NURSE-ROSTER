@@ -22,12 +22,13 @@ _WORK_WEEK = [ShiftState.FULL] * 5 + [ShiftState.REST, ShiftState.REST]
 
 @pytest.fixture
 def conn(conn: store.Connection) -> store.Connection:
-    """The shared clean connection, with one saved facility.
+    """The shared clean connection, with one saved combined facility.
 
-    TRUNCATE ... RESTART IDENTITY in the dsn fixture resets the id sequence, so
-    this facility's id is reliably 1 — the constant the tests below use.
+    TRUNCATE ... RESTART IDENTITY in the dsn fixture resets the id sequences, so
+    the facility and its sole department are each id 1 — the constant the tests
+    below use as the department (roster unit) id.
     """
-    store.save_facility(
+    store.save_combined_facility(
         conn, OWNER, "Aranos HC", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
     )
     return conn
