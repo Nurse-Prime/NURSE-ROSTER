@@ -21,7 +21,7 @@
   <div class="action-bar">
     <a
       class="btn btn-primary"
-      href="{{ url_for('pages.generate', name=facility.name, week=week.isoformat()) }}"
+      href="{{ url_for('pages.generate', week=week.isoformat(), **facility.url_kwargs) }}"
     >
       <span aria-hidden="true">←</span> {{ t('action.go_back') }}
     </a>

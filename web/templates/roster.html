@@ -56,7 +56,7 @@
     </button>
     <a
       class="btn danger"
-      href="{{ url_for('pages.roster_delete', name=facility.name, week=roster.week_start.isoformat()) }}"
+      href="{{ url_for('pages.roster_delete', week=roster.week_start.isoformat(), **facility.url_kwargs) }}"
     >
       {{ t('week_delete.title') }}
     </a>

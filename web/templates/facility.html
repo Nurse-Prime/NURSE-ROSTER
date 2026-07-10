@@ -26,14 +26,14 @@
       </div>
       <a
         class="quiet-link"
-        href="{{ url_for('pages.roster', name=facility.name, week=latest.week_start.isoformat()) }}"
+        href="{{ url_for('pages.roster', week=latest.week_start.isoformat(), **facility.url_kwargs) }}"
       >{{ t('hub.open_week') }} {{ icon('chevron-right', 16) }}</a>
     </section>
 
     {# --- The one primary action, labelled with the actual week (brief 4.2) --- #}
     <a
       class="btn btn-primary btn-hero"
-      href="{{ url_for('pages.generate', name=facility.name) }}"
+      href="{{ url_for('pages.generate', **facility.url_kwargs) }}"
     >
       {{ icon('plus', 22) }}
       <span class="btn-hero-text">
@@ -58,10 +58,10 @@
             {% if facility.nurses %}
               <span class="step-meta">
                 {{ facility.nurses | length }} {{ t('team.staff') }} &middot;
-                <a href="{{ url_for('pages.team', name=facility.name) }}">{{ t('onboard.edit_team') }}</a>
+                <a href="{{ url_for('pages.team', **facility.url_kwargs) }}">{{ t('onboard.edit_team') }}</a>
               </span>
             {% else %}
-              <a class="step-cta" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
+              <a class="step-cta" href="{{ url_for('pages.nurse_add', **facility.url_kwargs) }}">
                 {{ icon('plus', 16) }} {{ t('action.add_nurse') }}
               </a>
             {% endif %}
@@ -74,7 +74,7 @@
               {{ t('onboard.step_carry') }} <span class="muted">{{ t('generate.optional') }}</span>
             </span>
             {% if facility.nurses %}
-              <a class="step-cta" href="{{ url_for('pages.carry_over', name=facility.name) }}">
+              <a class="step-cta" href="{{ url_for('pages.carry_over', **facility.url_kwargs) }}">
                 {{ icon('calendar', 16) }} {{ t('action.set_carry_over') }}
               </a>
             {% endif %}
@@ -94,7 +94,7 @@
     {% if facility.nurses %}
       <a
         class="btn btn-primary btn-hero"
-        href="{{ url_for('pages.generate', name=facility.name) }}"
+        href="{{ url_for('pages.generate', **facility.url_kwargs) }}"
       >
         {{ icon('plus', 22) }}
         <span class="btn-hero-text">
@@ -108,17 +108,17 @@
   {# The hub stays focused on generating the week; team and past weeks each live on
      their own page, reached through these tiles. #}
   <div class="tiles">
-    <a class="tile" href="{{ url_for('pages.team', name=facility.name) }}">
+    <a class="tile" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
       <span class="tile-ico" aria-hidden="true">{{ icon('users', 24) }}</span>
       <span class="tile-label">{{ t('team.heading') }}</span>
       <span class="tile-meta">{{ facility.nurses | length }} {{ t('team.staff') }}</span>
     </a>
-    <a class="tile" href="{{ url_for('pages.weeks', name=facility.name) }}">
+    <a class="tile" href="{{ url_for('pages.weeks', **facility.url_kwargs) }}">
       <span class="tile-ico" aria-hidden="true">{{ icon('calendar', 24) }}</span>
       <span class="tile-label">{{ t('saved_weeks.heading') }}</span>
       <span class="tile-meta">{{ weeks | length }} {{ t('saved_weeks.count') }}</span>
     </a>
-    <a class="tile" href="{{ url_for('pages.settings', name=facility.name) }}">
+    <a class="tile" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
       <span class="tile-ico" aria-hidden="true">{{ icon('sliders', 24) }}</span>
       <span class="tile-label">{{ t('settings.title') }}</span>
       <span class="tile-meta">{{ t('settings.tile_meta') }}</span>

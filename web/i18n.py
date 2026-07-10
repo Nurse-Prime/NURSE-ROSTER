@@ -679,6 +679,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "flash.facility_created": {"en": "Facility created.", "af": "Fasiliteit geskep."},
     "flash.department_created": {"en": "Department created.", "af": "Afdeling geskep."},
+    "flash.department_deleted": {
+        "en": "Department deleted.",
+        "af": "Afdeling geskrap.",
+    },
     "flash.facility_deleted": {
         "en": "Facility deleted.",
         "af": "Fasiliteit geskrap.",
@@ -911,6 +915,53 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": (
             "Dit stem nie ooreen met die fasiliteit se naam nie — niks is geskrap "
             "nie."
+        ),
+    },
+    # --- delete ONE department of a departmental facility (its team + saved weeks) ---
+    # AF values are first drafts — flag for review.
+    "department_delete.title": {
+        "en": "Delete this department",
+        "af": "Skrap hierdie afdeling",
+    },
+    "department_delete.action": {
+        "en": "Delete this department",
+        "af": "Skrap hierdie afdeling",
+    },
+    "department_delete.note": {
+        "en": (
+            "Permanently delete this department, its team and every saved roster. "
+            "The rest of the facility is not affected and this cannot be undone."
+        ),
+        "af": (
+            "Skrap hierdie afdeling, sy span en elke gestoorde rooster permanent. "
+            "Die res van die fasiliteit word nie geraak nie en dit kan nie ongedaan "
+            "gemaak word nie."
+        ),
+    },
+    "department_delete.warning": {
+        "en": (
+            "This permanently deletes this department and everything stored under "
+            "it — its whole team and every saved roster. It cannot be undone. The "
+            "facility's other departments are not affected."
+        ),
+        "af": (
+            "Dit skrap hierdie afdeling permanent en alles wat daaronder gestoor "
+            "is — sy hele span en elke gestoorde rooster. Dit kan nie ongedaan "
+            "gemaak word nie. Die fasiliteit se ander afdelings word nie geraak nie."
+        ),
+    },
+    "department_delete.confirm_prompt": {
+        "en": "To confirm, type this department's name below:",
+        "af": "Om te bevestig, tik hierdie afdeling se naam hieronder:",
+    },
+    "department_delete.confirm_button": {
+        "en": "Permanently delete this department",
+        "af": "Skrap hierdie afdeling permanent",
+    },
+    "error.department_delete.mismatch": {
+        "en": "That doesn't match the department name — nothing was deleted.",
+        "af": (
+            "Dit stem nie ooreen met die afdeling se naam nie — niks is geskrap " "nie."
         ),
     },
     # --- delete one saved week (redo a roster) ---

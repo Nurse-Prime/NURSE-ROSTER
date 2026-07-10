@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('department_delete.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <h1>{{ t('department_delete.title') }}</h1>
+  <p class="muted">{{ facility.parent.name }} &middot; {{ facility.name }}</p>
+
+  <div class="banner-warn">
+    <span class="ico">{{ icon("alert", 22) }}</span>
+    <span>{{ t('department_delete.warning') }}</span>
+  </div>
+
+  {% if error %}
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ error }}</span>
+    </div>
+  {% endif %}
+
+  {# A typed confirmation (re-enter the department name) on top of the CSRF token:
+     a stray click or a forged cross-site form cannot trigger an irreversible
+     delete — only a deliberate one naming this department can. #}
+  <form class="form" method="post" action="{{ url_for('pages.department_delete', **facility.url_kwargs) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <p>{{ t('department_delete.confirm_prompt') }}</p>
+    <p class="muted"><strong>{{ facility.name }}</strong></p>
+    <label class="field">
+      <span class="field-label">{{ t('field.department_name') }}</span>
+      <input
+        type="text"
+        name="confirm_name"
+        autocomplete="off"
+        autofocus
+        required
+      />
+    </label>
+
+    <div class="action-bar">
+      <button type="submit" class="btn danger">
+        {{ t('department_delete.confirm_button') }}
+      </button>
+      <a class="btn btn-secondary" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
+        {{ t('action.cancel') }}
+      </a>
+    </div>
+  </form>
+{% endblock %}

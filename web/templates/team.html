@@ -2,7 +2,7 @@
 {% from "_icons.html" import icon %}
 {% block title %}{{ t('team.heading') }} &mdash; {{ facility.name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
+  <a class="back-link" href="{{ url_for('pages.facility', **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
@@ -17,7 +17,7 @@
           <li class="person-row">
             <a
               class="person-link"
-              href="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+              href="{{ url_for('pages.nurse_edit', nurse=nurse.name, **facility.url_kwargs) }}"
             >
               <span class="person-name">{{ nurse.name }}</span>
               <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
@@ -33,7 +33,7 @@
     </div>
   {% endif %}
 
-  <a class="add-link" href="{{ url_for('pages.nurse_add', name=facility.name) }}">
+  <a class="add-link" href="{{ url_for('pages.nurse_add', **facility.url_kwargs) }}">
     {{ icon('plus', 18) }} {{ t('action.add_nurse') }}
   </a>
 {% endblock %}

@@ -10,7 +10,7 @@
       <span class="ico" aria-hidden="true">📋</span>
       <span>
         {{ t('generate.already_done') }}
-        <a href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}">{{ t('action.view_roster') }}</a>.
+        <a href="{{ url_for('pages.roster', week=week.isoformat(), **facility.url_kwargs) }}">{{ t('action.view_roster') }}</a>.
       </span>
     </div>
   {% endif %}
@@ -25,7 +25,7 @@
   <div class="stepper">
     <a
       class="step"
-      href="{{ url_for('pages.generate', name=facility.name, week=prev_week.isoformat()) }}"
+      href="{{ url_for('pages.generate', week=prev_week.isoformat(), **facility.url_kwargs) }}"
       aria-label="Earlier week"
       >&minus;</a
     >
@@ -37,7 +37,7 @@
     </div>
     <a
       class="step"
-      href="{{ url_for('pages.generate', name=facility.name, week=next_week.isoformat()) }}"
+      href="{{ url_for('pages.generate', week=next_week.isoformat(), **facility.url_kwargs) }}"
       aria-label="Later week"
       >+</a
     >
@@ -48,7 +48,7 @@
   <form
     id="generateForm"
     method="post"
-    action="{{ url_for('pages.generate', name=facility.name) }}"
+    action="{{ url_for('pages.generate', **facility.url_kwargs) }}"
   >
     <input type="hidden" name="week" value="{{ week.isoformat() }}" />
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />

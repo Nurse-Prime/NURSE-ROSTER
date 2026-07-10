@@ -15,7 +15,7 @@
   <form
     class="form"
     method="post"
-    action="{{ url_for('pages.nurse_add', name=facility.name) }}"
+    action="{{ url_for('pages.nurse_add', **facility.url_kwargs) }}"
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
@@ -67,7 +67,7 @@
     {% endif %}
 
     <div class="action-bar">
-      <a class="btn btn-secondary" href="{{ url_for('pages.team', name=facility.name) }}">{{ t('action.cancel') }}</a>
+      <a class="btn btn-secondary" href="{{ url_for('pages.team', **facility.url_kwargs) }}">{{ t('action.cancel') }}</a>
       <button type="submit" class="btn btn-primary">{{ t('action.add_nurse') }}</button>
     </div>
   </form>

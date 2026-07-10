@@ -9,8 +9,14 @@
     <ul class="cards">
       {% for id, dept_name in departments %}
         <li class="card">
-          {{ icon('hospital', 20) }}
-          {{ dept_name }}
+          <a
+            class="card-link"
+            href="{{ url_for('pages.facility', name=facility.name, department=dept_name) }}"
+          >
+            {{ icon('hospital', 20) }}
+            <span class="card-name">{{ dept_name }}</span>
+            <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
+          </a>
         </li>
       {% endfor %}
     </ul>
@@ -25,4 +31,17 @@
   <a class="add-link" href="{{ url_for('pages.department_new', name=facility.name) }}">
     {{ icon('plus', 18) }} {{ t('action.add_department') }}
   </a>
+
+  {# The building-level danger zone. Each ward is deleted from its own settings;
+     deleting the whole facility (and every ward under it) belongs here, at the
+     level it acts on. #}
+  <section class="account-rights">
+    <div class="account-action">
+      <h2>{{ t('facility_delete.title') }}</h2>
+      <p class="muted">{{ t('facility_delete.note') }}</p>
+      <a class="btn danger" href="{{ url_for('pages.facility_delete', name=facility.name) }}">
+        {{ t('facility_delete.action') }}
+      </a>
+    </div>
+  </section>
 {% endblock %}
