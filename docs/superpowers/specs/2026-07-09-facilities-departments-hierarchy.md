@@ -1,7 +1,7 @@
 # Facilities → Departments: two-level hierarchy — design
 
 **Date:** 2026-07-09
-**Status:** proposed — awaiting Primus sign-off before any code
+**Status:** approved (Primus, 2026-07-09) — implemented on feat/departments-hierarchy, Phases 1–5 (2026-07-11); AF draft strings pending Primus's correction pass
 **Supersedes:** `2026-07-08-facility-departments-design.md` (the `facility_group` label approach). That feature shipped (PR #45) but models a department as an optional *text label* on a flat facility row. This spec replaces it with a real entity hierarchy.
 **Scope:** schema migration (live DB) + store + web + i18n + tests. **Engine untouched — zero-line diff.**
 
