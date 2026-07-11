@@ -1,9 +1,16 @@
-"""Tests for app.store — facility/team persistence (A1, Postgres since P2).
+"""Tests for app.store — facility/department/team persistence (A1, Postgres since P2).
 
 These prove the round-trip is lossless (what you save is what you load) and that
-the per-facility name-uniqueness rule is enforced, not silently accepted. Each
-test runs against the local Supabase Postgres, truncated per test (the shared
-``conn`` fixture in conftest).
+the identity rules are enforced, not silently accepted: a facility name is unique
+per owner, a department name is unique within its facility. Each test runs against
+the local Supabase Postgres, truncated per test (the shared ``conn`` fixture in
+conftest).
+
+The hierarchy (departments spec, 2026-07-09): a **facility** is the building; a
+**department** is the roster unit (team + config + weeks). A clinic is a
+``combined`` facility with one implicit department, created by
+:func:`store.save_combined_facility`; that helper returns ``(facility_id,
+department_id)`` and most tests below work on the department (the unit).
 """
 
 import datetime
@@ -29,64 +36,53 @@ def _team() -> list[Nurse]:
     ]
 
 
-def test_carry_over_streaks_default_to_zero(conn: store.Connection) -> None:
-    """A freshly added team has a zero (cold) carry-over for every nurse."""
-    facility_id = store.save_facility(
+def _save_unit(
+    conn: store.Connection,
+    name: str = "Aranos HC",
+    config: FacilityConfig | None = None,
+    team: list[Nurse] | None = None,
+    owner: uuid.UUID = OWNER,
+) -> int:
+    """Create a combined facility; return its sole department id (the roster unit)."""
+    _facility_id, department_id = store.save_combined_facility(
+        conn,
+        owner,
+        name,
+        config or FacilityConfig(),
+        _team() if team is None else team,
+    )
+    return department_id
+
+
+# ---------------------------------------------------------------------------
+# The hierarchy: a combined facility is a facility + its single department
+# ---------------------------------------------------------------------------
+
+
+def test_save_combined_facility_creates_facility_and_its_department(
+    conn: store.Connection,
+) -> None:
+    """A clinic is one facility (kind='combined') plus one same-named department."""
+    facility_id, department_id = store.save_combined_facility(
         conn, OWNER, "Aranos HC", FacilityConfig(), _team()
     )
-    assert store.load_carry_over_streaks(conn, facility_id) == {
-        "A.M. Uukongo": 0,
-        "J.P. Fillipus": 0,
-        "C.C. Saul": 0,
-    }
+    facility = store.load_facility(conn, facility_id)
+    assert facility.name == "Aranos HC"
+    assert facility.kind == "combined"
 
-
-def test_carry_over_streaks_round_trip(conn: store.Connection) -> None:
-    """Set streaks reload exactly; unset nurses stay zero; foreign names are ignored."""
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos HC", FacilityConfig(), _team()
-    )
-    store.set_carry_over_streaks(
-        conn, facility_id, {"J.P. Fillipus": 6, "C.C. Saul": 2, "Nobody": 5}
-    )
-    assert store.load_carry_over_streaks(conn, facility_id) == {
-        "A.M. Uukongo": 0,  # never set
-        "J.P. Fillipus": 6,
-        "C.C. Saul": 2,
-        # "Nobody" is not on the team → no row updated, nothing stored
-    }
-
-
-def test_carry_over_streaks_unknown_facility_raises(conn: store.Connection) -> None:
-    with pytest.raises(KeyError):
-        store.load_carry_over_streaks(conn, 999)
-    with pytest.raises(KeyError):
-        store.set_carry_over_streaks(conn, 999, {"X": 1})
-
-
-def test_update_facility_config_round_trips(conn: store.Connection) -> None:
-    """The editable coverage settings can be changed and reload exactly."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
-    store.update_facility_config(
-        conn, fid, FacilityConfig(coverage_target=5, coverage_floor=2)
-    )
-    reloaded = store.load_facility(conn, fid).config
-    assert reloaded == FacilityConfig(coverage_target=5, coverage_floor=2)
-
-
-def test_update_facility_config_unknown_facility_raises(conn: store.Connection) -> None:
-    with pytest.raises(KeyError):
-        store.update_facility_config(conn, 999, FacilityConfig())
+    department = store.load_department(conn, department_id)
+    assert department.name == "Aranos HC"
+    assert department.facility_id == facility_id
 
 
 def test_save_then_load_round_trips(conn: store.Connection) -> None:
-    """A saved facility reloads with the identical config and team."""
+    """A saved department reloads with the identical config and team."""
     config = FacilityConfig(coverage_target=4, coverage_floor=3)
-    facility_id = store.save_facility(conn, OWNER, "Aranos HC", config, _team())
+    department_id = _save_unit(conn, "Aranos HC", config=config)
 
-    loaded = store.load_facility(conn, facility_id)
+    loaded = store.load_department(conn, department_id)
 
-    assert loaded.id == facility_id
+    assert loaded.id == department_id
     assert loaded.name == "Aranos HC"
     assert loaded.config == config
     # _load_nurses orders by name, so compare against the same ordering.
@@ -99,70 +95,188 @@ def test_is_midwife_flag_survives_round_trip(conn: store.Connection) -> None:
         Nurse(name="Midwife", rank=Rank.EN, is_midwife=True),
         Nurse(name="Accoucheur", rank=Rank.EN, is_midwife=False),
     ]
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), nurses)
+    did = _save_unit(conn, "F", team=nurses)
 
-    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    by_name = {n.name: n for n in store.load_department(conn, did).nurses}
 
     assert by_name["Midwife"].is_midwife is True
     assert by_name["Accoucheur"].is_midwife is False
 
 
-def test_load_by_name(conn: store.Connection) -> None:
-    """A facility can be fetched by its name as well as its id."""
-    store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
-    assert store.load_facility_by_name(conn, OWNER, "Aranos HC").name == "Aranos HC"
+def test_load_facility_by_name(conn: store.Connection) -> None:
+    """A facility can be fetched by its name, returning the parent (name + kind)."""
+    store.save_combined_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
+    facility = store.load_facility_by_name(conn, OWNER, "Aranos HC")
+    assert facility.name == "Aranos HC"
+    assert facility.kind == "combined"
+
+
+def test_list_facilities(conn: store.Connection) -> None:
+    """Every saved facility is listed as (id, name, kind), ordered by name."""
+    store.save_combined_facility(conn, OWNER, "Bravo", FacilityConfig(), _team())
+    store.save_combined_facility(conn, OWNER, "Alpha", FacilityConfig(), _team())
+    assert [(name, kind) for _id, name, kind in store.list_facilities(conn, OWNER)] == [
+        ("Alpha", "combined"),
+        ("Bravo", "combined"),
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Departmental facilities: several departments, each its own roster unit
+# ---------------------------------------------------------------------------
+
+
+def test_departmental_facility_holds_several_departments(
+    conn: store.Connection,
+) -> None:
+    """A departmental facility holds many departments; list_departments lists them."""
+    facility_id = store.save_facility(
+        conn, OWNER, "Katutura Hospital", kind="departmental"
+    )
+    icu = store.save_department(conn, facility_id, "ICU", FacilityConfig(), _team())
+    ward = store.save_department(
+        conn, facility_id, "Male Ward", FacilityConfig(), _team()
+    )
+
+    listed = store.list_departments(conn, facility_id)
+    assert [name for _id, name in listed] == ["ICU", "Male Ward"]
+    assert {did for did, _name in listed} == {icu, ward}
+
+
+def test_two_facilities_can_each_have_a_department_of_the_same_name(
+    conn: store.Connection,
+) -> None:
+    """Department names are unique per facility, not per owner — two 'Maternity' OK."""
+    a = store.save_facility(conn, OWNER, "Hospital A", kind="departmental")
+    b = store.save_facility(conn, OWNER, "Hospital B", kind="departmental")
+    store.save_department(conn, a, "Maternity", FacilityConfig(), _team())
+    store.save_department(conn, b, "Maternity", FacilityConfig(), _team())
+
+    assert [n for _i, n in store.list_departments(conn, a)] == ["Maternity"]
+    assert [n for _i, n in store.list_departments(conn, b)] == ["Maternity"]
+
+
+def test_duplicate_department_name_in_one_facility_rejected(
+    conn: store.Connection,
+) -> None:
+    """Two departments in the same facility cannot share a name."""
+    facility_id = store.save_facility(conn, OWNER, "Hosp", kind="departmental")
+    store.save_department(conn, facility_id, "ICU", FacilityConfig(), _team())
+    with pytest.raises(ValueError, match="already exists in this facility"):
+        store.save_department(conn, facility_id, "ICU", FacilityConfig(), _team())
+
+
+def test_save_department_under_unknown_facility_raises(
+    conn: store.Connection,
+) -> None:
+    """Adding a department to a facility that does not exist fails clearly."""
+    with pytest.raises(ValueError, match="no facility with id"):
+        store.save_department(conn, 999_999, "ICU", FacilityConfig(), _team())
+
+
+def test_delete_department_removes_only_that_department(
+    conn: store.Connection,
+) -> None:
+    """Deleting one department leaves its siblings under the facility intact."""
+    facility_id = store.save_facility(conn, OWNER, "Hosp", kind="departmental")
+    keep = store.save_department(conn, facility_id, "ICU", FacilityConfig(), _team())
+    drop = store.save_department(
+        conn, facility_id, "Male Ward", FacilityConfig(), _team()
+    )
+
+    store.delete_department(conn, drop)
+
+    assert [name for _id, name in store.list_departments(conn, facility_id)] == ["ICU"]
+    assert store.load_department(conn, keep).name == "ICU"
+    with pytest.raises(KeyError):
+        store.load_department(conn, drop)
+
+
+def test_delete_unknown_department_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.delete_department(conn, 999_999)
+
+
+# ---------------------------------------------------------------------------
+# Carry-over streaks (on the department's team)
+# ---------------------------------------------------------------------------
+
+
+def test_carry_over_streaks_default_to_zero(conn: store.Connection) -> None:
+    """A freshly added team has a zero (cold) carry-over for every nurse."""
+    did = _save_unit(conn)
+    assert store.load_carry_over_streaks(conn, did) == {
+        "A.M. Uukongo": 0,
+        "J.P. Fillipus": 0,
+        "C.C. Saul": 0,
+    }
+
+
+def test_carry_over_streaks_round_trip(conn: store.Connection) -> None:
+    """Set streaks reload exactly; unset nurses stay zero; foreign names are ignored."""
+    did = _save_unit(conn)
+    store.set_carry_over_streaks(
+        conn, did, {"J.P. Fillipus": 6, "C.C. Saul": 2, "Nobody": 5}
+    )
+    assert store.load_carry_over_streaks(conn, did) == {
+        "A.M. Uukongo": 0,  # never set
+        "J.P. Fillipus": 6,
+        "C.C. Saul": 2,
+        # "Nobody" is not on the team → no row updated, nothing stored
+    }
+
+
+def test_carry_over_streaks_unknown_department_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.load_carry_over_streaks(conn, 999)
+    with pytest.raises(KeyError):
+        store.set_carry_over_streaks(conn, 999, {"X": 1})
+
+
+# ---------------------------------------------------------------------------
+# Editable coverage config (on the department)
+# ---------------------------------------------------------------------------
+
+
+def test_update_department_config_round_trips(conn: store.Connection) -> None:
+    """The editable coverage settings can be changed and reload exactly."""
+    did = _save_unit(conn, "F")
+    store.update_department_config(
+        conn, did, FacilityConfig(coverage_target=5, coverage_floor=2)
+    )
+    reloaded = store.load_department(conn, did).config
+    assert reloaded == FacilityConfig(coverage_target=5, coverage_floor=2)
+
+
+def test_update_department_config_unknown_department_raises(
+    conn: store.Connection,
+) -> None:
+    with pytest.raises(KeyError):
+        store.update_department_config(conn, 999, FacilityConfig())
+
+
+# ---------------------------------------------------------------------------
+# Team building + validation
+# ---------------------------------------------------------------------------
 
 
 def test_add_nurse_extends_the_team(conn: store.Connection) -> None:
-    """add_nurse appends to an existing facility's team."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
-    store.add_nurse(conn, fid, Nurse(name="N.K. Mupunga", rank=Rank.RN))
+    """add_nurse appends to an existing department's team."""
+    did = _save_unit(conn, "F")
+    store.add_nurse(conn, did, Nurse(name="N.K. Mupunga", rank=Rank.RN))
 
-    names = {n.name for n in store.load_facility(conn, fid).nurses}
+    names = {n.name for n in store.load_department(conn, did).nurses}
     assert "N.K. Mupunga" in names
     assert len(names) == 4
 
 
-def test_list_facilities(conn: store.Connection) -> None:
-    """Every saved facility is listed as (id, name, group), ordered by name."""
-    store.save_facility(conn, OWNER, "Bravo", FacilityConfig(), _team())
-    store.save_facility(conn, OWNER, "Alpha", FacilityConfig(), _team())
-    assert [name for _id, name, _group in store.list_facilities(conn, OWNER)] == [
-        "Alpha",
-        "Bravo",
-    ]
-
-
-def test_facility_group_round_trip(conn: store.Connection) -> None:
-    """The optional larger-facility label survives save -> load, by id and by name."""
-    fid = store.save_facility(
-        conn,
-        OWNER,
-        "Maternity",
-        FacilityConfig(),
-        _team(),
-        facility_group="Katutura Health Centre",
-    )
-    fac = store.load_facility(conn, fid)
-    assert fac.facility_group == "Katutura Health Centre"
-    assert fac.display_name == "Katutura Health Centre — Maternity"
-    by_name = store.load_facility_by_name(conn, OWNER, "Maternity")
-    assert by_name.facility_group == "Katutura Health Centre"
-
-
-def test_facility_group_defaults_to_none(conn: store.Connection) -> None:
-    """A facility saved without a label is standalone: no group, plain display name."""
-    fid = store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
-    fac = store.load_facility(conn, fid)
-    assert fac.facility_group is None
-    assert fac.display_name == "Aranos HC"
-
-
 def test_duplicate_facility_name_rejected(conn: store.Connection) -> None:
     """Two facilities cannot share a name — and the message says so."""
-    store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
+    store.save_combined_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
     with pytest.raises(ValueError, match="already exists"):
-        store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
+        store.save_combined_facility(
+            conn, OWNER, "Aranos HC", FacilityConfig(), _team()
+        )
 
 
 def test_duplicate_nurse_name_rejected_on_save(conn: store.Connection) -> None:
@@ -171,45 +285,44 @@ def test_duplicate_nurse_name_rejected_on_save(conn: store.Connection) -> None:
         Nurse(name="A. Martin", rank=Rank.EN),
         Nurse(name="A. Martin", rank=Rank.RN),
     ]
-    with pytest.raises(ValueError, match="unique within a facility"):
-        store.save_facility(conn, OWNER, "F", FacilityConfig(), clash)
+    with pytest.raises(ValueError, match="unique within a department"):
+        store.save_combined_facility(conn, OWNER, "F", FacilityConfig(), clash)
     # The failed save must not have created the facility (transaction rolled back).
     assert store.list_facilities(conn, OWNER) == []
 
 
 def test_duplicate_nurse_name_rejected_on_add(conn: store.Connection) -> None:
-    """add_nurse refuses a name already present in the facility."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
+    """add_nurse refuses a name already present in the department."""
+    did = _save_unit(conn, "F")
     with pytest.raises(ValueError, match="already has a nurse"):
-        store.add_nurse(conn, fid, Nurse(name="C.C. Saul", rank=Rank.EN))
+        store.add_nurse(conn, did, Nurse(name="C.C. Saul", rank=Rank.EN))
 
 
-def test_facility_table_has_no_legal_columns(conn: store.Connection) -> None:
+def test_department_table_has_no_legal_columns(conn: store.Connection) -> None:
     """The legal envelope is never stored — there is no column to weaken (B1).
 
-    This is the structural lock: because the law isn't a facility column, no
-    saved row, edit, or future settings screen can relax it.
+    This is the structural lock: because the law isn't a stored column (coverage
+    config lives on the department), no saved row, edit, or future settings screen
+    can relax it.
     """
     rows = conn.execute(
         "SELECT column_name FROM information_schema.columns "
-        "WHERE table_schema = 'public' AND table_name = 'facility'"
+        "WHERE table_schema = 'public' AND table_name = 'department'"
     ).fetchall()
     columns = {row[0] for row in rows}
     assert "weekly_hours_cap" not in columns
     assert "max_consecutive_days" not in columns
 
 
-def test_reloaded_facility_yields_statutory_limits(conn: store.Connection) -> None:
-    """A RosterInput built from a stored facility always gets the statutory law.
+def test_reloaded_department_yields_statutory_limits(conn: store.Connection) -> None:
+    """A RosterInput built from a stored department always gets the statutory law.
 
     Storage carries only the editable config; the engine fills the fixed legal
     envelope from STATUTORY_LIMITS, so a generated week is bound by the law no
     matter what was (or wasn't) saved.
     """
-    facility_id = store.save_facility(
-        conn, OWNER, "Aranos HC", FacilityConfig(), _team()
-    )
-    loaded = store.load_facility(conn, facility_id)
+    did = _save_unit(conn, "Aranos HC")
+    loaded = store.load_department(conn, did)
 
     roster_input = RosterInput(
         week_start=datetime.date(2026, 5, 31),
@@ -222,14 +335,19 @@ def test_reloaded_facility_yields_statutory_limits(conn: store.Connection) -> No
     assert roster_input.limits == STATUTORY_LIMITS
 
 
-def test_load_unknown_facility_raises(conn: store.Connection) -> None:
+def test_load_unknown_department_raises(conn: store.Connection) -> None:
     """Loading a missing id is an explicit KeyError, never a silent None."""
+    with pytest.raises(KeyError):
+        store.load_department(conn, 999)
+
+
+def test_load_unknown_facility_raises(conn: store.Connection) -> None:
     with pytest.raises(KeyError):
         store.load_facility(conn, 999)
 
 
-def test_add_nurse_to_unknown_facility_raises(conn: store.Connection) -> None:
-    """Adding to a missing facility fails clearly rather than orphaning a row."""
+def test_add_nurse_to_unknown_department_raises(conn: store.Connection) -> None:
+    """Adding to a missing department fails clearly rather than orphaning a row."""
     with pytest.raises(KeyError):
         store.add_nurse(conn, 999, Nurse(name="X", rank=Rank.EN))
 
@@ -241,66 +359,66 @@ def test_add_nurse_to_unknown_facility_raises(conn: store.Connection) -> None:
 
 def test_remove_nurse_shrinks_the_team(conn: store.Connection) -> None:
     """A removed nurse is gone from the current team."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
-    store.remove_nurse(conn, fid, "C.C. Saul")
+    did = _save_unit(conn, "F")
+    store.remove_nurse(conn, did, "C.C. Saul")
 
-    names = {n.name for n in store.load_facility(conn, fid).nurses}
+    names = {n.name for n in store.load_department(conn, did).nurses}
     assert "C.C. Saul" not in names
     assert len(names) == 2
 
 
 def test_remove_unknown_nurse_raises(conn: store.Connection) -> None:
     """Removing a nurse who is not on the team is an explicit KeyError."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
+    did = _save_unit(conn, "F")
     with pytest.raises(KeyError):
-        store.remove_nurse(conn, fid, "Nobody")
+        store.remove_nurse(conn, did, "Nobody")
 
 
-def test_remove_nurse_unknown_facility_raises(conn: store.Connection) -> None:
-    """Removing from a missing facility fails clearly, not silently."""
+def test_remove_nurse_unknown_department_raises(conn: store.Connection) -> None:
+    """Removing from a missing department fails clearly, not silently."""
     with pytest.raises(KeyError):
         store.remove_nurse(conn, 999, "C.C. Saul")
 
 
 def test_update_nurse_changes_rank(conn: store.Connection) -> None:
     """A rank correction (EN -> RN) survives a reload."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
-    store.update_nurse(conn, fid, "C.C. Saul", rank=Rank.RN)
+    did = _save_unit(conn, "F")
+    store.update_nurse(conn, did, "C.C. Saul", rank=Rank.RN)
 
-    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    by_name = {n.name: n for n in store.load_department(conn, did).nurses}
     assert by_name["C.C. Saul"].rank == Rank.RN
 
 
 def test_update_nurse_changes_midwife_flag(conn: store.Connection) -> None:
     """The midwife flag can be toggled in place (C.C. Saul starts False)."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
-    store.update_nurse(conn, fid, "C.C. Saul", is_midwife=True)
+    did = _save_unit(conn, "F")
+    store.update_nurse(conn, did, "C.C. Saul", is_midwife=True)
 
-    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    by_name = {n.name: n for n in store.load_department(conn, did).nurses}
     assert by_name["C.C. Saul"].is_midwife is True
 
 
 def test_update_unknown_nurse_raises(conn: store.Connection) -> None:
     """Updating a nurse who is not on the team is an explicit KeyError."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
+    did = _save_unit(conn, "F")
     with pytest.raises(KeyError):
-        store.update_nurse(conn, fid, "Nobody", rank=Rank.RN)
+        store.update_nurse(conn, did, "Nobody", rank=Rank.RN)
 
 
 def test_update_nurse_with_no_fields_raises(conn: store.Connection) -> None:
     """Calling update with nothing to change is a clear ValueError, not a no-op."""
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), _team())
+    did = _save_unit(conn, "F")
     with pytest.raises(ValueError, match="nothing to update"):
-        store.update_nurse(conn, fid, "C.C. Saul")
+        store.update_nurse(conn, did, "C.C. Saul")
 
 
 def test_update_nurse_clears_midwife_flag(conn: store.Connection) -> None:
     """The midwife flag can be turned back off in place (per nurse)."""
     nurses = [Nurse(name="C.C. Saul", rank=Rank.EN, is_midwife=True)]
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), nurses)
-    store.update_nurse(conn, fid, "C.C. Saul", is_midwife=False)
+    did = _save_unit(conn, "F", team=nurses)
+    store.update_nurse(conn, did, "C.C. Saul", is_midwife=False)
 
-    by_name = {n.name: n for n in store.load_facility(conn, fid).nurses}
+    by_name = {n.name: n for n in store.load_department(conn, did).nurses}
     assert by_name["C.C. Saul"].is_midwife is False
 
 
@@ -341,8 +459,10 @@ def test_two_owners_can_each_have_a_facility_with_the_same_name(
 ) -> None:
     """Facility names are unique per owner, not globally — two 'Aranos' may exist."""
     _ensure_other_owner(conn)
-    store.save_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
-    store.save_facility(conn, _OTHER_OWNER, "Aranos HC", FacilityConfig(), _team())
+    store.save_combined_facility(conn, OWNER, "Aranos HC", FacilityConfig(), _team())
+    store.save_combined_facility(
+        conn, _OTHER_OWNER, "Aranos HC", FacilityConfig(), _team()
+    )
 
     assert store.load_facility_by_name(conn, OWNER, "Aranos HC").name == "Aranos HC"
     assert (
@@ -353,12 +473,12 @@ def test_two_owners_can_each_have_a_facility_with_the_same_name(
 def test_listing_is_scoped_to_the_owner(conn: store.Connection) -> None:
     """An owner's list never shows another owner's facilities."""
     _ensure_other_owner(conn)
-    store.save_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
-    store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
+    store.save_combined_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
+    store.save_combined_facility(
+        conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team()
+    )
 
-    assert [name for _id, name, _group in store.list_facilities(conn, OWNER)] == [
-        "Mine"
-    ]
+    assert [name for _id, name, _kind in store.list_facilities(conn, OWNER)] == ["Mine"]
 
 
 def test_load_by_name_cannot_reach_another_owners_facility(
@@ -366,7 +486,9 @@ def test_load_by_name_cannot_reach_another_owners_facility(
 ) -> None:
     """Looking up another owner's facility by name is a KeyError, not a leak."""
     _ensure_other_owner(conn)
-    store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
+    store.save_combined_facility(
+        conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team()
+    )
     with pytest.raises(KeyError):
         store.load_facility_by_name(conn, OWNER, "Theirs")
 
@@ -375,7 +497,7 @@ def test_unknown_owner_is_a_clear_error(conn: store.Connection) -> None:
     """Saving under a nonexistent owner names the problem (and the fix)."""
     ghost = uuid.UUID("00000000-0000-0000-0000-00000000dead")
     with pytest.raises(ValueError, match="does not exist"):
-        store.save_facility(conn, ghost, "F", FacilityConfig(), _team())
+        store.save_combined_facility(conn, ghost, "F", FacilityConfig(), _team())
 
 
 # --- rename_nurse (review #3): the seam must survive a rename --------------
@@ -383,13 +505,11 @@ def test_unknown_owner_is_a_clear_error(conn: store.Connection) -> None:
 
 def test_rename_migrates_name_across_stored_rosters(conn: store.Connection) -> None:
     """A rename carries the name (and its carry-over streak) into stored rosters."""
-    fid = store.save_facility(
-        conn, OWNER, "F", FacilityConfig(), [Nurse("Old Name", Rank.RN)]
-    )
+    did = _save_unit(conn, "F", team=[Nurse("Old Name", Rank.RN)])
     week = datetime.date(2026, 5, 31)
     store.save_roster(
         conn,
-        fid,
+        did,
         RosterOutput(
             week_start=week,
             grid={"Old Name": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
@@ -400,47 +520,44 @@ def test_rename_migrates_name_across_stored_rosters(conn: store.Connection) -> N
         ),
     )
 
-    store.rename_nurse(conn, fid, "Old Name", "New Name")
+    store.rename_nurse(conn, did, "Old Name", "New Name")
 
-    assert {n.name for n in store.load_facility(conn, fid).nurses} == {"New Name"}
-    stored = store.load_roster(conn, fid, week)
+    assert {n.name for n in store.load_department(conn, did).nurses} == {"New Name"}
+    stored = store.load_roster(conn, did, week)
     assert stored.ending_streak == {"New Name": 4}  # streak preserved, not reset
     assert "Old Name" not in stored.grid
     assert "New Name" in stored.grid
 
 
 def test_rename_to_an_existing_name_is_rejected(conn: store.Connection) -> None:
-    fid = store.save_facility(
-        conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN), Nurse("B", Rank.EN)]
-    )
+    did = _save_unit(conn, "F", team=[Nurse("A", Rank.RN), Nurse("B", Rank.EN)])
     with pytest.raises(ValueError, match="already has a nurse"):
-        store.rename_nurse(conn, fid, "A", "B")
+        store.rename_nurse(conn, did, "A", "B")
     # The failed rename changed nothing.
-    assert {n.name for n in store.load_facility(conn, fid).nurses} == {"A", "B"}
+    assert {n.name for n in store.load_department(conn, did).nurses} == {"A", "B"}
 
 
 def test_rename_unknown_nurse_raises_keyerror(conn: store.Connection) -> None:
-    fid = store.save_facility(conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
+    did = _save_unit(conn, "F", team=[Nurse("A", Rank.RN)])
     with pytest.raises(KeyError):
-        store.rename_nurse(conn, fid, "Ghost", "X")
+        store.rename_nurse(conn, did, "Ghost", "X")
 
 
 # --- account data rights: export + delete (checklist §6 / §13) ---------------
 
 
 def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
-    """The export carries the owner's facility, settings, team and saved week."""
-    fid = store.save_facility(
+    """The export carries the owner's facility, its department, settings, team, week."""
+    did = _save_unit(
         conn,
-        OWNER,
         "Aranos HC",
-        FacilityConfig(coverage_target=4, coverage_floor=3),
-        [Nurse("J.P. Fillipus", Rank.RN), Nurse("C.C. Saul", Rank.EN)],
+        config=FacilityConfig(coverage_target=4, coverage_floor=3),
+        team=[Nurse("J.P. Fillipus", Rank.RN), Nurse("C.C. Saul", Rank.EN)],
     )
     week = datetime.date(2026, 5, 31)
     store.save_roster(
         conn,
-        fid,
+        did,
         RosterOutput(
             week_start=week,
             grid={
@@ -460,12 +577,28 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     assert len(export["facilities"]) == 1
     facility = export["facilities"][0]
     assert facility["name"] == "Aranos HC"
-    assert facility["coverage_target"] == 4 and facility["coverage_floor"] == 3
-    assert {n["name"] for n in facility["nurses"]} == {"J.P. Fillipus", "C.C. Saul"}
-    assert facility["rosters"][0]["week_start"] == "2026-05-31"
-    assert facility["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
+    assert facility["kind"] == "combined"
+    department = facility["departments"][0]
+    assert department["coverage_target"] == 4 and department["coverage_floor"] == 3
+    assert {n["name"] for n in department["nurses"]} == {"J.P. Fillipus", "C.C. Saul"}
+    assert department["rosters"][0]["week_start"] == "2026-05-31"
+    assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
     # It must be plain JSON — no custom encoder needed (dates/enums are strings).
     json.dumps(export)
+
+
+def test_export_carries_all_departments_of_a_departmental_facility(
+    conn: store.Connection,
+) -> None:
+    """A departmental facility exports every one of its departments."""
+    facility_id = store.save_facility(conn, OWNER, "Hosp", kind="departmental")
+    store.save_department(conn, facility_id, "ICU", FacilityConfig(), _team())
+    store.save_department(conn, facility_id, "Male Ward", FacilityConfig(), _team())
+
+    export = store.export_owner_data(conn, OWNER)
+    facility = export["facilities"][0]
+    assert facility["kind"] == "departmental"
+    assert {d["name"] for d in facility["departments"]} == {"ICU", "Male Ward"}
 
 
 def test_export_returns_only_the_requested_owners_data(
@@ -473,8 +606,10 @@ def test_export_returns_only_the_requested_owners_data(
 ) -> None:
     """Two owners' data never bleeds across — the export is strictly owner-scoped."""
     _ensure_other_owner(conn)
-    store.save_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
-    store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
+    store.save_combined_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
+    store.save_combined_facility(
+        conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team()
+    )
 
     mine = store.export_owner_data(conn, OWNER)
     theirs = store.export_owner_data(conn, _OTHER_OWNER)
@@ -496,28 +631,30 @@ def test_export_of_an_owner_with_nothing_is_empty_not_an_error(
 def test_delete_removes_only_the_owners_data(conn: store.Connection) -> None:
     """Deleting one owner's data leaves another owner's facilities untouched."""
     _ensure_other_owner(conn)
-    store.save_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
-    store.save_facility(conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team())
+    store.save_combined_facility(conn, OWNER, "Mine", FacilityConfig(), _team())
+    store.save_combined_facility(
+        conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team()
+    )
 
     removed = store.delete_all_owner_data(conn, OWNER)
 
     assert removed == 1
     assert store.list_facilities(conn, OWNER) == []
     # The other owner's facility (and its team) survive.
-    assert [
-        name for _id, name, _group in store.list_facilities(conn, _OTHER_OWNER)
-    ] == ["Theirs"]
+    assert [name for _id, name, _kind in store.list_facilities(conn, _OTHER_OWNER)] == [
+        "Theirs"
+    ]
 
 
-def test_delete_cascades_through_team_and_rosters(conn: store.Connection) -> None:
-    """Deleting a facility takes its nurses and saved rosters with it (FK cascade)."""
-    fid = store.save_facility(
-        conn, OWNER, "F", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
-    )
+def test_delete_cascades_through_department_team_and_rosters(
+    conn: store.Connection,
+) -> None:
+    """Deleting a facility takes its department, nurses and rosters (FK cascade)."""
+    did = _save_unit(conn, "F", team=[Nurse("A. Martin", Rank.RN)])
     week = datetime.date(2026, 1, 4)
     store.save_roster(
         conn,
-        fid,
+        did,
         RosterOutput(
             week_start=week,
             grid={"A. Martin": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
@@ -530,8 +667,15 @@ def test_delete_cascades_through_team_and_rosters(conn: store.Connection) -> Non
 
     store.delete_all_owner_data(conn, OWNER)
 
-    # No orphaned rows in any child table.
-    for table in ("facility", "nurse", "roster", "roster_nurse", "roster_cell"):
+    # No orphaned rows in any table.
+    for table in (
+        "facility",
+        "department",
+        "nurse",
+        "roster",
+        "roster_nurse",
+        "roster_cell",
+    ):
         count = conn.execute(f"SELECT count(*) FROM {table}").fetchone()  # noqa: S608
         assert count is not None and count[0] == 0, table
 
@@ -545,15 +689,17 @@ def test_delete_of_an_owner_with_nothing_is_a_noop(conn: store.Connection) -> No
 
 
 def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> None:
-    """Deleting one facility takes its team + rosters and leaves the rest intact."""
-    keep = store.save_facility(conn, OWNER, "Keep", FacilityConfig(), _team())
-    drop = store.save_facility(
+    """Deleting one facility takes its department + rosters and leaves the rest."""
+    keep_fid, keep_did = store.save_combined_facility(
+        conn, OWNER, "Keep", FacilityConfig(), _team()
+    )
+    drop_fid, drop_did = store.save_combined_facility(
         conn, OWNER, "Drop", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
     )
     week = datetime.date(2026, 1, 4)
     store.save_roster(
         conn,
-        drop,
+        drop_did,
         RosterOutput(
             week_start=week,
             grid={"A. Martin": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
@@ -564,20 +710,18 @@ def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> N
         ),
     )
 
-    store.delete_facility(conn, OWNER, drop)
+    store.delete_facility(conn, OWNER, drop_fid)
 
     # Only "Drop" is gone; "Keep" and its whole team survive.
-    assert [name for _id, name, _group in store.list_facilities(conn, OWNER)] == [
-        "Keep"
-    ]
-    assert len(store.load_facility(conn, keep).nurses) == 3
+    assert [name for _id, name, _kind in store.list_facilities(conn, OWNER)] == ["Keep"]
+    assert len(store.load_department(conn, keep_did).nurses) == 3
     with pytest.raises(KeyError):
-        store.load_facility(conn, drop)
-    # "Drop"'s child rows cascaded away — nothing orphaned under its id.
-    for table, column in (("nurse", "facility_id"), ("roster", "facility_id")):
+        store.load_facility(conn, drop_fid)
+    # "Drop"'s child rows cascaded away — nothing orphaned under its department.
+    for table in ("nurse", "roster"):
         count = conn.execute(
-            f"SELECT count(*) FROM {table} WHERE {column} = %s",  # noqa: S608
-            (drop,),
+            f"SELECT count(*) FROM {table} WHERE department_id = %s",  # noqa: S608
+            (drop_did,),
         ).fetchone()
         assert count is not None and count[0] == 0, table
 
@@ -585,77 +729,16 @@ def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> N
 def test_delete_facility_is_owner_scoped(conn: store.Connection) -> None:
     """One owner cannot delete another owner's facility — it raises and survives."""
     _ensure_other_owner(conn)
-    theirs = store.save_facility(
+    theirs_fid, _did = store.save_combined_facility(
         conn, _OTHER_OWNER, "Theirs", FacilityConfig(), _team()
     )
     with pytest.raises(KeyError):
-        store.delete_facility(conn, OWNER, theirs)
+        store.delete_facility(conn, OWNER, theirs_fid)
     # Still there for its real owner — the cross-account delete was refused.
-    assert store.load_facility(conn, theirs).name == "Theirs"
+    assert store.load_facility(conn, theirs_fid).name == "Theirs"
 
 
 def test_delete_unknown_facility_raises(conn: store.Connection) -> None:
     """Deleting a facility id that doesn't exist is a KeyError, never a silent no-op."""
     with pytest.raises(KeyError):
         store.delete_facility(conn, OWNER, 999_999)
-
-
-def test_list_facilities_ungrouped_first_then_groups_clustered(
-    conn: store.Connection,
-) -> None:
-    """Ordering contract for the facilities page: standalone units first (A-Z,
-    today's look), then grouped units clustered by group (A-Z inside each)."""
-    store.save_facility(conn, OWNER, "Bravo", FacilityConfig(), _team())
-    store.save_facility(
-        conn,
-        OWNER,
-        "Maternity",
-        FacilityConfig(),
-        _team(),
-        facility_group="Katutura Health Centre",
-    )
-    store.save_facility(conn, OWNER, "Alpha", FacilityConfig(), _team())
-    store.save_facility(
-        conn,
-        OWNER,
-        "Casualty",
-        FacilityConfig(),
-        _team(),
-        facility_group="Katutura Health Centre",
-    )
-    assert [
-        (name, group) for _id, name, group in store.list_facilities(conn, OWNER)
-    ] == [
-        ("Alpha", None),
-        ("Bravo", None),
-        ("Casualty", "Katutura Health Centre"),
-        ("Maternity", "Katutura Health Centre"),
-    ]
-
-
-def test_export_includes_facility_group(conn: store.Connection) -> None:
-    """Data-portability (§6): the export carries the label, None and set alike."""
-    store.save_facility(
-        conn,
-        OWNER,
-        "Maternity",
-        FacilityConfig(),
-        [],
-        facility_group="Katutura Health Centre",
-    )
-    export = store.export_owner_data(conn, OWNER)
-    assert export["facilities"][0]["facility_group"] == "Katutura Health Centre"
-
-
-def test_update_facility_group_sets_and_clears(conn: store.Connection) -> None:
-    """The label is editable after creation — set it, change it, clear it."""
-    fid = store.save_facility(conn, OWNER, "Maternity", FacilityConfig(), _team())
-    store.update_facility_group(conn, fid, "Katutura Health Centre")
-    assert store.load_facility(conn, fid).facility_group == "Katutura Health Centre"
-    store.update_facility_group(conn, fid, None)
-    assert store.load_facility(conn, fid).facility_group is None
-
-
-def test_update_facility_group_unknown_facility_raises(conn: store.Connection) -> None:
-    with pytest.raises(KeyError):
-        store.update_facility_group(conn, 999_999, "Anywhere")

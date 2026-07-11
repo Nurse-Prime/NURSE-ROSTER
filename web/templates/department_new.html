@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('department_new.title') }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <h1>{{ t('department_new.title') }}</h1>
+  <p class="muted">{{ facility.name }}</p>
+
+  {% if error %}
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ error }}</span>
+    </div>
+  {% endif %}
+
+  <form class="form" method="post"
+        action="{{ url_for('pages.department_new', name=facility.name) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <label class="field">
+      <span class="field-label">{{ t('field.department_name') }}</span>
+      <input
+        type="text"
+        name="name"
+        value="{{ name or '' }}"
+        autocomplete="off"
+        autofocus
+        required
+      />
+      <span class="field-hint">{{ t('department_new.hint') }}</span>
+    </label>
+
+    <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
+    <p class="muted">{{ t('new_facility.legal_note') }}</p>
+    <label class="field">
+      <span class="field-label">{{ t('field.aim_for') }}</span>
+      <input
+        type="number"
+        name="target"
+        value="{{ target or 4 }}"
+        min="0"
+        inputmode="numeric"
+      />
+    </label>
+    <label class="field">
+      <span class="field-label">{{ t('field.at_least') }}</span>
+      <input
+        type="number"
+        name="floor"
+        value="{{ floor or 3 }}"
+        min="0"
+        inputmode="numeric"
+      />
+    </label>
+
+    <div class="action-bar">
+      <a class="btn btn-secondary"
+         href="{{ url_for('pages.facility', name=facility.name) }}">
+        {{ t('action.cancel') }}
+      </a>
+      <button type="submit" class="btn btn-primary">
+        {{ t('action.create_department') }}
+      </button>
+    </div>
+  </form>
+{% endblock %}

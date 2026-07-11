@@ -1,0 +1,19 @@
+{# The one place a roster unit names itself on a page (spec Phase 4, "Web/UX §
+   header/breadcrumb"). Combined facility → the bare name, exactly today's look.
+   Departmental ward → "Facility / Ward" with the facility linking back up to its
+   departments landing, so every ward page — including the printed roster sheet
+   handed to the matron — says which building the ward belongs to.
+   Whitespace-trimmed throughout so the combined branch is byte-invisible where
+   the plain name used to be. Plain-text twin: ``ResolvedUnit.full_name``. #}
+{% macro unit_name(facility) -%}
+  {%- if facility.is_departmental -%}
+    <span class="unit-crumb"
+      ><a href="{{ url_for('pages.facility', name=facility.parent.name) }}"
+        >{{ facility.parent.name }}</a
+      ><span class="crumb-sep" aria-hidden="true">/</span
+      >{{ facility.name }}</span
+    >
+  {%- else -%}
+    {{- facility.name -}}
+  {%- endif -%}
+{%- endmacro %}

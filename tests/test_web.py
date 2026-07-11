@@ -466,41 +466,358 @@ def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
     assert b"enter a facility name" in resp.data.lower()
 
 
-def test_create_facility_with_group_stores_it(
-    client: FlaskClient, conn: store.Connection
+# --- Phase 2: combined vs departmental facility type -------------------------
+
+
+def test_new_facility_form_offers_the_type_choice(client: FlaskClient) -> None:
+    """The new-facility form lets the user pick combined vs departmental."""
+    body = client.get("/facility/new").get_data(as_text=True)
+    assert 'name="kind"' in body
+    assert 'value="combined"' in body
+    assert 'value="departmental"' in body
+
+
+def test_create_combined_facility_lands_on_the_roster_hub(
+    client: FlaskClient,
 ) -> None:
-    # Departments spec: the optional label rides along on create.
+    """The combined path is unchanged: the hub is the roster hub, not the landing."""
     resp = client.post(
         "/facility/new",
-        data={
-            "name": "Maternity",
-            "facility_group": "Katutura Health Centre",
-            "target": "4",
-            "floor": "3",
-        },
+        data={"name": "Outapi", "kind": "combined", "target": "4", "floor": "3"},
     )
     assert resp.status_code == 302
-    fac = store.load_facility_by_name(conn, OWNER, "Maternity")
-    assert fac.facility_group == "Katutura Health Centre"
+    hub = client.get("/facility/Outapi").get_data(as_text=True)
+    assert "/facility/Outapi/departments/new" not in hub  # not the landing
+    assert "/facility/Outapi/team" in hub  # the roster hub
 
 
-def test_create_facility_blank_group_stored_as_none(
+def test_create_departmental_facility_lands_on_departments_landing(
     client: FlaskClient, conn: store.Connection
 ) -> None:
-    # One representation for "no group": whitespace normalises to NULL, never ''.
+    """A departmental facility is created empty and lands on its departments list."""
+    resp = client.post(
+        "/facility/new", data={"name": "KatuturaH", "kind": "departmental"}
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "KatuturaH")
+    assert fac.kind == "departmental"
+    landing = client.get("/facility/KatuturaH").get_data(as_text=True)
+    assert "/facility/KatuturaH/departments/new" in landing  # the add-department link
+
+
+def test_add_department_form_renders(client: FlaskClient) -> None:
+    """The add-department form (GET) renders its name + coverage fields."""
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    body = client.get("/facility/KH/departments/new").get_data(as_text=True)
+    assert "/facility/KH/departments/new" in body  # the form posts to itself
+    assert 'name="name"' in body and 'name="target"' in body
+
+
+def test_add_department_creates_it_and_shows_it_on_the_landing(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    resp = client.post(
+        "/facility/KH/departments/new",
+        data={"name": "ICU", "target": "4", "floor": "3"},
+    )
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "KH")
+    assert [n for _i, n in store.list_departments(conn, fac.id)] == ["ICU"]
+    assert "ICU" in client.get("/facility/KH").get_data(as_text=True)
+
+
+def test_add_department_blank_name_is_rejected(client: FlaskClient) -> None:
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    resp = client.post(
+        "/facility/KH/departments/new",
+        data={"name": "  ", "target": "4", "floor": "3"},
+    )
+    assert resp.status_code == 200
+    assert b"enter a department name" in resp.data.lower()
+
+
+def test_add_department_on_a_combined_facility_is_404(client: FlaskClient) -> None:
+    """A combined facility *is* its single department — nothing to add to."""
+    assert client.get("/facility/Aranos/departments/new").status_code == 404
+    assert (
+        client.post(
+            "/facility/Aranos/departments/new",
+            data={"name": "ICU", "target": "4", "floor": "3"},
+        ).status_code
+        == 404
+    )
+
+
+def test_departments_landing_lists_several_departments(client: FlaskClient) -> None:
+    client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
+    for dept in ("ICU", "Maternity"):
+        client.post(
+            "/facility/KH/departments/new",
+            data={"name": dept, "target": "4", "floor": "3"},
+        )
+    landing = client.get("/facility/KH").get_data(as_text=True)
+    assert "ICU" in landing and "Maternity" in landing
+
+
+# --- Phase 3: departments section + nested per-department URLs ----------------
+
+
+def _make_departmental(client: FlaskClient, facility: str, *departments: str) -> None:
+    """Create a departmental facility and add the named wards (target 3/floor 2)."""
+    client.post("/facility/new", data={"name": facility, "kind": "departmental"})
+    for dept in departments:
+        client.post(
+            f"/facility/{facility}/departments/new",
+            data={"name": dept, "target": "3", "floor": "2"},
+        )
+
+
+def test_nested_url_resolves_the_named_department_not_the_first(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    """/facility/<f>/d/<department>/ resolves the *named* ward, not merely the first.
+
+    Guards against Phase 1's stopgap, which resolved every facility to
+    ``departments[0]``: seed a nurse into the *second* department and prove the
+    nested URL reaches exactly that unit and not its sibling.
+    """
+    _make_departmental(client, "KH", "ICU", "Maternity")
+    fac = store.load_facility_by_name(conn, OWNER, "KH")
+    depts = {name: dept_id for dept_id, name in store.list_departments(conn, fac.id)}
+    store.add_nurse(conn, depts["Maternity"], Nurse(name="MidwifeM", rank=Rank.RN))
+
+    maternity = client.get("/facility/KH/d/Maternity/team").get_data(as_text=True)
+    assert "MidwifeM" in maternity  # the nurse we put in Maternity
+
+    icu = client.get("/facility/KH/d/ICU/team").get_data(as_text=True)
+    assert "MidwifeM" not in icu  # ICU is a different, disjoint unit
+
+
+def test_every_unit_view_nests_for_a_departmental_ward(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    """The whole per-department surface — not just team — resolves under
+    ``/d/<department>/``, and a nested POST writes to that ward and returns nested."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for path in (
+        "/team",
+        "/weeks",
+        "/settings",
+        "/generate",
+        "/team/add",
+        "/carry-over",
+    ):
+        assert client.get(base + path).status_code == 200, path
+
+    resp = client.post(base + "/team/add", data={"nurse_name": "RN_A", "rank": "RN"})
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/facility/KH/d/ICU")  # nested redirect
+
+    fac = store.load_facility_by_name(conn, OWNER, "KH")
+    dept = store.load_department(conn, store.list_departments(conn, fac.id)[0][0])
+    assert [n.name for n in dept.nurses] == ["RN_A"]  # written into ICU
+
+    assert client.get(base + "/team/RN_A/edit").status_code == 200  # nested edit
+
+
+def test_departments_landing_links_each_ward_to_its_nested_hub(
+    client: FlaskClient,
+) -> None:
+    """Each ward on the landing is a link into its own nested roster hub."""
+    _make_departmental(client, "KH", "ICU", "Maternity")
+    landing = client.get("/facility/KH").get_data(as_text=True)
+    assert "/facility/KH/d/ICU" in landing
+    assert "/facility/KH/d/Maternity" in landing
+
+
+def test_a_departmental_ward_can_be_rostered_end_to_end(
+    client: FlaskClient,
+) -> None:
+    """The headline Phase 3 behaviour: a departmental ward generates, shows, and
+    deletes a week entirely through its nested URLs."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for nurse_name, rank in _TEAM:
+        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+
+    gen = client.post(base + "/generate", data={"week": _SUNDAY})
+    assert gen.status_code == 302
+    assert gen.headers["Location"].endswith(f"{base}/week/{_SUNDAY}")
+
+    assert client.get(f"{base}/week/{_SUNDAY}").status_code == 200  # nested view
+
+    deleted = client.post(f"{base}/week/{_SUNDAY}/delete")
+    assert deleted.status_code == 302
+    assert client.get(f"{base}/week/{_SUNDAY}").status_code == 404  # gone
+
+
+def test_nested_pages_emit_nested_links_never_broken_flat_ones(
+    client: FlaskClient,
+) -> None:
+    """Links rendered on a nested ward page carry the ``/d/<department>/`` prefix.
+
+    Before the ``url_kwargs`` switch, a ward page built links from the department's
+    *own* name (``/facility/ICU/team``) — a facility named "ICU" that does not
+    exist. Prove every emitted unit link is the real nested one instead.
+    """
+    _make_departmental(client, "KH", "ICU")
+
+    hub = client.get("/facility/KH/d/ICU").get_data(as_text=True)
+    # The always-present hub tiles carry the nested prefix.
+    assert "/facility/KH/d/ICU/team" in hub
+    assert "/facility/KH/d/ICU/weeks" in hub
+    assert "/facility/KH/d/ICU/settings" in hub
+    assert 'href="/facility/ICU/' not in hub  # never the broken by-dept-name link
+
+    team = client.get("/facility/KH/d/ICU/team").get_data(as_text=True)
+    assert "/facility/KH/d/ICU/team/add" in team
+    assert 'href="/facility/ICU/' not in team
+
+
+def test_combined_facility_links_stay_flat(client: FlaskClient) -> None:
+    """The combined path is untouched: its pages still link with flat URLs."""
+    hub = client.get("/facility/Aranos").get_data(as_text=True)
+    assert "/facility/Aranos/team" in hub
+    assert "/facility/Aranos/d/" not in hub  # combined never nests
+
+
+def test_deleting_a_combined_facility_uses_the_facility_id_not_the_department_id(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    """A combined facility deletes by its *own* id, never its department's.
+
+    A departmental facility with two wards pushes the department id sequence ahead
+    of the facility id sequence, so the combined facility created next has
+    ``facility.id != its sole department.id`` — the exact divergence that hid the
+    Phase-1 bug (delete keyed on the department id) behind aligned single-facility
+    ids. Prove the right building is deleted and the neighbour is untouched.
+    """
+    _make_departmental(client, "KH", "ICU", "Maternity")
     client.post(
         "/facility/new",
-        data={"name": "Outapi", "facility_group": "   ", "target": "4", "floor": "3"},
+        data={"name": "Clinic", "kind": "combined", "target": "3", "floor": "2"},
     )
-    assert store.load_facility_by_name(conn, OWNER, "Outapi").facility_group is None
+    clinic = store.load_facility_by_name(conn, OWNER, "Clinic")
+    sole_dept_id = store.list_departments(conn, clinic.id)[0][0]
+    assert clinic.id != sole_dept_id  # the ids genuinely diverge here
+
+    resp = client.post("/facility/Clinic/delete", data={"confirm_name": "Clinic"})
+    assert resp.status_code == 302
+    with pytest.raises(KeyError):
+        store.load_facility_by_name(conn, OWNER, "Clinic")  # gone
+    store.load_facility_by_name(conn, OWNER, "KH")  # neighbour untouched (no raise)
 
 
-def test_new_facility_group_field_offers_directory(client: FlaskClient) -> None:
-    # The group field is where a real MoHSS facility name belongs for a
-    # departmental unit, so it shares the same directory datalist as the name.
-    body = client.get("/facility/new").get_data(as_text=True)
-    assert 'name="facility_group"' in body
-    assert body.count('list="facility-directory"') == 2
+def test_deleting_a_department_removes_only_that_ward(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    """Deleting one ward leaves the facility and its other wards intact."""
+    _make_departmental(client, "KH", "ICU", "Maternity")
+    resp = client.post("/facility/KH/d/ICU/delete", data={"confirm_name": "ICU"})
+    assert resp.status_code == 302
+    fac = store.load_facility_by_name(conn, OWNER, "KH")
+    assert [n for _i, n in store.list_departments(conn, fac.id)] == ["Maternity"]
+
+
+def test_department_delete_requires_the_typed_name(
+    client: FlaskClient, conn: store.Connection
+) -> None:
+    """A confirmation that doesn't match the department name deletes nothing."""
+    _make_departmental(client, "KH", "ICU")
+    resp = client.post("/facility/KH/d/ICU/delete", data={"confirm_name": "nope"})
+    assert resp.status_code == 200  # re-shown with an error
+    assert "match" in resp.get_data(as_text=True).lower()
+    fac = store.load_facility_by_name(conn, OWNER, "KH")
+    assert [n for _i, n in store.list_departments(conn, fac.id)] == ["ICU"]  # kept
+
+
+def test_department_delete_confirm_page_renders(client: FlaskClient) -> None:
+    """GET shows the ward's confirm page: names it, warns, asks it be typed back."""
+    _make_departmental(client, "KH", "ICU")
+    body = client.get("/facility/KH/d/ICU/delete").get_data(as_text=True)
+    assert "cannot be undone" in body.lower()
+    assert 'name="confirm_name"' in body
+    assert "ICU" in body
+
+
+def test_department_delete_is_404_on_a_combined_facility(client: FlaskClient) -> None:
+    """A combined facility has no departments to delete individually."""
+    assert client.get("/facility/Aranos/d/Aranos/delete").status_code == 404
+
+
+def test_ward_settings_offers_department_delete_and_landing_offers_facility_delete(
+    client: FlaskClient,
+) -> None:
+    """The danger zone matches the level: a ward deletes itself; the building is
+    deleted from the departments landing; a combined facility deletes itself."""
+    _make_departmental(client, "KH", "ICU")
+
+    ward_settings = client.get("/facility/KH/d/ICU/settings").get_data(as_text=True)
+    assert 'href="/facility/KH/d/ICU/delete"' in ward_settings  # delete this ward
+    assert 'href="/facility/KH/delete"' not in ward_settings  # not the whole building
+
+    landing = client.get("/facility/KH").get_data(as_text=True)
+    assert 'href="/facility/KH/delete"' in landing  # building delete lives here
+
+    combined = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert 'href="/facility/Aranos/delete"' in combined  # unchanged for combined
+
+
+# --- Phase 4: unit header — facility/department breadcrumb ---------------------
+
+# Every roster-unit page (hub, team, weeks, settings, generate, carry-over,
+# nurse add/edit) identifies its unit through one shared header partial. The
+# ``unit-crumb`` class is that partial's stable hook: present exactly when the
+# unit is a ward of a departmental facility, never for a combined one.
+_UNIT_PAGES = (
+    "",
+    "/team",
+    "/weeks",
+    "/settings",
+    "/generate",
+    "/carry-over",
+    "/team/add",
+)
+
+
+def test_departmental_pages_carry_a_facility_breadcrumb(client: FlaskClient) -> None:
+    """Every ward page names both levels — 'KH / ICU' — with the facility name
+    linking back up to the departments landing (spec: header consistency)."""
+    _make_departmental(client, "KH", "ICU")
+    for path in _UNIT_PAGES:
+        body = client.get(f"/facility/KH/d/ICU{path}").get_data(as_text=True)
+        assert 'class="unit-crumb"' in body, path
+        assert 'href="/facility/KH"' in body, path  # facility → departments landing
+        assert "ICU" in body, path
+
+
+def test_combined_pages_keep_the_bare_facility_name(client: FlaskClient) -> None:
+    """A combined facility keeps today's look: plain name, no breadcrumb."""
+    for path in _UNIT_PAGES:
+        body = client.get(f"/facility/Aranos{path}").get_data(as_text=True)
+        assert "unit-crumb" not in body, path
+        assert "Aranos" in body, path
+    roster = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "unit-crumb" not in roster
+
+
+def test_roster_sheet_names_both_facility_and_department(client: FlaskClient) -> None:
+    """The saved-week page — the sheet handed to the matron — is unambiguous:
+    it carries the facility *and* the ward, in the page and in the tab title."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for nurse_name, rank in _TEAM:
+        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+    assert client.post(base + "/generate", data={"week": _SUNDAY}).status_code == 302
+
+    body = client.get(f"{base}/week/{_SUNDAY}").get_data(as_text=True)
+    assert 'class="unit-crumb"' in body
+    assert 'href="/facility/KH"' in body  # printed page still links back up
+    title = re.search(r"<title>(.*?)</title>", body, re.S)
+    assert title is not None
+    assert "KH" in title.group(1) and "ICU" in title.group(1)  # tab disambiguates
 
 
 def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
@@ -793,7 +1110,7 @@ def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None
     conn = store.connect(db)
     # floor > target is invalid; FacilityConfig has no construction guard, so this
     # only fails at solve time as InvalidRosterInput.
-    store.save_facility(
+    store.save_combined_facility(
         conn,
         OWNER,
         "Bad",
@@ -922,15 +1239,25 @@ def _client_for(dsn: str) -> FlaskClient:
 
 
 def _seed_teamed_facility(dsn: str, name: str) -> int:
-    """A facility with a two-nurse team and NO roster yet (carry-over unlocked)."""
+    """A combined facility with a two-nurse team and NO roster yet.
+
+    Returns the department id (the roster unit) — carry-over and config live there.
+    """
     conn = store.connect(dsn)
-    return store.save_facility(
+    _facility_id, department_id = store.save_combined_facility(
         conn,
         OWNER,
         name,
         FacilityConfig(),
         [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN)],
     )
+    return department_id
+
+
+def _department_id(conn: store.Connection, name: str) -> int:
+    """The sole department id of a (combined) facility, by name — the roster unit."""
+    facility = store.load_facility_by_name(conn, OWNER, name)
+    return store.list_departments(conn, facility.id)[0][0]
 
 
 def test_parse_carry_streak_clamps_to_the_legal_range() -> None:
@@ -1029,7 +1356,7 @@ def test_add_nurse_hides_and_ignores_carry_after_first_roster(
     )
     assert resp.status_code == 302
     conn = store.connect(client.application.config["DATABASE_URL"])
-    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
+    fid = _department_id(conn, "Aranos")
     # The posted "5" was ignored: a nurse added after week one starts fresh at 0.
     assert store.load_carry_over_streaks(conn, fid).get("Late Add") == 0
 
@@ -1045,7 +1372,7 @@ def test_hub_links_to_settings(client: FlaskClient) -> None:
 
 def test_settings_form_shows_current_coverage(dsn: str) -> None:
     conn = store.connect(dsn)
-    store.save_facility(
+    store.save_combined_facility(
         conn, OWNER, "F", FacilityConfig(coverage_target=5, coverage_floor=2), []
     )
     body = _client_for(dsn).get("/facility/F/settings").get_data(as_text=True)
@@ -1058,7 +1385,7 @@ def test_settings_post_updates_coverage(dsn: str) -> None:
         "/facility/Fresh/settings", data={"target": "6", "floor": "2"}
     )
     assert resp.status_code == 302
-    assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig(
+    assert store.load_department(store.connect(dsn), fid).config == FacilityConfig(
         coverage_target=6, coverage_floor=2
     )
 
@@ -1070,32 +1397,7 @@ def test_settings_rejects_floor_above_target(dsn: str) -> None:
     )
     assert resp.status_code == 200  # re-shown with an error, not saved
     # The stored config is unchanged (still the default).
-    assert store.load_facility(store.connect(dsn), fid).config == FacilityConfig()
-
-
-def test_settings_updates_facility_group(
-    client: FlaskClient, conn: store.Connection
-) -> None:
-    # A typo in the label must not be permanent — it's editable in settings.
-    resp = client.post(
-        "/facility/Aranos/settings",
-        data={"target": "3", "floor": "2", "facility_group": "Katutura Health Centre"},
-    )
-    assert resp.status_code == 302
-    fac = store.load_facility_by_name(conn, OWNER, "Aranos")
-    assert fac.facility_group == "Katutura Health Centre"
-
-
-def test_settings_blank_group_clears_it(
-    client: FlaskClient, conn: store.Connection
-) -> None:
-    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
-    store.update_facility_group(conn, fid, "Katutura Health Centre")
-    client.post(
-        "/facility/Aranos/settings",
-        data={"target": "3", "floor": "2", "facility_group": ""},
-    )
-    assert store.load_facility_by_name(conn, OWNER, "Aranos").facility_group is None
+    assert store.load_department(store.connect(dsn), fid).config == FacilityConfig()
 
 
 # --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------
@@ -1162,7 +1464,7 @@ def test_export_downloads_only_the_owners_data(client: FlaskClient) -> None:
     conn.execute(
         "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (other,)
     )
-    store.save_facility(conn, other, "Theirs", FacilityConfig(), [])
+    store.save_combined_facility(conn, other, "Theirs", FacilityConfig(), [])
 
     resp = client.get("/account/export")
     assert resp.status_code == 200
@@ -1335,48 +1637,8 @@ def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
     assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
 
 
-def test_home_groups_departments_under_facility_heading(
-    client: FlaskClient, conn: store.Connection
-) -> None:
-    # Two departmental units share one heading; the standalone "Aranos" (the
-    # fixture) renders before any group, exactly as the store orders them.
-    store.save_facility(
-        conn,
-        OWNER,
-        "Maternity",
-        FacilityConfig(),
-        [],
-        facility_group="Katutura Health Centre",
-    )
-    store.save_facility(
-        conn,
-        OWNER,
-        "Casualty",
-        FacilityConfig(),
-        [],
-        facility_group="Katutura Health Centre",
-    )
-    body = client.get("/").get_data(as_text=True)
-    assert body.count("Katutura Health Centre") == 1  # one heading, not per card
-    assert "Maternity" in body and "Casualty" in body
-    assert body.index("Aranos") < body.index("Katutura Health Centre")
-
-
-def test_home_without_groups_renders_flat(client: FlaskClient) -> None:
-    # Default-unchanged regression: no labels anywhere -> no heading markup at all.
+def test_home_lists_facilities_flat(client: FlaskClient) -> None:
+    # The facilities list renders each facility as a flat card (Phase 1: no
+    # grouping — that returns with the departments UI in a later phase).
     body = client.get("/").get_data(as_text=True)
     assert "Aranos" in body
-    assert "facility-group-head" not in body
-
-
-def test_facility_and_roster_headers_show_display_name(
-    client: FlaskClient, conn: store.Connection
-) -> None:
-    # The page header and the printed roster carry the full context — the sheet
-    # handed to the matron must say which facility's Maternity this is.
-    fid = store.load_facility_by_name(conn, OWNER, "Aranos").id
-    store.update_facility_group(conn, fid, "Katutura Health Centre")
-    hub = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "Katutura Health Centre — Aranos" in hub
-    week = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
-    assert "Katutura Health Centre — Aranos" in week

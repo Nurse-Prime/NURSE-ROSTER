@@ -1096,6 +1096,25 @@ thead .name-col { background: var(--color-sunken); }
 .back-link:hover { color: var(--color-ink); }
 .back-link .icon { transform: rotate(180deg); }
 
+/* Unit breadcrumb — "Facility / Ward" wherever a departmental ward names itself
+   (h1 on hub/roster, the muted line elsewhere). The facility half links back up
+   to the departments landing; it sits quieter than the ward name so the
+   emphasis stays on the unit being rostered. */
+.unit-crumb a {
+  color: var(--color-ink-muted);
+  text-decoration: none;
+}
+.unit-crumb a:hover {
+  color: var(--color-ink);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.unit-crumb .crumb-sep {
+  color: var(--color-ink-muted);
+  font-weight: 400;
+  margin: 0 0.3em;
+}
+
 .roster-compact { font-size: 0.78rem; }
 .roster-compact .cell .lab { font-size: 0.62rem; padding: 0.1rem 0.2rem; }
 .roster-compact .name-col { font-size: 0.72rem; }

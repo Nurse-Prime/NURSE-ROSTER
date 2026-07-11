@@ -53,8 +53,9 @@ def _database() -> str:
 def dsn(_database: str) -> str:
     """A clean database per test: all app tables truncated, the dev owner kept."""
     conn = psycopg.connect(_database, autocommit=True)
-    # facility CASCADEs through nurse/roster/roster_nurse/roster_cell via FKs.
-    conn.execute("TRUNCATE TABLE facility RESTART IDENTITY CASCADE")
+    # facility CASCADEs through department -> nurse/roster/roster_nurse/roster_cell
+    # via FKs; truncating department too resets its identity so ids stay stable.
+    conn.execute("TRUNCATE TABLE facility, department RESTART IDENTITY CASCADE")
     conn.close()
     return _database
 

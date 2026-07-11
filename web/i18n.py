@@ -336,21 +336,57 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Start typing and pick yours from the list, or enter your own name.",
         "af": "Begin tik en kies joune uit die lys, of voer jou eie naam in.",
     },
-    "field.facility_group": {
-        "en": "Part of a larger facility (optional)",
-        "af": "Deel van 'n groter fasiliteit (opsioneel)",
+    # --- Phase 2: combined vs departmental facility type. All Afrikaans below
+    # are first drafts awaiting Primus's review (departments spec, 2026-07-09). ---
+    "new_facility.kind.legend": {
+        "en": "How is this facility rostered?",
+        "af": "Hoe word hierdie fasiliteit geskeduleer?",
     },
-    "new_facility.group_hint": {
+    "new_facility.kind.combined": {
+        "en": "One combined roster",
+        "af": "Een gekombineerde rooster",
+    },
+    "new_facility.kind.combined_hint": {
+        "en": "One team, one weekly roster — for a clinic or small facility.",
+        "af": "Een span, een weeklikse rooster — vir 'n kliniek of klein fasiliteit.",
+    },
+    "new_facility.kind.departmental": {
+        "en": "Separate departments",
+        "af": "Aparte afdelings",
+    },
+    "new_facility.kind.departmental_hint": {
         "en": (
-            "Only for a ward or department that builds its own roster inside a "
-            "bigger facility — e.g. Maternity at a district hospital. Leave "
-            "blank otherwise."
+            "Several wards or departments, each with its own team and roster — "
+            "for a hospital."
         ),
-        "af": (  # review
-            "Slegs vir 'n saal of afdeling wat sy eie rooster binne 'n groter "
-            "fasiliteit opstel — bv. Kraamsaal by 'n distrikshospitaal. Laat "
-            "andersins leeg."
+        "af": (
+            "Verskeie sale of afdelings, elk met sy eie span en rooster — "
+            "vir 'n hospitaal."
         ),
+    },
+    "field.department_name": {"en": "Department name", "af": "Afdeling se naam"},
+    "department_new.title": {"en": "New department", "af": "Nuwe afdeling"},
+    "department_new.hint": {
+        "en": "e.g. ICU, Male Ward, Maternity, Outpatient.",
+        "af": "bv. ICU, Manssaal, Kraamsaal, Buitepasiënt.",
+    },
+    "action.add_department": {"en": "Add department", "af": "Voeg afdeling by"},
+    "action.create_department": {"en": "Create department", "af": "Skep afdeling"},
+    "departments.lead": {
+        "en": "The departments in this facility — each rostered on its own.",
+        "af": "Die afdelings in hierdie fasiliteit — elk apart geskeduleer.",
+    },
+    "departments.empty": {
+        "en": "No departments yet",
+        "af": "Nog geen afdelings nie",
+    },
+    "departments.empty_lead": {
+        "en": "Add your first department — a ward like ICU or Maternity.",
+        "af": "Voeg jou eerste afdeling by — 'n saal soos ICU of Kraamsaal.",
+    },
+    "error.enter_department_name": {
+        "en": "Please enter a department name.",
+        "af": "Voer asseblief 'n afdeling se naam in.",
     },
     "new_facility.staff_per_shift": {
         "en": "Staff per shift",
@@ -642,6 +678,11 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Verlede week se diens gestoor.",
     },
     "flash.facility_created": {"en": "Facility created.", "af": "Fasiliteit geskep."},
+    "flash.department_created": {"en": "Department created.", "af": "Afdeling geskep."},
+    "flash.department_deleted": {
+        "en": "Department deleted.",
+        "af": "Afdeling geskrap.",
+    },
     "flash.facility_deleted": {
         "en": "Facility deleted.",
         "af": "Fasiliteit geskrap.",
@@ -870,6 +911,53 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": (
             "Dit stem nie ooreen met die fasiliteit se naam nie — niks is geskrap "
             "nie."
+        ),
+    },
+    # --- delete ONE department of a departmental facility (its team + saved weeks) ---
+    # AF values are first drafts — flag for review.
+    "department_delete.title": {
+        "en": "Delete this department",
+        "af": "Skrap hierdie afdeling",
+    },
+    "department_delete.action": {
+        "en": "Delete this department",
+        "af": "Skrap hierdie afdeling",
+    },
+    "department_delete.note": {
+        "en": (
+            "Permanently delete this department, its team and every saved roster. "
+            "The rest of the facility is not affected and this cannot be undone."
+        ),
+        "af": (
+            "Skrap hierdie afdeling, sy span en elke gestoorde rooster permanent. "
+            "Die res van die fasiliteit word nie geraak nie en dit kan nie ongedaan "
+            "gemaak word nie."
+        ),
+    },
+    "department_delete.warning": {
+        "en": (
+            "This permanently deletes this department and everything stored under "
+            "it — its whole team and every saved roster. It cannot be undone. The "
+            "facility's other departments are not affected."
+        ),
+        "af": (
+            "Dit skrap hierdie afdeling permanent en alles wat daaronder gestoor "
+            "is — sy hele span en elke gestoorde rooster. Dit kan nie ongedaan "
+            "gemaak word nie. Die fasiliteit se ander afdelings word nie geraak nie."
+        ),
+    },
+    "department_delete.confirm_prompt": {
+        "en": "To confirm, type this department's name below:",
+        "af": "Om te bevestig, tik hierdie afdeling se naam hieronder:",
+    },
+    "department_delete.confirm_button": {
+        "en": "Permanently delete this department",
+        "af": "Skrap hierdie afdeling permanent",
+    },
+    "error.department_delete.mismatch": {
+        "en": "That doesn't match the department name — nothing was deleted.",
+        "af": (
+            "Dit stem nie ooreen met die afdeling se naam nie — niks is geskrap " "nie."
         ),
     },
     # --- delete one saved week (redo a roster) ---

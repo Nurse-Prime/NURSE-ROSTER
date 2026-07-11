@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% from "_grid.html" import roster_grid with context %}
 {% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
 {% block title %}
-  {{ facility.display_name }} &mdash; {{ roster.week_start.strftime('%d %b') }}
+  {{ facility.full_name }} &mdash; {{ roster.week_start.strftime('%d %b') }}
 {% endblock %}
 {% block content %}
-  <h1>{{ facility.display_name }}</h1>
+  {# The printed sheet carries both names — "Facility / Ward" — so the roster
+     handed to the matron is unambiguous (spec Phase 4). #}
+  <h1>{{ unit_name(facility) }}</h1>
   <p class="subtitle">
     {{ t('week.of') }} {{ roster.week_start.strftime('%a %d %b %Y') }}
   </p>
@@ -56,7 +59,7 @@
     </button>
     <a
       class="btn danger"
-      href="{{ url_for('pages.roster_delete', name=facility.name, week=roster.week_start.isoformat()) }}"
+      href="{{ url_for('pages.roster_delete', week=roster.week_start.isoformat(), **facility.url_kwargs) }}"
     >
       {{ t('week_delete.title') }}
     </a>

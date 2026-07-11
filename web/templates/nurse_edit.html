@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ nurse.name }}{% endblock %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ nurse.name }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
   <h1>{{ nurse.name }}</h1>
-  <p class="muted">{{ facility.name }}</p>
+  <p class="muted">{{ unit_name(facility) }}</p>
 
   {% if error %}
     <div class="banner-warn">
@@ -15,7 +16,7 @@
   <form
     class="form"
     method="post"
-    action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+    action="{{ url_for('pages.nurse_edit', nurse=nurse.name, **facility.url_kwargs) }}"
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
@@ -44,7 +45,7 @@
     </label>
 
     <div class="action-bar">
-      <a class="btn btn-secondary" href="{{ url_for('pages.team', name=facility.name) }}">{{ t('action.cancel') }}</a>
+      <a class="btn btn-secondary" href="{{ url_for('pages.team', **facility.url_kwargs) }}">{{ t('action.cancel') }}</a>
       <button type="submit" class="btn btn-primary">{{ t('action.save') }}</button>
     </div>
   </form>
@@ -52,7 +53,7 @@
   <form
     class="danger-form"
     method="post"
-    action="{{ url_for('pages.nurse_edit', name=facility.name, nurse=nurse.name) }}"
+    action="{{ url_for('pages.nurse_edit', nurse=nurse.name, **facility.url_kwargs) }}"
     onsubmit="return confirm('{{ t('confirm.remove_nurse') }}');"
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />

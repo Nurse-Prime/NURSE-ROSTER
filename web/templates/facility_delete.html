@@ -3,7 +3,7 @@
 {% block title %}{{ t('facility_delete.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.settings', name=facility.name) }}">
+  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
@@ -44,7 +44,7 @@
       <button type="submit" class="btn danger">
         {{ t('facility_delete.confirm_button') }}
       </button>
-      <a class="btn btn-secondary" href="{{ url_for('pages.settings', name=facility.name) }}">
+      <a class="btn btn-secondary" href="{{ url_for('pages.facility', name=facility.name) }}">
         {{ t('action.cancel') }}
       </a>
     </div>

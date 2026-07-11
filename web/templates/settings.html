@@ -1,13 +1,14 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ t('settings.title') }} &mdash; {{ facility.name }}{% endblock %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('settings.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
+  <a class="back-link" href="{{ url_for('pages.facility', **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
   <h1>{{ t('settings.title') }}</h1>
-  <p class="muted">{{ facility.name }}</p>
+  <p class="muted">{{ unit_name(facility) }}</p>
 
   {% if error %}
     <div class="banner-warn">
@@ -16,19 +17,8 @@
     </div>
   {% endif %}
 
-  <form class="form" method="post" action="{{ url_for('pages.settings', name=facility.name) }}">
+  <form class="form" method="post" action="{{ url_for('pages.settings', **facility.url_kwargs) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-
-    <label class="field">
-      <span class="field-label">{{ t('field.facility_group') }}</span>
-      <input
-        type="text"
-        name="facility_group"
-        value="{{ group or '' }}"
-        autocomplete="off"
-      />
-      <span class="field-hint">{{ t('new_facility.group_hint') }}</span>
-    </label>
 
     <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
     <p class="muted">{{ t('new_facility.legal_note') }}</p>
@@ -46,16 +36,27 @@
     </div>
   </form>
 
-  {# Facility-scoped danger zone. Account-wide actions (export / delete account)
-     now live on the Account page, not here — this page holds only this facility's
-     settings plus the one destructive action that belongs to it. #}
+  {# Unit-scoped danger zone. Account-wide actions (export / delete account) now
+     live on the Account page, not here — this page holds only this unit's settings
+     plus the one destructive action that belongs to it. A ward of a departmental
+     facility deletes *itself* (the building is deleted from the departments
+     landing); a combined facility, which is its own single unit, deletes the whole
+     facility here. #}
   <section class="account-rights">
     <div class="account-action">
-      <h2>{{ t('facility_delete.title') }}</h2>
-      <p class="muted">{{ t('facility_delete.note') }}</p>
-      <a class="btn danger" href="{{ url_for('pages.facility_delete', name=facility.name) }}">
-        {{ t('facility_delete.action') }}
-      </a>
+      {% if facility.is_departmental %}
+        <h2>{{ t('department_delete.title') }}</h2>
+        <p class="muted">{{ t('department_delete.note') }}</p>
+        <a class="btn danger" href="{{ url_for('pages.department_delete', **facility.url_kwargs) }}">
+          {{ t('department_delete.action') }}
+        </a>
+      {% else %}
+        <h2>{{ t('facility_delete.title') }}</h2>
+        <p class="muted">{{ t('facility_delete.note') }}</p>
+        <a class="btn danger" href="{{ url_for('pages.facility_delete', **facility.url_kwargs) }}">
+          {{ t('facility_delete.action') }}
+        </a>
+      {% endif %}
     </div>
   </section>
 {% endblock %}

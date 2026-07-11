@@ -1,19 +1,20 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ t('saved_weeks.heading') }} &mdash; {{ facility.name }}{% endblock %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('saved_weeks.heading') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
+  <a class="back-link" href="{{ url_for('pages.facility', **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
   <h1>{{ t('saved_weeks.heading') }}</h1>
-  <p class="muted">{{ facility.name }}</p>
+  <p class="muted">{{ unit_name(facility) }}</p>
 
   {% if weeks %}
     <ul class="cards">
       {% for week in weeks %}
         <li class="card">
-          <a href="{{ url_for('pages.roster', name=facility.name, week=week.isoformat()) }}">
+          <a href="{{ url_for('pages.roster', week=week.isoformat(), **facility.url_kwargs) }}">
             {{ icon('calendar', 18) }}
             {{ t('week.of') }} {{ week.strftime('%a %d %b %Y') }}
             <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>

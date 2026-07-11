@@ -1,4 +1,4 @@
-"""PostgreSQL persistence for facilities and their teams (build-plan P2).
+"""PostgreSQL persistence for facilities, their departments, and teams (build-plan P2).
 
 This is the lowest layer of the application package: it turns engine domain
 objects (:class:`~engine.model.Nurse`, :class:`~engine.config.FacilityConfig`)
@@ -11,14 +11,24 @@ migrations in ``supabase/migrations/`` — :func:`connect` *verifies* the tables
 exist and refuses an unmigrated database; it never creates schema itself (one
 source of truth for the schema, and the store can't drift from the migration).
 
+**The hierarchy (departments spec, 2026-07-09):** a **facility** is the
+building/organisation an owner runs; it *contains* one or more **departments**,
+and a department is the roster unit — one team, one coverage config, one stream
+of weeks. A ``combined`` facility (a clinic) has a single implicit department;
+a ``departmental`` facility (a hospital) has several the in-charge rosters
+separately. Everything below the facility (nurses, rosters) hangs off a
+**department**; the engine still receives just one department's team + config.
+
 Multi-tenancy (P1 schema): every facility belongs to an **owner**
 (``auth.users.id``) and facility names are unique *per owner*, so the
-owner-aware functions take that id explicitly. Until P3 wires Supabase Auth,
-callers pass :data:`DEV_OWNER_ID`. Row-Level Security is enabled in the schema
-but only bites once P3 connects as an authenticated role — a superuser/dev
-connection bypasses it, so app-level scoping here is the working control.
+owner-aware functions take that id explicitly. A department's name is unique
+*within its facility*, and its ownership derives through the facility. Until P3
+wires Supabase Auth, callers pass :data:`DEV_OWNER_ID`. Row-Level Security is
+enabled in the schema but only bites once P3 connects as an authenticated role —
+a superuser/dev connection bypasses it, so app-level scoping here is the working
+control.
 
-Nurse identity is the name, unique within a facility (the engine already keys
+Nurse identity is the name, unique within a department (the engine already keys
 nurses by name), enforced by a UNIQUE constraint in the migration.
 """
 
@@ -47,12 +57,17 @@ DEV_OWNER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 # (`supabase start`). Production always supplies DATABASE_URL explicitly (P4).
 LOCAL_DSN = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
+# The two facility kinds (schema check constraint mirrors this). A clinic is
+# 'combined' (one implicit department); a hospital is 'departmental'.
+FACILITY_KIND_COMBINED = "combined"
+FACILITY_KIND_DEPARTMENTAL = "departmental"
+
 # The tables the migration creates; connect() refuses a database missing any.
-_TABLES = ("facility", "nurse", "roster", "roster_nurse", "roster_cell")
+_TABLES = ("facility", "department", "nurse", "roster", "roster_nurse", "roster_cell")
 
 
 class RosterExistsError(ValueError):
-    """Raised when saving a week a facility already has — never overwrite silently.
+    """Raised when saving a week a department already has — never overwrite silently.
 
     A subclass of ``ValueError`` so existing ``except ValueError`` callers still
     catch it, but a distinct type so a caller (e.g. the web layer) can tell "this
@@ -67,29 +82,35 @@ class RosterExistsError(ValueError):
 
 
 @dataclass(frozen=True)
-class StoredFacility:
-    """A facility as it lives in the database: its config plus its team.
+class StoredDepartment:
+    """A department (roster unit) as it lives in the database: config plus team.
 
     ``id`` is the database key; callers pass it back to load or extend the
-    facility. ``config`` and ``nurses`` are plain engine types, so a caller can
-    build a ``RosterInput`` from a StoredFacility without touching this module.
-    ``facility_group`` optionally names the larger facility this roster unit
-    belongs to — display metadata only, never identity (departments spec,
-    2026-07-08). ``None`` = a standalone facility.
+    department. ``facility_id`` names the parent facility it belongs to.
+    ``config`` and ``nurses`` are plain engine types, so a caller can build a
+    ``RosterInput`` from a StoredDepartment without touching this module.
+    """
+
+    id: int
+    facility_id: int
+    name: str
+    config: FacilityConfig
+    nurses: list[Nurse]
+
+
+@dataclass(frozen=True)
+class StoredFacility:
+    """A facility (the building/organisation) as it lives in the database.
+
+    A facility owns one or more :class:`StoredDepartment` roster units. ``kind``
+    is ``'combined'`` (a clinic — one implicit department) or ``'departmental'``
+    (a hospital — several departments rostered separately). The facility carries
+    no coverage config or team of its own; those live on its departments.
     """
 
     id: int
     name: str
-    config: FacilityConfig
-    nurses: list[Nurse]
-    facility_group: str | None = None
-
-    @property
-    def display_name(self) -> str:
-        """Full context for headers and print: "Group — Name", else the name."""
-        if self.facility_group:
-            return f"{self.facility_group} — {self.name}"
-        return self.name
+    kind: str
 
 
 @dataclass(frozen=True)
@@ -171,36 +192,23 @@ def save_facility(
     conn: Connection,
     owner_id: uuid.UUID,
     name: str,
-    config: FacilityConfig,
-    nurses: list[Nurse],
-    *,
-    facility_group: str | None = None,
+    kind: str = FACILITY_KIND_COMBINED,
 ) -> int:
-    """Insert a new facility and its whole team in one transaction; return its id.
+    """Insert a new (empty) facility for ``owner_id``; return its id.
 
-    The facility belongs to ``owner_id`` (names are unique per owner, not
-    globally — two owners may each run an "Aranos"). Raises ``ValueError`` if
-    this owner already has a facility by that name, if two nurses share a name,
-    or if the owner id is unknown. The transaction means a duplicate nurse
-    halfway through leaves *no* partial facility behind. ``facility_group``
-    optionally names the larger facility this unit belongs to.
+    Names are unique per owner (two owners may each run an "Aranos"). ``kind`` is
+    ``'combined'`` or ``'departmental'``. This creates the *building* only — a
+    combined facility's single department is created alongside it by
+    :func:`save_combined_facility`; a departmental facility's departments are
+    added later. Raises ``ValueError`` if this owner already has a facility by
+    that name, or if the owner id is unknown.
     """
     try:
-        with conn.transaction():
-            cursor = conn.execute(
-                "INSERT INTO facility (owner_id, name, coverage_target, "
-                "coverage_floor, facility_group) VALUES (%s, %s, %s, %s, %s) "
-                "RETURNING id",
-                (
-                    owner_id,
-                    name,
-                    config.coverage_target,
-                    config.coverage_floor,
-                    facility_group,
-                ),
-            )
-            facility_id = _returned_id(cursor)
-            _insert_nurses(conn, facility_id, nurses)
+        cursor = conn.execute(
+            "INSERT INTO facility (owner_id, name, kind) VALUES (%s, %s, %s) "
+            "RETURNING id",
+            (owner_id, name, kind),
+        )
     except psycopg.errors.UniqueViolation as exc:
         raise ValueError(_unique_message(name, exc)) from exc
     except psycopg.errors.ForeignKeyViolation as exc:
@@ -208,54 +216,102 @@ def save_facility(
             f"owner {owner_id} does not exist in this database — for local "
             "development create it first:  python -m app init-dev-owner"
         ) from exc
-    return facility_id
+    return _returned_id(cursor)
 
 
-def update_facility_config(
-    conn: Connection, facility_id: int, config: FacilityConfig
+def save_department(
+    conn: Connection,
+    facility_id: int,
+    name: str,
+    config: FacilityConfig,
+    nurses: list[Nurse],
+) -> int:
+    """Insert a department and its whole team under a facility, in one transaction.
+
+    Returns the new department id. Raises ``ValueError`` if the facility already
+    has a department by that name, if two nurses share a name, or if the facility
+    id is unknown. The transaction means a duplicate nurse halfway through leaves
+    *no* partial department behind.
+    """
+    try:
+        with conn.transaction():
+            cursor = conn.execute(
+                "INSERT INTO department (facility_id, name, coverage_target, "
+                "coverage_floor) VALUES (%s, %s, %s, %s) RETURNING id",
+                (
+                    facility_id,
+                    name,
+                    config.coverage_target,
+                    config.coverage_floor,
+                ),
+            )
+            department_id = _returned_id(cursor)
+            _insert_nurses(conn, department_id, nurses)
+    except psycopg.errors.UniqueViolation as exc:
+        raise ValueError(_unique_message(name, exc)) from exc
+    except psycopg.errors.ForeignKeyViolation as exc:
+        raise ValueError(f"no facility with id {facility_id}") from exc
+    return department_id
+
+
+def save_combined_facility(
+    conn: Connection,
+    owner_id: uuid.UUID,
+    name: str,
+    config: FacilityConfig,
+    nurses: list[Nurse],
+) -> tuple[int, int]:
+    """Create a clinic: a ``combined`` facility plus its single department, atomically.
+
+    Returns ``(facility_id, department_id)``. The lone department takes the
+    facility's own name (so a clinic reads as one thing everywhere). This is the
+    signup path for a small facility — the whole "add a facility + its team" flow
+    of the pre-hierarchy app, preserved. Raises ``ValueError`` on a duplicate
+    facility name, a duplicate nurse name, or an unknown owner. One transaction:
+    a failure part-way leaves neither the facility nor the department behind.
+    """
+    try:
+        with conn.transaction():
+            facility_id = save_facility(
+                conn, owner_id, name, kind=FACILITY_KIND_COMBINED
+            )
+            department_id = save_department(conn, facility_id, name, config, nurses)
+    except psycopg.errors.UniqueViolation as exc:  # pragma: no cover - inner maps it
+        raise ValueError(_unique_message(name, exc)) from exc
+    return facility_id, department_id
+
+
+def update_department_config(
+    conn: Connection, department_id: int, config: FacilityConfig
 ) -> None:
-    """Update a facility's editable coverage settings (target + floor).
+    """Update a department's editable coverage settings (target + floor).
 
     Only the two coverage columns exist to change — the legal envelope is never a
-    facility column (see the migration's B1 note), so there is structurally no way
+    stored column (see the migration's B1 note), so there is structurally no way
     for this (or any settings screen) to weaken the law. Raises ``KeyError`` if the
-    facility is unknown.
+    department is unknown.
     """
     cursor = conn.execute(
-        "UPDATE facility SET coverage_target = %s, coverage_floor = %s WHERE id = %s",
-        (config.coverage_target, config.coverage_floor, facility_id),
+        "UPDATE department SET coverage_target = %s, coverage_floor = %s "
+        "WHERE id = %s",
+        (config.coverage_target, config.coverage_floor, department_id),
     )
     if cursor.rowcount == 0:
-        raise KeyError(f"no facility with id {facility_id}")
-
-
-def update_facility_group(
-    conn: Connection, facility_id: int, group: str | None
-) -> None:
-    """Set or clear the larger-facility label (display metadata; departments spec).
-
-    ``update_facility_config`` stays coverage-only on purpose — the label is a
-    separate, independently editable fact. Raises ``KeyError`` if the facility
-    is unknown — never a silent no-op.
-    """
-    cursor = conn.execute(
-        "UPDATE facility SET facility_group = %s WHERE id = %s",
-        (group, facility_id),
-    )
-    if cursor.rowcount == 0:
-        raise KeyError(f"no facility with id {facility_id}")
+        raise KeyError(f"no department with id {department_id}")
 
 
 def delete_facility(conn: Connection, owner_id: uuid.UUID, facility_id: int) -> None:
-    """Delete one of ``owner_id``'s facilities (its team + rosters cascade with it).
+    """Delete one of ``owner_id``'s facilities — its departments, teams, and rosters
+    cascade with it.
 
     Owner-scoped in the SQL itself — ``WHERE id = %s AND owner_id = %s`` — so a
     facility can never be deleted across accounts even if a caller passes an id it
     does not own; this mirrors :func:`delete_all_owner_data`, the account-wide
-    erasure. Deleting the facility row CASCADEs through nurse / roster /
-    roster_nurse / roster_cell (the migration's ``on delete cascade`` FKs), so one
-    DELETE removes the whole facility and every week saved under it. Raises
-    ``KeyError`` if no such facility exists for this owner — never a silent no-op.
+    erasure. Deleting the facility row CASCADEs through department -> nurse /
+    roster / roster_nurse / roster_cell (the migration's ``on delete cascade``
+    FKs), so one DELETE removes the whole facility and every week saved under it.
+    Raises ``KeyError`` if no such facility exists for this owner — never a silent
+    no-op.
     """
     cursor = conn.execute(
         "DELETE FROM facility WHERE id = %s AND owner_id = %s",
@@ -265,42 +321,58 @@ def delete_facility(conn: Connection, owner_id: uuid.UUID, facility_id: int) -> 
         raise KeyError(f"owner {owner_id} has no facility with id {facility_id}")
 
 
-def add_nurse(conn: Connection, facility_id: int, nurse: Nurse) -> None:
-    """Add one nurse to an existing facility (how a team is built incrementally).
+def delete_department(conn: Connection, department_id: int) -> None:
+    """Delete one department — its team and rosters cascade with it.
 
-    Raises ``ValueError`` if the facility does not exist or the name is already
+    Ownership is enforced upstream: a caller reaches a ``department_id`` only by
+    resolving it through an owner-scoped facility, so this takes the id directly.
+    Deleting the row CASCADEs through nurse / roster / roster_nurse / roster_cell.
+    Raises ``KeyError`` if no such department exists — never a silent no-op.
+    """
+    cursor = conn.execute(
+        "DELETE FROM department WHERE id = %s",
+        (department_id,),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"no department with id {department_id}")
+
+
+def add_nurse(conn: Connection, department_id: int, nurse: Nurse) -> None:
+    """Add one nurse to an existing department (how a team is built incrementally).
+
+    Raises ``ValueError`` if the department does not exist or the name is already
     taken within it.
     """
-    _require_facility(conn, facility_id)
+    _require_department(conn, department_id)
     try:
         with conn.transaction():
-            _insert_nurses(conn, facility_id, [nurse])
+            _insert_nurses(conn, department_id, [nurse])
     except psycopg.errors.UniqueViolation as exc:
         raise ValueError(
-            f"facility {facility_id} already has a nurse named {nurse.name!r}"
+            f"department {department_id} already has a nurse named {nurse.name!r}"
         ) from exc
 
 
-def remove_nurse(conn: Connection, facility_id: int, name: str) -> None:
-    """Remove one nurse from a facility's current team.
+def remove_nurse(conn: Connection, department_id: int, name: str) -> None:
+    """Remove one nurse from a department's current team.
 
-    Raises ``KeyError`` if the facility or the nurse does not exist — never a
+    Raises ``KeyError`` if the department or the nurse does not exist — never a
     silent no-op. Past rosters are untouched: roster rows store the nurse's name
     as a snapshot with no foreign key back to this table, so historical weeks
     stay an accurate record of who was actually scheduled.
     """
-    _require_facility(conn, facility_id)
+    _require_department(conn, department_id)
     cursor = conn.execute(
-        "DELETE FROM nurse WHERE facility_id = %s AND name = %s",
-        (facility_id, name),
+        "DELETE FROM nurse WHERE department_id = %s AND name = %s",
+        (department_id, name),
     )
     if cursor.rowcount == 0:
-        raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+        raise KeyError(f"department {department_id} has no nurse named {name!r}")
 
 
 def update_nurse(
     conn: Connection,
-    facility_id: int,
+    department_id: int,
     name: str,
     *,
     rank: Rank | None = None,
@@ -309,13 +381,13 @@ def update_nurse(
     """Change a nurse's rank and/or midwife flag in place.
 
     Only the fields supplied are changed. Raises ``ValueError`` if neither is
-    given (nothing to do), and ``KeyError`` if the facility or nurse is unknown.
+    given (nothing to do), and ``KeyError`` if the department or nurse is unknown.
 
     The name is the identity key and is *not* changeable here: renaming must also
     migrate stored rosters (the week seam matches nurses by name), so it is a
     separate operation, not a field update.
     """
-    _require_facility(conn, facility_id)
+    _require_department(conn, department_id)
 
     # Build the SET clause from only the fields provided. The column fragments are
     # fixed literals (no user text), and every value is bound — no injection risk.
@@ -330,54 +402,54 @@ def update_nurse(
     if not assignments:
         raise ValueError("nothing to update: pass a new rank and/or midwife flag")
 
-    values.extend([facility_id, name])
+    values.extend([department_id, name])
     cursor = conn.execute(
         f"UPDATE nurse SET {', '.join(assignments)} "  # noqa: S608 — fixed literals
-        "WHERE facility_id = %s AND name = %s",
+        "WHERE department_id = %s AND name = %s",
         values,
     )
     if cursor.rowcount == 0:
-        raise KeyError(f"facility {facility_id} has no nurse named {name!r}")
+        raise KeyError(f"department {department_id} has no nurse named {name!r}")
 
 
-def load_carry_over_streaks(conn: Connection, facility_id: int) -> dict[str, int]:
-    """The cold-start carry-over streak for each of a facility's nurses.
+def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, int]:
+    """The cold-start carry-over streak for each of a department's nurses.
 
     Maps nurse name → trailing consecutive-work days as of the Saturday before the
-    facility's first week (engine spec §10). Defaults to 0 for a nurse never given
+    department's first week (engine spec §10). Defaults to 0 for a nurse never given
     one. Read only for the very first generated week; afterwards the prior roster's
     ``ending_streak`` supersedes it (see :func:`app.service.generate_week`).
     """
-    _require_facility(conn, facility_id)
+    _require_department(conn, department_id)
     rows = conn.execute(
-        "SELECT name, carry_over_streak FROM nurse WHERE facility_id = %s",
-        (facility_id,),
+        "SELECT name, carry_over_streak FROM nurse WHERE department_id = %s",
+        (department_id,),
     ).fetchall()
     return {_as_str(r[0]): _as_int(r[1]) for r in rows}
 
 
 def set_carry_over_streaks(
-    conn: Connection, facility_id: int, streaks: dict[str, int]
+    conn: Connection, department_id: int, streaks: dict[str, int]
 ) -> None:
     """Store the cold-start carry-over streak for the named nurses, in one
     transaction. Names not on the team are ignored (no row updated); the 0–6 legal
     bound is the caller's to enforce (the law lives in the engine, not the store).
-    Raises ``KeyError`` if the facility is unknown."""
-    _require_facility(conn, facility_id)
+    Raises ``KeyError`` if the department is unknown."""
+    _require_department(conn, department_id)
     if not streaks:
         return
     with conn.transaction(), conn.cursor() as cur:
         cur.executemany(
             "UPDATE nurse SET carry_over_streak = %s "
-            "WHERE facility_id = %s AND name = %s",
-            [(streak, facility_id, name) for name, streak in streaks.items()],
+            "WHERE department_id = %s AND name = %s",
+            [(streak, department_id, name) for name, streak in streaks.items()],
         )
 
 
 def rename_nurse(
-    conn: Connection, facility_id: int, old_name: str, new_name: str
+    conn: Connection, department_id: int, old_name: str, new_name: str
 ) -> None:
-    """Rename a nurse, migrating the name across all of this facility's stored rosters.
+    """Rename a nurse, migrating the name across this department's stored rosters.
 
     The week seam matches nurses by name and historical roster rows store the name as
     a snapshot, so a rename must update the team row AND every stored ``roster_nurse``
@@ -387,33 +459,35 @@ def rename_nurse(
     field update (build-plan B2).
 
     Raises ``ValueError`` if ``new_name`` is blank or already used by another nurse in
-    the facility, and ``KeyError`` if the facility or ``old_name`` is unknown.
+    the department, and ``KeyError`` if the department or ``old_name`` is unknown.
     """
     new_name = new_name.strip()
     if not new_name:
         raise ValueError("the new name cannot be blank")
-    _require_facility(conn, facility_id)
+    _require_department(conn, department_id)
 
     if new_name == old_name:  # no-op, but still confirm the nurse exists
         if (
             conn.execute(
-                "SELECT 1 FROM nurse WHERE facility_id = %s AND name = %s",
-                (facility_id, old_name),
+                "SELECT 1 FROM nurse WHERE department_id = %s AND name = %s",
+                (department_id, old_name),
             ).fetchone()
             is None
         ):
-            raise KeyError(f"facility {facility_id} has no nurse named {old_name!r}")
+            raise KeyError(
+                f"department {department_id} has no nurse named {old_name!r}"
+            )
         return
 
     try:
         with conn.transaction():
             cursor = conn.execute(
-                "UPDATE nurse SET name = %s WHERE facility_id = %s AND name = %s",
-                (new_name, facility_id, old_name),
+                "UPDATE nurse SET name = %s WHERE department_id = %s AND name = %s",
+                (new_name, department_id, old_name),
             )
             if cursor.rowcount == 0:
                 raise KeyError(
-                    f"facility {facility_id} has no nurse named {old_name!r}"
+                    f"department {department_id} has no nurse named {old_name!r}"
                 )
             # Carry the name across stored rosters so the seam still matches and the
             # historical record stays accurate. Table names are fixed literals.
@@ -421,31 +495,31 @@ def rename_nurse(
                 conn.execute(
                     f"UPDATE {table} SET nurse_name = %s "  # noqa: S608
                     "WHERE nurse_name = %s AND roster_id IN "
-                    "(SELECT id FROM roster WHERE facility_id = %s)",
-                    (new_name, old_name, facility_id),
+                    "(SELECT id FROM roster WHERE department_id = %s)",
+                    (new_name, old_name, department_id),
                 )
     except psycopg.errors.UniqueViolation as exc:
         raise ValueError(
-            f"facility {facility_id} already has a nurse named {new_name!r}"
+            f"department {department_id} already has a nurse named {new_name!r}"
         ) from exc
 
 
-def save_roster(conn: Connection, facility_id: int, output: RosterOutput) -> int:
-    """Persist a generated week for a facility; return the new roster id.
+def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> int:
+    """Persist a generated week for a department; return the new roster id.
 
-    Raises ``KeyError`` if the facility is unknown, or ``RosterExistsError`` if a
+    Raises ``KeyError`` if the department is unknown, or ``RosterExistsError`` if a
     roster for that week already exists — we never silently overwrite an approved
     week. The grid drives the write; ``weekly_hours`` and ``ending_streak`` are
     looked up per nurse, so any key mismatch surfaces immediately rather than
     persisting a half-populated week.
     """
-    _require_facility(conn, facility_id)
+    _require_department(conn, department_id)
     try:
         with conn.transaction():
             cursor = conn.execute(
-                "INSERT INTO roster (facility_id, week_start) "
+                "INSERT INTO roster (department_id, week_start) "
                 "VALUES (%s, %s) RETURNING id",
-                (facility_id, output.week_start),
+                (department_id, output.week_start),
             )
             roster_id = _returned_id(cursor)
             with conn.cursor() as cur:
@@ -476,7 +550,7 @@ def save_roster(conn: Connection, facility_id: int, output: RosterOutput) -> int
     except psycopg.errors.UniqueViolation as exc:
         raise RosterExistsError(
             f"a roster for the week of {output.week_start.isoformat()} "
-            f"already exists for facility {facility_id}"
+            f"already exists for department {department_id}"
         ) from exc
     return roster_id
 
@@ -487,15 +561,16 @@ def save_roster(conn: Connection, facility_id: int, output: RosterOutput) -> int
 
 
 def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
-    """Load a facility and its team by id. Raises ``KeyError`` if not found."""
+    """Load a facility (the building) by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, name, coverage_target, coverage_floor, facility_group "
-        "FROM facility WHERE id = %s",
+        "SELECT id, name, kind FROM facility WHERE id = %s",
         (facility_id,),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility with id {facility_id}")
-    return _row_to_facility(conn, row)
+    return StoredFacility(
+        id=_as_int(row[0]), name=_as_str(row[1]), kind=_as_str(row[2])
+    )
 
 
 def load_facility_by_name(
@@ -507,74 +582,97 @@ def load_facility_by_name(
     "Aranos" must never be reachable through this lookup.
     """
     row = conn.execute(
-        "SELECT id, name, coverage_target, coverage_floor, facility_group "
-        "FROM facility WHERE owner_id = %s AND name = %s",
+        "SELECT id, name, kind FROM facility WHERE owner_id = %s AND name = %s",
         (owner_id, name),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility named {name!r}")
-    return _row_to_facility(conn, row)
+    return StoredFacility(
+        id=_as_int(row[0]), name=_as_str(row[1]), kind=_as_str(row[2])
+    )
+
+
+def load_department(conn: Connection, department_id: int) -> StoredDepartment:
+    """Load a department and its team by id. Raises ``KeyError`` if not found."""
+    row = conn.execute(
+        "SELECT id, facility_id, name, coverage_target, coverage_floor "
+        "FROM department WHERE id = %s",
+        (department_id,),
+    ).fetchone()
+    if row is None:
+        raise KeyError(f"no department with id {department_id}")
+    return _row_to_department(conn, row)
 
 
 def list_facilities(
     conn: Connection, owner_id: uuid.UUID
-) -> list[tuple[int, str, str | None]]:
-    """Return ``(id, name, facility_group)`` for every facility ``owner_id`` owns.
+) -> list[tuple[int, str, str]]:
+    """Return ``(id, name, kind)`` for every facility ``owner_id`` owns.
 
-    Ordered for the facilities page: standalone units first in name order
-    (unchanged from before groups existed), then grouped units clustered by
-    group — the template renders this list top-to-bottom with no re-sorting.
+    Ordered by name.
     """
     rows = conn.execute(
-        "SELECT id, name, facility_group FROM facility "
-        "WHERE owner_id = %s ORDER BY facility_group NULLS FIRST, name",
+        "SELECT id, name, kind FROM facility WHERE owner_id = %s ORDER BY name",
         (owner_id,),
     ).fetchall()
-    return [(_as_int(r[0]), _as_str(r[1]), _as_opt_str(r[2])) for r in rows]
+    return [(_as_int(r[0]), _as_str(r[1]), _as_str(r[2])) for r in rows]
+
+
+def list_departments(conn: Connection, facility_id: int) -> list[tuple[int, str]]:
+    """Return ``(id, name)`` for every department under a facility, name-ordered.
+
+    A ``combined`` facility has exactly one; a ``departmental`` facility has the
+    departments the in-charge added. An unknown facility simply has none.
+    """
+    rows = conn.execute(
+        "SELECT id, name FROM department WHERE facility_id = %s ORDER BY name",
+        (facility_id,),
+    ).fetchall()
+    return [(_as_int(r[0]), _as_str(r[1])) for r in rows]
 
 
 def load_roster(
-    conn: Connection, facility_id: int, week_start: datetime.date
+    conn: Connection, department_id: int, week_start: datetime.date
 ) -> StoredRoster:
     """Load one stored week. Raises ``KeyError`` if that week was never saved."""
     row = conn.execute(
-        "SELECT id FROM roster WHERE facility_id = %s AND week_start = %s",
-        (facility_id, week_start),
+        "SELECT id FROM roster WHERE department_id = %s AND week_start = %s",
+        (department_id, week_start),
     ).fetchone()
     if row is None:
         raise KeyError(
-            f"no roster for facility {facility_id} "
+            f"no roster for department {department_id} "
             f"for the week of {week_start.isoformat()}"
         )
     return _build_stored_roster(conn, _as_int(row[0]), week_start)
 
 
 def delete_roster(
-    conn: Connection, facility_id: int, week_start: datetime.date
+    conn: Connection, department_id: int, week_start: datetime.date
 ) -> None:
     """Delete one saved week so the in-charge can generate it again.
 
     The per-nurse summary and grid rows CASCADE with the roster row (the
     migration's ``on delete cascade`` FKs), so one DELETE removes the whole
     week. The nurse rows' cold-start ``carry_over_streak`` values are untouched:
-    if the deleted week was the facility's only one, the next generate falls
+    if the deleted week was the department's only one, the next generate falls
     back to the streaks entered at team setup, exactly as before the first
     generate (see :func:`app.service._seam_inputs_for`). Raises ``KeyError`` if
     that week was never saved — never a silent no-op.
     """
     cursor = conn.execute(
-        "DELETE FROM roster WHERE facility_id = %s AND week_start = %s",
-        (facility_id, week_start),
+        "DELETE FROM roster WHERE department_id = %s AND week_start = %s",
+        (department_id, week_start),
     )
     if cursor.rowcount == 0:
         raise KeyError(
-            f"no roster for facility {facility_id} "
+            f"no roster for department {department_id} "
             f"for the week of {week_start.isoformat()}"
         )
 
 
 def load_latest_roster_before(
-    conn: Connection, facility_id: int, week_start: datetime.date
+    conn: Connection, department_id: int, week_start: datetime.date
 ) -> StoredRoster | None:
     """Return the most recent stored week *strictly before* ``week_start``.
 
@@ -584,9 +682,9 @@ def load_latest_roster_before(
     """
     row = conn.execute(
         "SELECT id, week_start FROM roster "
-        "WHERE facility_id = %s AND week_start < %s "
+        "WHERE department_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT 1",
-        (facility_id, week_start),
+        (department_id, week_start),
     ).fetchone()
     if row is None:
         return None
@@ -594,7 +692,7 @@ def load_latest_roster_before(
 
 
 def load_recent_rosters_before(
-    conn: Connection, facility_id: int, week_start: datetime.date, limit: int
+    conn: Connection, department_id: int, week_start: datetime.date, limit: int
 ) -> list[StoredRoster]:
     """Return up to ``limit`` stored weeks *strictly before* ``week_start``,
     newest first.
@@ -606,27 +704,27 @@ def load_recent_rosters_before(
     """
     rows = conn.execute(
         "SELECT id, week_start FROM roster "
-        "WHERE facility_id = %s AND week_start < %s "
+        "WHERE department_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT %s",
-        (facility_id, week_start, limit),
+        (department_id, week_start, limit),
     ).fetchall()
     return [
         _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1])) for row in rows
     ]
 
 
-def list_roster_weeks(conn: Connection, facility_id: int) -> list[datetime.date]:
-    """Return the start date of every stored week for a facility, newest first.
+def list_roster_weeks(conn: Connection, department_id: int) -> list[datetime.date]:
+    """Return the start date of every stored week for a department, newest first.
 
-    A read-only listing for "which weeks does this facility have?" — the interface
-    needs it to link from a facility to its saved rosters. Returns an empty list
-    when the facility has no saved weeks (a normal cold-start state, not an error);
-    an unknown facility likewise simply has none.
+    A read-only listing for "which weeks does this department have?" — the interface
+    needs it to link from a department to its saved rosters. Returns an empty list
+    when the department has no saved weeks (a normal cold-start state, not an error);
+    an unknown department likewise simply has none.
     """
     rows = conn.execute(
         "SELECT week_start FROM roster "
-        "WHERE facility_id = %s ORDER BY week_start DESC",
-        (facility_id,),
+        "WHERE department_id = %s ORDER BY week_start DESC",
+        (department_id,),
     ).fetchall()
     return [_as_date(r[0]) for r in rows]
 
@@ -640,38 +738,43 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
     """Return everything ``owner_id`` owns as a plain, JSON-serialisable dict.
 
     The data-portability half of the user's data rights (§6): one owner's
-    facilities, their coverage settings, their whole team, and every saved week
-    — and *only* that owner's, since every read is scoped by ``owner_id`` (the
-    facility list) and then by the facility ids that list returned. It deliberately
-    re-uses :func:`load_facility` and :func:`load_roster`, so the export carries
-    exactly the data the app itself stores — one source of truth, no parallel
-    SQL that could drift. Dates become ISO strings and enums their string values,
-    so :func:`json.dumps` needs no custom encoder.
+    facilities, each facility's departments, their coverage settings, their whole
+    team, and every saved week — and *only* that owner's, since every read is
+    scoped by ``owner_id`` (the facility list) and then by the ids those lists
+    returned. It deliberately re-uses :func:`load_department` and
+    :func:`load_roster`, so the export carries exactly the data the app itself
+    stores — one source of truth, no parallel SQL that could drift. Dates become
+    ISO strings and enums their string values, so :func:`json.dumps` needs no
+    custom encoder.
     """
     facilities: list[dict[str, Any]] = []
-    for facility_id, _name, _group in list_facilities(conn, owner_id):
-        facility = load_facility(conn, facility_id)
-        rosters = [
-            _roster_to_dict(load_roster(conn, facility_id, week))
-            for week in list_roster_weeks(conn, facility_id)
-        ]
+    for facility_id, facility_name, kind in list_facilities(conn, owner_id):
+        departments: list[dict[str, Any]] = []
+        for department_id, _dept_name in list_departments(conn, facility_id):
+            department = load_department(conn, department_id)
+            rosters = [
+                _roster_to_dict(load_roster(conn, department_id, week))
+                for week in list_roster_weeks(conn, department_id)
+            ]
+            departments.append(
+                {
+                    "name": department.name,
+                    "coverage_target": department.config.coverage_target,
+                    "coverage_floor": department.config.coverage_floor,
+                    "nurses": [
+                        {
+                            "name": nurse.name,
+                            "rank": nurse.rank.value,
+                            "is_midwife": nurse.is_midwife,
+                        }
+                        for nurse in department.nurses
+                    ],
+                    "carry_over_streaks": load_carry_over_streaks(conn, department_id),
+                    "rosters": rosters,
+                }
+            )
         facilities.append(
-            {
-                "name": facility.name,
-                "facility_group": facility.facility_group,
-                "coverage_target": facility.config.coverage_target,
-                "coverage_floor": facility.config.coverage_floor,
-                "nurses": [
-                    {
-                        "name": nurse.name,
-                        "rank": nurse.rank.value,
-                        "is_midwife": nurse.is_midwife,
-                    }
-                    for nurse in facility.nurses
-                ],
-                "carry_over_streaks": load_carry_over_streaks(conn, facility_id),
-                "rosters": rosters,
-            }
+            {"name": facility_name, "kind": kind, "departments": departments}
         )
     return {
         "owner_id": str(owner_id),
@@ -697,9 +800,9 @@ def delete_all_owner_data(conn: Connection, owner_id: uuid.UUID) -> int:
     """Delete every facility ``owner_id`` owns; return how many were removed.
 
     The erasure half of the user's data rights (§6 / §13). Deleting each facility
-    CASCADEs through nurse / roster / roster_nurse / roster_cell (the migration's
-    ``on delete cascade`` FKs), so one DELETE per facility clears all of an owner's
-    app data. This is belt-and-braces: deleting the Supabase Auth user *also*
+    CASCADEs through department -> nurse / roster / roster_nurse / roster_cell (the
+    migration's ``on delete cascade`` FKs), so one DELETE per owner clears all of an
+    owner's app data. This is belt-and-braces: deleting the Supabase Auth user *also*
     cascades the facilities (``facility.owner_id ... on delete cascade``), but the
     web layer calls this first so the data is gone even if the later auth-user
     delete fails. Returns 0 for an owner with nothing stored — a clean no-op, not
@@ -715,40 +818,40 @@ def delete_all_owner_data(conn: Connection, owner_id: uuid.UUID) -> int:
 # ---------------------------------------------------------------------------
 
 
-def _insert_nurses(conn: Connection, facility_id: int, nurses: list[Nurse]) -> None:
+def _insert_nurses(conn: Connection, department_id: int, nurses: list[Nurse]) -> None:
     """Insert nurse rows. The Rank enum stores its value; booleans are native."""
     if not nurses:
         return
     with conn.cursor() as cur:
         cur.executemany(
-            "INSERT INTO nurse (facility_id, name, rank, is_midwife) "
+            "INSERT INTO nurse (department_id, name, rank, is_midwife) "
             "VALUES (%s, %s, %s, %s)",
-            [(facility_id, n.name, n.rank.value, n.is_midwife) for n in nurses],
+            [(department_id, n.name, n.rank.value, n.is_midwife) for n in nurses],
         )
 
 
-def _row_to_facility(conn: Connection, row: tuple[Any, ...]) -> StoredFacility:
-    """Build a StoredFacility from a facility row, fetching its nurses."""
-    facility_id = _as_int(row[0])
+def _row_to_department(conn: Connection, row: tuple[Any, ...]) -> StoredDepartment:
+    """Build a StoredDepartment from a department row, fetching its nurses."""
+    department_id = _as_int(row[0])
     config = FacilityConfig(
-        coverage_target=_as_int(row[2]),
-        coverage_floor=_as_int(row[3]),
+        coverage_target=_as_int(row[3]),
+        coverage_floor=_as_int(row[4]),
     )
-    return StoredFacility(
-        id=facility_id,
-        name=_as_str(row[1]),
+    return StoredDepartment(
+        id=department_id,
+        facility_id=_as_int(row[1]),
+        name=_as_str(row[2]),
         config=config,
-        nurses=_load_nurses(conn, facility_id),
-        facility_group=_as_opt_str(row[4]),
+        nurses=_load_nurses(conn, department_id),
     )
 
 
-def _load_nurses(conn: Connection, facility_id: int) -> list[Nurse]:
-    """Load a facility's nurses, ordered by name for a stable, readable result."""
+def _load_nurses(conn: Connection, department_id: int) -> list[Nurse]:
+    """Load a department's nurses, ordered by name for a stable, readable result."""
     rows = conn.execute(
         "SELECT name, rank, is_midwife FROM nurse "
-        "WHERE facility_id = %s ORDER BY name",
-        (facility_id,),
+        "WHERE department_id = %s ORDER BY name",
+        (department_id,),
     ).fetchall()
     return [
         Nurse(
@@ -813,11 +916,6 @@ def _as_str(value: Any) -> str:
     return value
 
 
-def _as_opt_str(value: Any) -> str | None:
-    """Narrow a nullable text column: None stays None, anything else must be str."""
-    return None if value is None else _as_str(value)
-
-
 def _as_bool(value: Any) -> bool:
     """Narrow an opaque database cell to bool (boolean columns)."""
     if not isinstance(value, bool):
@@ -832,13 +930,13 @@ def _as_date(value: Any) -> datetime.date:
     return value
 
 
-def _require_facility(conn: Connection, facility_id: int) -> None:
-    """Raise ``KeyError`` unless the facility exists (clearer than a FK error)."""
+def _require_department(conn: Connection, department_id: int) -> None:
+    """Raise ``KeyError`` unless the department exists (clearer than a FK error)."""
     exists = conn.execute(
-        "SELECT 1 FROM facility WHERE id = %s", (facility_id,)
+        "SELECT 1 FROM department WHERE id = %s", (department_id,)
     ).fetchone()
     if exists is None:
-        raise KeyError(f"no facility with id {facility_id}")
+        raise KeyError(f"no department with id {department_id}")
 
 
 def _unique_message(name: str, exc: psycopg.errors.UniqueViolation) -> str:
@@ -850,6 +948,8 @@ def _unique_message(name: str, exc: psycopg.errors.UniqueViolation) -> str:
     constraint = exc.diag.constraint_name or ""
     if constraint == "facility_owner_id_name_key":
         return f"a facility named {name!r} already exists"
-    if constraint == "nurse_facility_id_name_key":
-        return "two nurses share a name (names must be unique within a facility)"
-    return f"could not save facility {name!r}: {exc}"
+    if constraint == "department_facility_id_name_key":
+        return f"a department named {name!r} already exists in this facility"
+    if constraint == "nurse_department_id_name_key":
+        return "two nurses share a name (names must be unique within a department)"
+    return f"could not save {name!r}: {exc}"
