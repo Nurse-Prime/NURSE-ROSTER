@@ -35,6 +35,7 @@ from flask.typing import ResponseReturnValue
 
 from app import service, store
 from engine import (
+    CapacityAdvice,
     DayOffRequest,
     FacilityConfig,
     InvalidRosterInput,
@@ -44,6 +45,7 @@ from engine import (
     Rank,
     RosterOutput,
     SolverTimedOut,
+    advise_capacity,
     coverage_summary,
     generate_warnings,
 )
@@ -1134,6 +1136,19 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
     return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
 
 
+def _capacity_advice(
+    facility: ResolvedUnit,
+    week: datetime.date,
+    requests: list[DayOffRequest] | None = None,
+    leave: list[LeaveEntry] | None = None,
+) -> CapacityAdvice:
+    """The target-vs-team advice for one week (engine owns the arithmetic —
+    design doc 2026-07-12; the web layer never re-derives these numbers)."""
+    return advise_capacity(
+        facility.nurses, facility.config, week, requests or [], leave or []
+    )
+
+
 def _generate_context(
     facility: ResolvedUnit, week: datetime.date, **extra: object
 ) -> dict[str, object]:
@@ -1148,6 +1163,7 @@ def _generate_context(
         )
         for i in range(len(day_names))
     ]
+    extra.setdefault("advice", _capacity_advice(facility, week))
     return {
         "facility": facility,
         "week": week,

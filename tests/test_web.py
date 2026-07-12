@@ -1642,3 +1642,44 @@ def test_home_lists_facilities_flat(client: FlaskClient) -> None:
     # grouping — that returns with the departments UI in a later phase).
     body = client.get("/").get_data(as_text=True)
     assert "Aranos" in body
+
+
+def _seed_trap_ward(db: str) -> None:
+    """The live 2026-07-12 find: six floor nurses at the default target 4."""
+    assert _run(db, "add-facility", "Trap") == 0  # CLI defaults: target 4, floor 3
+    for name, rank in _TEAM[1:]:  # skip the SRN: six floor nurses exactly
+        assert _run(db, "add-nurse", "Trap", name, "--rank", rank) == 0
+
+
+def test_generate_page_offers_the_guided_choice_when_target_is_unsustainable(
+    db: str, client: FlaskClient
+) -> None:
+    _seed_trap_ward(db)
+    page = client.get("/facility/Trap/generate").get_data(as_text=True)
+    assert "capacityBanner" in page
+    assert "can staff 3 per block" in page  # 6 nurses -> sustainable 3
+    assert "about 70 hours of overtime" in page  # deficit 14 x 5
+    assert 'name="target_choice" value="3"' in page  # recommended
+    assert 'name="target_choice" value="4"' in page  # generate anyway
+
+
+def test_generate_page_escalates_when_even_the_floor_is_out_of_reach(
+    db: str, client: FlaskClient
+) -> None:
+    assert _run(db, "add-facility", "Small") == 0
+    for name, rank in [("RN1", "RN"), ("EN1", "EN"), ("EN2", "EN")]:
+        assert _run(db, "add-nurse", "Small", name, "--rank", rank) == 0
+    page = client.get("/facility/Small/generate").get_data(as_text=True)
+    assert "cannot staff the legal minimum of 3" in page
+    assert "at least 6 nurses" in page  # 2 x floor
+    assert 'name="target_choice" value="4"' in page  # the only button
+    assert 'name="target_choice" value="3"' not in page  # no recommended option
+
+
+def test_generate_page_stays_quiet_for_a_sustainable_target(
+    client: FlaskClient,
+) -> None:
+    # Aranos is seeded at target 3 with six floor nurses: state OK, no banner.
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert "capacityBanner" not in page
+    assert "target_choice" not in page

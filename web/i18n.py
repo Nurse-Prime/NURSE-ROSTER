@@ -687,6 +687,50 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Facility deleted.",
         "af": "Fasiliteit geskrap.",
     },
+    # --- Sustainable-target guidance (design doc 2026-07-12). All Afrikaans
+    # below are first drafts awaiting Primus's review. ---
+    "capacity.banner.above": {
+        "en": (
+            "Your team of {n} can staff {s} per block on standard 40-hour weeks. "
+            "Aiming for your target of {t} will cost about {hours} hours of "
+            "overtime spread across the team."
+        ),
+        "af": (  # review
+            "Jou span van {n} kan {s} per blok dek op standaard 40-uur weke. "
+            "Om jou teiken van {t} te haal sal sowat {hours} uur oortyd oor "
+            "die span kos."
+        ),
+    },
+    "capacity.banner.below": {
+        "en": (
+            "A team of {n} cannot staff the legal minimum of {floor} per block "
+            "without permanent overtime. This ward needs at least {needed} "
+            "nurses for standard weeks."
+        ),
+        "af": (  # review
+            "'n Span van {n} kan nie die wettige minimum van {floor} per blok "
+            "dek sonder permanente oortyd nie. Hierdie saal het minstens "
+            "{needed} verpleegsters nodig vir standaard weke."
+        ),
+    },
+    "capacity.generate_at": {
+        "en": "Generate at {s} (recommended)",
+        "af": "Genereer teen {s} (aanbeveel)",  # review
+    },
+    "capacity.generate_anyway": {
+        "en": "Generate at {t} anyway",
+        "af": "Genereer tog teen {t}",  # review
+    },
+    "capacity.generate_unavoidable": {
+        "en": "Generate anyway — overtime is unavoidable",
+        "af": "Genereer in elk geval — oortyd is onvermydelik",  # review
+    },
+    "settings.capacity_hint": {
+        "en": "Your current team of {n} sustains {s} per block on standard weeks.",
+        "af": (  # review
+            "Jou huidige span van {n} kan {s} per blok volhou op standaard weke."
+        ),
+    },
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
     "settings.tile_meta": {"en": "Coverage", "af": "Dekking"},

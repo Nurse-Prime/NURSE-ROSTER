@@ -90,11 +90,36 @@
       </table>
     </div>
 
-    <div class="action-bar">
-      <button type="submit" class="btn btn-primary">
-        <span aria-hidden="true">✨</span> {{ t('generate.title') }}
-      </button>
-    </div>
+    {% if advice.state.value == 'above_sustainable' %}
+      <div class="banner-warn" id="capacityBanner">
+        <span class="ico">{{ icon("alert", 22) }}</span>
+        <span>{{ t('capacity.banner.above').format(n=advice.team_size, s=advice.sustainable, t=advice.target, hours=advice.overtime_estimate) }}</span>
+      </div>
+      <div class="action-bar">
+        <button type="submit" class="btn btn-primary" name="target_choice" value="{{ advice.sustainable }}">
+          <span aria-hidden="true">✨</span> {{ t('capacity.generate_at').format(s=advice.sustainable) }}
+        </button>
+        <button type="submit" class="btn" name="target_choice" value="{{ advice.target }}">
+          {{ t('capacity.generate_anyway').format(t=advice.target) }}
+        </button>
+      </div>
+    {% elif advice.state.value == 'below_floor' %}
+      <div class="banner-warn" id="capacityBanner">
+        <span class="ico">{{ icon("alert", 22) }}</span>
+        <span>{{ t('capacity.banner.below').format(n=advice.team_size, floor=advice.floor, needed=advice.min_team) }}</span>
+      </div>
+      <div class="action-bar">
+        <button type="submit" class="btn btn-primary" name="target_choice" value="{{ advice.target }}">
+          {{ t('capacity.generate_unavoidable') }}
+        </button>
+      </div>
+    {% else %}
+      <div class="action-bar">
+        <button type="submit" class="btn btn-primary">
+          <span aria-hidden="true">✨</span> {{ t('generate.title') }}
+        </button>
+      </div>
+    {% endif %}
   </form>
 
   <!-- Full-screen "generating…" cover. The generate POST is synchronous and can
@@ -139,7 +164,7 @@
       const sheetTitle = document.getElementById("sheetTitle");
       const form = document.getElementById("generateForm");
       const overlay = document.getElementById("genOverlay");
-      const submitBtn = form.querySelector('button[type="submit"]');
+      const submitBtns = form.querySelectorAll('button[type="submit"]');
       let active = null;
 
       function render(cell) {
@@ -223,7 +248,7 @@
         });
         // Show progress for the (synchronous, possibly slow) solve and prevent a
         // double-submit. The browser navigates away on the response.
-        submitBtn.disabled = true;
+        submitBtns.forEach(function (b) { b.disabled = true; });
         overlay.hidden = false;
       });
 
@@ -231,7 +256,7 @@
       // with the overlay still showing and the button still disabled — reset it.
       window.addEventListener("pageshow", function () {
         overlay.hidden = true;
-        submitBtn.disabled = false;
+        submitBtns.forEach(function (b) { b.disabled = false; });
       });
     })();
   </script>
