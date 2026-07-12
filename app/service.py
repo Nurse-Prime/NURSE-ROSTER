@@ -12,7 +12,7 @@ live in the engine, persistence lives in :mod:`app.store`.
 """
 
 import datetime
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app import store
 from engine import (
@@ -64,6 +64,7 @@ def generate_week(
     week_start: datetime.date,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
+    target_override: int | None = None,
 ) -> RosterOutput | InfeasibleResult:
     """Generate, persist, and return one week's roster for a department.
 
@@ -71,6 +72,11 @@ def generate_week(
     ``carry_over`` is derived from the most recent earlier stored week. Per-week
     requests and leave belong to the week being generated, not the department, so
     the caller supplies them.
+
+    ``target_override`` lowers the coverage demand for THIS week only (the
+    guided choice on the generate page — design doc 2026-07-12): the stored
+    department config is the standing demand and is never mutated here. The
+    caller (web layer) validates the value against the advice's allowed set.
 
     Returns the engine's result unchanged: a ``RosterOutput`` (which is
     persisted) or an ``InfeasibleResult`` (which is not — there is no legal week
@@ -88,7 +94,11 @@ def generate_week(
         carry_over=seam.carry_over,
         requests=requests or [],
         leave=leave or [],
-        config=department.config,
+        config=(
+            department.config
+            if target_override is None
+            else replace(department.config, coverage_target=target_override)
+        ),
         prev_saturday_full=seam.prev_saturday_full,
         sunday_history=seam.sunday_history,
         prev_weekend_rest=seam.prev_weekend_rest,
