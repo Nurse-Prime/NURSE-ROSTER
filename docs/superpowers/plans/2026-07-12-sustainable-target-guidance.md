@@ -76,7 +76,7 @@ def _team(n_rn: int, n_en: int) -> list[Nurse]:
 
 @pytest.mark.parametrize(
     ("off_days", "expected_supply"),
-    [(0, 7), (1, 7), (2, 7), (3, 5), (4, 3), (5, 2), (6, 0), (7, 0)],
+    [(0, 7), (1, 7), (2, 7), (3, 6), (4, 5), (5, 3), (6, 2), (7, 0)],
 )
 def test_presences_follow_the_leave_shortened_week_table(
     off_days: int, expected_supply: int
