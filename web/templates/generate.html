@@ -76,11 +76,13 @@
               <tr>
                 <th class="name-col">{{ nurse.name }}</th>
                 {% for day in days %}
+                  {% set preserved = (off_map or {}).get(nurse.name ~ "|" ~ day[2]) %}
                   <td
                     class="cell io"
                     data-nurse="{{ nurse.name }}"
                     data-date="{{ day[2] }}"
                     data-label="{{ day[0] }} {{ day[1] }}"
+                    {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
                   >&middot;</td>
                 {% endfor %}
               </tr>

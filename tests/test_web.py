@@ -363,7 +363,9 @@ def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -
     # One EN cannot satisfy the RN floor — an honest explanation, not a roster.
     assert _run(db, "add-facility", "Tiny") == 0
     assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
-    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
+    resp = client.post(
+        "/facility/Tiny/generate", data={"week": _SUNDAY, "target_choice": "4"}
+    )
     assert resp.status_code == 200
     assert b"staffed legally" in resp.data
 
@@ -1123,7 +1125,11 @@ def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None
     app.config["LOGIN_DISABLED"] = True
     client = app.test_client()
 
-    resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
+    # "Bad" is state BELOW_FLOOR, so the guided-choice protocol needs the
+    # explicit configured-target choice to reach the engine (as for Tiny).
+    resp = client.post(
+        "/facility/Bad/generate", data={"week": _SUNDAY, "target_choice": "2"}
+    )
     body = resp.get_data(as_text=True)
     assert "already done" not in body
     assert "coverage_floor" in body  # the actual validation message reached the user
@@ -1645,9 +1651,22 @@ def test_home_lists_facilities_flat(client: FlaskClient) -> None:
 
 
 def _seed_trap_ward(db: str) -> None:
-    """The live 2026-07-12 find: six floor nurses at the default target 4."""
+    """The live 2026-07-12 find: six floor nurses at the default target 4.
+
+    Three RNs, not two: with only two, the RN floor (H3) plus consecutive-rest
+    (H8) and no-adjacent-fulls (H9) force both RNs onto 6-day, >40h weeks at
+    ANY target — no all-standard week exists. Three RNs keep the trap (target 4
+    vs sustainable 3) while letting the healed week be standard for everyone.
+    """
     assert _run(db, "add-facility", "Trap") == 0  # CLI defaults: target 4, floor 3
-    for name, rank in _TEAM[1:]:  # skip the SRN: six floor nurses exactly
+    for name, rank in [
+        ("RN1", "RN"),
+        ("RN2", "RN"),
+        ("RN3", "RN"),
+        ("EN1", "EN"),
+        ("EN2", "EN"),
+        ("EN3", "EN"),
+    ]:
         assert _run(db, "add-nurse", "Trap", name, "--rank", rank) == 0
 
 
@@ -1683,3 +1702,58 @@ def test_generate_page_stays_quiet_for_a_sustainable_target(
     page = client.get("/facility/Aranos/generate").get_data(as_text=True)
     assert "capacityBanner" not in page
     assert "target_choice" not in page
+
+
+def test_post_with_the_recommended_choice_generates_a_standard_week(
+    db: str, client: FlaskClient, conn: store.Connection
+) -> None:
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "3"},
+    )
+    assert resp.status_code == 302  # generated and saved
+    fac = store.load_facility_by_name(conn, OWNER, "Trap")
+    dept_id = store.list_departments(conn, fac.id)[0][0]
+    roster = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
+    assert set(roster.weekly_hours.values()) == {40}  # the healed live find
+
+
+def test_post_without_a_choice_on_a_stressed_week_re_renders_the_banner(
+    db: str, client: FlaskClient
+) -> None:
+    # A bare POST (state ABOVE, no target_choice) must never silently pick:
+    # it re-shows the form with the leave-aware banner and keeps the entries.
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "off": [f"RN1|{_SUNDAY}|requested"]},
+    )
+    assert resp.status_code == 200
+    page = resp.get_data(as_text=True)
+    assert "capacityBanner" in page
+    assert 'data-nurse="RN1"' in page
+    assert 'data-state="requested"' in page  # the entry survived the round-trip
+
+
+def test_post_with_a_forged_choice_re_renders_instead_of_obeying(
+    db: str, client: FlaskClient
+) -> None:
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "2"},  # below floor: not offered
+    )
+    assert resp.status_code == 200
+    assert b"capacityBanner" in resp.data  # re-render, no roster saved
+
+
+def test_post_with_a_malformed_choice_is_a_clean_400(
+    db: str, client: FlaskClient
+) -> None:
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "lots"},
+    )
+    assert resp.status_code == 400

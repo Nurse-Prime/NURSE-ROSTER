@@ -36,6 +36,7 @@ from flask.typing import ResponseReturnValue
 from app import service, store
 from engine import (
     CapacityAdvice,
+    CapacityState,
     DayOffRequest,
     FacilityConfig,
     InvalidRosterInput,
@@ -401,8 +402,51 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
     if request.method == "POST":
         week = _parse_week_or_404(request.form.get("week", ""))
         requests, leave = _parse_off_entries(request.form.getlist("off"))
+
+        advice = _capacity_advice(fac, week, requests, leave)  # leave-aware
+        raw_choice = request.form.get("target_choice")
+        if raw_choice is not None:
+            try:
+                choice = int(raw_choice)
+            except ValueError:
+                abort(400, "malformed target choice")
+        else:
+            choice = None
+        configured = fac.config.coverage_target
+        if advice.state is CapacityState.OK:
+            # Overtime-free at the configured demand; a stale lower choice
+            # (banner numbers changed after entries were edited) is safely
+            # superseded — generating at the configured target costs nothing.
+            effective = configured
+        else:
+            allowed = (
+                {advice.sustainable, configured}
+                if advice.state is CapacityState.ABOVE_SUSTAINABLE
+                else {configured}
+            )
+            if choice not in allowed:
+                # First submit from a stale page, or tampering: show the
+                # leave-aware numbers and let her choose — never pick silently.
+                return render_template(
+                    "generate.html",
+                    **_generate_context(
+                        fac,
+                        week,
+                        advice=advice,
+                        off_map=_off_map(request.form.getlist("off")),
+                    ),
+                )
+            effective = choice
+
         try:
-            result = service.generate_week(conn, fac.id, week, requests, leave)
+            result = service.generate_week(
+                conn,
+                fac.id,
+                week,
+                requests,
+                leave,
+                target_override=None if effective == configured else effective,
+            )
         except store.RosterExistsError:  # this week is already generated
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
@@ -1210,6 +1254,25 @@ def _parse_off_entries(
         else:
             abort(400, "unknown day-off kind")
     return requests, leave
+
+
+def _off_map(values: list[str]) -> dict[str, tuple[str, str]]:
+    """The submitted ``off`` values keyed for template rehydration:
+    ``"name|iso" -> (state, leave_type)`` — so a re-rendered form (the guided
+    choice's confirm step) repaints exactly what the nurse had marked."""
+    off_map: dict[str, tuple[str, str]] = {}
+    for value in values:
+        parts = value.split("|")
+        if len(parts) != 3:
+            abort(400, "malformed day-off selection")
+        name, iso, kind = parts
+        if kind == "requested":
+            off_map[f"{name}|{iso}"] = ("requested", "")
+        elif kind.startswith("leave:"):
+            off_map[f"{name}|{iso}"] = ("leave", kind.split(":", 1)[1])
+        else:
+            abort(400, "unknown day-off kind")
+    return off_map
 
 
 def _owner() -> uuid.UUID:

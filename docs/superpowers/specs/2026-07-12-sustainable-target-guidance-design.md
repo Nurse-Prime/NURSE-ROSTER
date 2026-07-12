@@ -113,6 +113,14 @@ to the engine for **this run only**; the department's configured target is never
 mutated. Engine warnings therefore stay self-consistent ("below target 3" when
 generated at 3).
 
+**Protocol refinement (implementation, 2026-07-12):** the POST recomputes the
+advice leave-aware and resolves `target_choice` as follows — state OK: the
+configured target always wins (a stale lower choice is superseded; it can no
+longer cost overtime). Stressed states: a missing or not-offered value never
+generates; the form re-renders with the fresh banner and the entered off days
+preserved, so the choice is always made against current numbers. A
+non-integer value is a clean 400 (tampering, as elsewhere on this form).
+
 ## 5. Settings hint
 
 One static line on the coverage-settings screen when the unit has nurses:

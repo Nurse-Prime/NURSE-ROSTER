@@ -121,12 +121,15 @@ def register_error_handlers(app: Flask) -> None:
         return _render_error("error.page.server", 500), 500
 
     @app.errorhandler(Exception)
-    def _unhandled(error: Exception) -> tuple[str, int]:
+    def _unhandled(error: Exception) -> HTTPException | tuple[str, int]:
         # An HTTPException carries its own status (e.g. abort(400)) and is not a
-        # bug — let Flask render it through the matching handler / default. Only a
-        # genuinely unexpected exception falls through to the 500 page.
+        # bug — return it unchanged so Flask sends its own response. (Re-raising
+        # it here does NOT fall back to the default rendering: an exception
+        # escaping an error handler is escalated to a 500, which turned every
+        # route-level abort(400) into a server error.) Only a genuinely
+        # unexpected exception falls through to the 500 page.
         if isinstance(error, HTTPException):
-            raise error
+            return error
         _log_traceback(error)
         return _render_error("error.page.server", 500), 500
 
