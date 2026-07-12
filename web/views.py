@@ -849,11 +849,20 @@ def settings(name: str, department: str | None = None) -> ResponseReturnValue:
     """
     fac = _resolve_department_or_404(name, department)
     if request.method != "POST":
+        advice = advise_capacity(fac.nurses, fac.config)
+        capacity_hint = (
+            i18n.translate("settings.capacity_hint", g.lang).format(
+                n=advice.team_size, s=advice.sustainable
+            )
+            if advice.team_size
+            else None
+        )
         return render_template(
             "settings.html",
             facility=fac,
             target=fac.config.coverage_target,
             floor=fac.config.coverage_floor,
+            capacity_hint=capacity_hint,
         )
 
     target = request.form.get("target", "").strip()

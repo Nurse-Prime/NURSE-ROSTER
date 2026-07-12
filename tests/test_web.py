@@ -1757,3 +1757,9 @@ def test_post_with_a_malformed_choice_is_a_clean_400(
         data={"week": _SUNDAY, "target_choice": "lots"},
     )
     assert resp.status_code == 400
+
+
+def test_settings_page_shows_the_sustainable_hint(client: FlaskClient) -> None:
+    # Aranos: six floor nurses -> "sustains 3 per block".
+    page = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert "sustains 3 per block" in page
