@@ -313,6 +313,40 @@ def test_generate_duplicate_week_is_friendly(client: FlaskClient) -> None:
     assert b"already done" in resp.data
 
 
+def test_generate_page_shows_no_banner_for_an_empty_team(dsn: str) -> None:
+    # Zero-nurse department = normal onboarding state (created, team not added
+    # yet). advise_capacity would report BELOW_FLOOR for a team of 0, but that
+    # is not "advice" — it is nothing to advise about yet, so the page must
+    # look exactly like it did before the sustainable-target feature existed.
+    assert _run(dsn, "add-facility", "Empty") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    resp = app.test_client().get("/facility/Empty/generate")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "capacityBanner" not in body
+    assert "target_choice" not in body
+
+
+def test_generate_post_on_an_empty_team_shows_the_engine_error_not_the_intercept(
+    dsn: str,
+) -> None:
+    # A bare POST (no target_choice) on an empty team must reach the engine
+    # and show its own validation error, not get caught by the guided-choice
+    # intercept — with only a template guard and no view-logic bypass, that
+    # intercept would re-render a banner-less form forever (no way forward).
+    assert _run(dsn, "add-facility", "Empty") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    resp = app.test_client().post("/facility/Empty/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "capacityBanner" not in body
+    assert "nurse pool is empty" in body  # engine's own InvalidRosterInput message
+
+
 def test_roster_page_shows_engine_warnings(client: FlaskClient) -> None:
     """The saved-week page lists the engine's advisory warnings (spec §7).
 
@@ -363,7 +397,9 @@ def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -
     # One EN cannot satisfy the RN floor — an honest explanation, not a roster.
     assert _run(db, "add-facility", "Tiny") == 0
     assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
-    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
+    resp = client.post(
+        "/facility/Tiny/generate", data={"week": _SUNDAY, "target_choice": "4"}
+    )
     assert resp.status_code == 200
     assert b"staffed legally" in resp.data
 
@@ -1123,7 +1159,11 @@ def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None
     app.config["LOGIN_DISABLED"] = True
     client = app.test_client()
 
-    resp = client.post("/facility/Bad/generate", data={"week": _SUNDAY})
+    # "Bad" is state BELOW_FLOOR, so the guided-choice protocol needs the
+    # explicit configured-target choice to reach the engine (as for Tiny).
+    resp = client.post(
+        "/facility/Bad/generate", data={"week": _SUNDAY, "target_choice": "2"}
+    )
     body = resp.get_data(as_text=True)
     assert "already done" not in body
     assert "coverage_floor" in body  # the actual validation message reached the user
@@ -1642,3 +1682,118 @@ def test_home_lists_facilities_flat(client: FlaskClient) -> None:
     # grouping — that returns with the departments UI in a later phase).
     body = client.get("/").get_data(as_text=True)
     assert "Aranos" in body
+
+
+def _seed_trap_ward(db: str) -> None:
+    """The live 2026-07-12 find: six floor nurses at the default target 4.
+
+    Three RNs, not two: with only two, the RN floor (H3) plus consecutive-rest
+    (H8) and no-adjacent-fulls (H9) force both RNs onto 6-day, >40h weeks at
+    ANY target — no all-standard week exists. Three RNs keep the trap (target 4
+    vs sustainable 3) while letting the healed week be standard for everyone.
+    """
+    assert _run(db, "add-facility", "Trap") == 0  # CLI defaults: target 4, floor 3
+    for name, rank in [
+        ("RN1", "RN"),
+        ("RN2", "RN"),
+        ("RN3", "RN"),
+        ("EN1", "EN"),
+        ("EN2", "EN"),
+        ("EN3", "EN"),
+    ]:
+        assert _run(db, "add-nurse", "Trap", name, "--rank", rank) == 0
+
+
+def test_generate_page_offers_the_guided_choice_when_target_is_unsustainable(
+    db: str, client: FlaskClient
+) -> None:
+    _seed_trap_ward(db)
+    page = client.get("/facility/Trap/generate").get_data(as_text=True)
+    assert "capacityBanner" in page
+    assert "can staff 3 per block" in page  # 6 nurses -> sustainable 3
+    assert "about 70 hours of overtime" in page  # deficit 14 x 5
+    assert 'name="target_choice" value="3"' in page  # recommended
+    assert 'name="target_choice" value="4"' in page  # generate anyway
+
+
+def test_generate_page_escalates_when_even_the_floor_is_out_of_reach(
+    db: str, client: FlaskClient
+) -> None:
+    assert _run(db, "add-facility", "Small") == 0
+    for name, rank in [("RN1", "RN"), ("EN1", "EN"), ("EN2", "EN")]:
+        assert _run(db, "add-nurse", "Small", name, "--rank", rank) == 0
+    page = client.get("/facility/Small/generate").get_data(as_text=True)
+    assert "cannot staff the legal minimum of 3" in page
+    assert "at least 6 nurses" in page  # 2 x floor
+    assert 'name="target_choice" value="4"' in page  # the only button
+    assert 'name="target_choice" value="3"' not in page  # no recommended option
+
+
+def test_generate_page_stays_quiet_for_a_sustainable_target(
+    client: FlaskClient,
+) -> None:
+    # Aranos is seeded at target 3 with six floor nurses: state OK, no banner.
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert "capacityBanner" not in page
+    assert "target_choice" not in page
+
+
+def test_post_with_the_recommended_choice_generates_a_standard_week(
+    db: str, client: FlaskClient, conn: store.Connection
+) -> None:
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "3"},
+    )
+    assert resp.status_code == 302  # generated and saved
+    fac = store.load_facility_by_name(conn, OWNER, "Trap")
+    dept_id = store.list_departments(conn, fac.id)[0][0]
+    roster = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
+    assert set(roster.weekly_hours.values()) == {40}  # the healed live find
+
+
+def test_post_without_a_choice_on_a_stressed_week_re_renders_the_banner(
+    db: str, client: FlaskClient
+) -> None:
+    # A bare POST (state ABOVE, no target_choice) must never silently pick:
+    # it re-shows the form with the leave-aware banner and keeps the entries.
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "off": [f"RN1|{_SUNDAY}|requested"]},
+    )
+    assert resp.status_code == 200
+    page = resp.get_data(as_text=True)
+    assert "capacityBanner" in page
+    assert 'data-nurse="RN1"' in page
+    assert 'data-state="requested"' in page  # the entry survived the round-trip
+
+
+def test_post_with_a_forged_choice_re_renders_instead_of_obeying(
+    db: str, client: FlaskClient
+) -> None:
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "2"},  # below floor: not offered
+    )
+    assert resp.status_code == 200
+    assert b"capacityBanner" in resp.data  # re-render, no roster saved
+
+
+def test_post_with_a_malformed_choice_is_a_clean_400(
+    db: str, client: FlaskClient
+) -> None:
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "lots"},
+    )
+    assert resp.status_code == 400
+
+
+def test_settings_page_shows_the_sustainable_hint(client: FlaskClient) -> None:
+    # Aranos: six floor nurses -> "sustains 3 per block".
+    page = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert "sustains 3 per block" in page

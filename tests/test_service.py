@@ -11,7 +11,7 @@ import uuid
 
 import pytest
 
-from app import service, store
+from app import cli, service, store
 from engine.config import FacilityConfig
 from engine.model import (
     InfeasibleResult,
@@ -663,3 +663,50 @@ def test_end_to_end_weekend_off_forms_across_real_weeks(
         and not second.grid[n.name][1].is_working
     ]
     assert completed, "no nurse received a 4-day weekend off across the seam"
+
+
+# ---------------------------------------------------------------------------
+# Per-week target override (design doc §7: the 2026-07-12 small-team trap)
+# ---------------------------------------------------------------------------
+
+
+def test_target_override_heals_the_small_team_trap(
+    dsn: str, conn: store.Connection
+) -> None:
+    """The 2026-07-12 live find, healed (design doc §7): a 6-nurse ward
+    configured at target 4 generates STANDARD weeks when the per-week
+    override lowers demand to the sustainable 3. 40h is provably the
+    standard mix — 11f + 6h = 40 has exactly one solution (f=2, h=3) —
+    so asserting hours asserts the 2F+3H count too.
+
+    Team is 3 RN + 3 EN, not the brief's 2 RN + 4 EN (task-2-brief.md):
+    with only 2 RNs, H3 (>=1 RN/block) forces whichever RN is NOT resting to
+    cover both blocks solo on the other's days off — i.e. work FULL on both
+    days of her 2-day rest block (H8) — which collides with H9 (no adjacent
+    FULLs) and forces both RNs to 1 rest day / 51h even at target 3. That is
+    a real, solver-verified structural finding (H3+H8+H9 for a 2-RN team),
+    not a target_override defect, and orthogonal to what this test checks;
+    the design doc explicitly disclaims RN mix from the advisory arithmetic
+    (§3: "ignores RN mix and day alignment... feasibility remains the
+    solver's job"). A 3rd RN removes that RN-scarcity confound while keeping
+    the 6-nurse team size, supply (42), and sustainable target (3) intact."""
+    assert cli.main(["--db", dsn, "add-facility", "Trap"]) == 0  # default 4/3
+    for name, rank in [
+        ("RN1", "RN"),
+        ("RN2", "RN"),
+        ("RN3", "RN"),
+        ("EN1", "EN"),
+        ("EN2", "EN"),
+        ("EN3", "EN"),
+    ]:
+        assert cli.main(["--db", dsn, "add-nurse", "Trap", name, "--rank", rank]) == 0
+
+    fac = store.load_facility_by_name(conn, OWNER, "Trap")
+    dept_id = store.list_departments(conn, fac.id)[0][0]
+    result = service.generate_week(
+        conn, dept_id, datetime.date(2026, 5, 31), target_override=3
+    )
+
+    assert isinstance(result, RosterOutput)
+    assert set(result.weekly_hours.values()) == {40}  # everyone standard
+    assert not any("above 40h" in w for w in result.warnings)

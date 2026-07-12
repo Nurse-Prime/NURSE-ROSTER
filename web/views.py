@@ -35,6 +35,8 @@ from flask.typing import ResponseReturnValue
 
 from app import service, store
 from engine import (
+    CapacityAdvice,
+    CapacityState,
     DayOffRequest,
     FacilityConfig,
     InvalidRosterInput,
@@ -44,6 +46,7 @@ from engine import (
     Rank,
     RosterOutput,
     SolverTimedOut,
+    advise_capacity,
     coverage_summary,
     generate_warnings,
 )
@@ -399,8 +402,58 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
     if request.method == "POST":
         week = _parse_week_or_404(request.form.get("week", ""))
         requests, leave = _parse_off_entries(request.form.getlist("off"))
+
+        advice = _capacity_advice(fac, week, requests, leave)  # leave-aware
+        raw_choice = request.form.get("target_choice")
+        if raw_choice is not None:
+            try:
+                choice = int(raw_choice)
+            except ValueError:
+                abort(400, "malformed target choice")
+        else:
+            choice = None
+        configured = fac.config.coverage_target
+        if not advice.team_size:
+            # Empty team = onboarding state (department created, no nurses
+            # added yet), not a stressed week — the engine's own validation
+            # error owns this message, not capacity advice, so the
+            # guided-choice protocol is bypassed entirely (mirrors the
+            # `if advice.team_size` guard in the settings route and template).
+            effective = configured
+        elif advice.state is CapacityState.OK:
+            # Overtime-free at the configured demand; a stale lower choice
+            # (banner numbers changed after entries were edited) is safely
+            # superseded — generating at the configured target costs nothing.
+            effective = configured
+        else:
+            allowed = (
+                {advice.sustainable, configured}
+                if advice.state is CapacityState.ABOVE_SUSTAINABLE
+                else {configured}
+            )
+            if choice not in allowed:
+                # First submit from a stale page, or tampering: show the
+                # leave-aware numbers and let her choose — never pick silently.
+                return render_template(
+                    "generate.html",
+                    **_generate_context(
+                        fac,
+                        week,
+                        advice=advice,
+                        off_map=_off_map(request.form.getlist("off")),
+                    ),
+                )
+            effective = choice
+
         try:
-            result = service.generate_week(conn, fac.id, week, requests, leave)
+            result = service.generate_week(
+                conn,
+                fac.id,
+                week,
+                requests,
+                leave,
+                target_override=None if effective == configured else effective,
+            )
         except store.RosterExistsError:  # this week is already generated
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
@@ -803,11 +856,20 @@ def settings(name: str, department: str | None = None) -> ResponseReturnValue:
     """
     fac = _resolve_department_or_404(name, department)
     if request.method != "POST":
+        advice = advise_capacity(fac.nurses, fac.config)
+        capacity_hint = (
+            i18n.translate("settings.capacity_hint", g.lang).format(
+                n=advice.team_size, s=advice.sustainable
+            )
+            if advice.team_size
+            else None
+        )
         return render_template(
             "settings.html",
             facility=fac,
             target=fac.config.coverage_target,
             floor=fac.config.coverage_floor,
+            capacity_hint=capacity_hint,
         )
 
     target = request.form.get("target", "").strip()
@@ -1134,6 +1196,19 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
     return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
 
 
+def _capacity_advice(
+    facility: ResolvedUnit,
+    week: datetime.date,
+    requests: list[DayOffRequest] | None = None,
+    leave: list[LeaveEntry] | None = None,
+) -> CapacityAdvice:
+    """The target-vs-team advice for one week (engine owns the arithmetic —
+    design doc 2026-07-12; the web layer never re-derives these numbers)."""
+    return advise_capacity(
+        facility.nurses, facility.config, week, requests or [], leave or []
+    )
+
+
 def _generate_context(
     facility: ResolvedUnit, week: datetime.date, **extra: object
 ) -> dict[str, object]:
@@ -1148,6 +1223,7 @@ def _generate_context(
         )
         for i in range(len(day_names))
     ]
+    extra.setdefault("advice", _capacity_advice(facility, week))
     return {
         "facility": facility,
         "week": week,
@@ -1194,6 +1270,25 @@ def _parse_off_entries(
         else:
             abort(400, "unknown day-off kind")
     return requests, leave
+
+
+def _off_map(values: list[str]) -> dict[str, tuple[str, str]]:
+    """The submitted ``off`` values keyed for template rehydration:
+    ``"name|iso" -> (state, leave_type)`` — so a re-rendered form (the guided
+    choice's confirm step) repaints exactly what the nurse had marked."""
+    off_map: dict[str, tuple[str, str]] = {}
+    for value in values:
+        parts = value.split("|")
+        if len(parts) != 3:
+            abort(400, "malformed day-off selection")
+        name, iso, kind = parts
+        if kind == "requested":
+            off_map[f"{name}|{iso}"] = ("requested", "")
+        elif kind.startswith("leave:"):
+            off_map[f"{name}|{iso}"] = ("leave", kind.split(":", 1)[1])
+        else:
+            abort(400, "unknown day-off kind")
+    return off_map
 
 
 def _owner() -> uuid.UUID:

@@ -5,6 +5,7 @@ The internal layout is an implementation detail that can change without
 breaking anything outside this package.
 """
 
+from engine.capacity import CapacityAdvice, CapacityState, advise_capacity
 from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
 from engine.model import (
     BlockCoverage,
@@ -27,6 +28,8 @@ from engine.warnings import coverage_summary, generate_warnings
 __all__ = [
     "STATUTORY_LIMITS",
     "BlockCoverage",
+    "CapacityAdvice",
+    "CapacityState",
     "DayOffRequest",
     "FacilityConfig",
     "InfeasibleResult",
@@ -41,6 +44,7 @@ __all__ = [
     "ShiftState",
     "SolverTimedOut",
     "SundayHistory",
+    "advise_capacity",
     "coverage_summary",
     "generate_warnings",
     "render_roster",

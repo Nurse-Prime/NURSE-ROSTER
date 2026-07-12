@@ -30,6 +30,9 @@
       <span class="field-label">{{ t('field.at_least') }}</span>
       <input type="number" name="floor" value="{{ floor }}" min="0" inputmode="numeric" />
     </label>
+    {% if capacity_hint %}
+      <p class="muted">{{ capacity_hint }}</p>
+    {% endif %}
 
     <div class="action-bar">
       <button type="submit" class="btn btn-primary">{{ t('action.save_settings') }}</button>
