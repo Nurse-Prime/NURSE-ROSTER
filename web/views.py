@@ -413,7 +413,14 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
         else:
             choice = None
         configured = fac.config.coverage_target
-        if advice.state is CapacityState.OK:
+        if not advice.team_size:
+            # Empty team = onboarding state (department created, no nurses
+            # added yet), not a stressed week — the engine's own validation
+            # error owns this message, not capacity advice, so the
+            # guided-choice protocol is bypassed entirely (mirrors the
+            # `if advice.team_size` guard in the settings route and template).
+            effective = configured
+        elif advice.state is CapacityState.OK:
             # Overtime-free at the configured demand; a stale lower choice
             # (banner numbers changed after entries were edited) is safely
             # superseded — generating at the configured target costs nothing.

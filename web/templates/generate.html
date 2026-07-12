@@ -92,7 +92,7 @@
       </table>
     </div>
 
-    {% if advice.state.value == 'above_sustainable' %}
+    {% if advice.team_size and advice.state.value == 'above_sustainable' %}
       <div class="banner-warn" id="capacityBanner">
         <span class="ico">{{ icon("alert", 22) }}</span>
         <span>{{ t('capacity.banner.above').format(n=advice.team_size, s=advice.sustainable, t=advice.target, hours=advice.overtime_estimate) }}</span>
@@ -105,7 +105,7 @@
           {{ t('capacity.generate_anyway').format(t=advice.target) }}
         </button>
       </div>
-    {% elif advice.state.value == 'below_floor' %}
+    {% elif advice.team_size and advice.state.value == 'below_floor' %}
       <div class="banner-warn" id="capacityBanner">
         <span class="ico">{{ icon("alert", 22) }}</span>
         <span>{{ t('capacity.banner.below').format(n=advice.team_size, floor=advice.floor, needed=advice.min_team) }}</span>

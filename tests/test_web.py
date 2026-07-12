@@ -313,6 +313,40 @@ def test_generate_duplicate_week_is_friendly(client: FlaskClient) -> None:
     assert b"already done" in resp.data
 
 
+def test_generate_page_shows_no_banner_for_an_empty_team(dsn: str) -> None:
+    # Zero-nurse department = normal onboarding state (created, team not added
+    # yet). advise_capacity would report BELOW_FLOOR for a team of 0, but that
+    # is not "advice" — it is nothing to advise about yet, so the page must
+    # look exactly like it did before the sustainable-target feature existed.
+    assert _run(dsn, "add-facility", "Empty") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    resp = app.test_client().get("/facility/Empty/generate")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "capacityBanner" not in body
+    assert "target_choice" not in body
+
+
+def test_generate_post_on_an_empty_team_shows_the_engine_error_not_the_intercept(
+    dsn: str,
+) -> None:
+    # A bare POST (no target_choice) on an empty team must reach the engine
+    # and show its own validation error, not get caught by the guided-choice
+    # intercept — with only a template guard and no view-logic bypass, that
+    # intercept would re-render a banner-less form forever (no way forward).
+    assert _run(dsn, "add-facility", "Empty") == 0
+    app = create_app(dsn)
+    app.config["CSRF_PROTECT"] = False
+    app.config["LOGIN_DISABLED"] = True
+    resp = app.test_client().post("/facility/Empty/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "capacityBanner" not in body
+    assert "nurse pool is empty" in body  # engine's own InvalidRosterInput message
+
+
 def test_roster_page_shows_engine_warnings(client: FlaskClient) -> None:
     """The saved-week page lists the engine's advisory warnings (spec §7).
 
