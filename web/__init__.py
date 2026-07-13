@@ -84,6 +84,15 @@ _CSP = (
 _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
+def _is_production() -> bool:
+    """Whether this process was declared a production deploy (``ENV=production``).
+
+    The one switch both the boot guard and the cookie-transport hardening key
+    off — set once in the host's environment, never inferred.
+    """
+    return os.environ.get("ENV", "").strip().lower() == "production"
+
+
 def _require_production_config() -> None:
     """Refuse to boot a production app on development defaults (P4, §5/§12).
 
@@ -93,7 +102,7 @@ def _require_production_config() -> None:
     with a message naming exactly what to set, rather than running with the
     publicly-known dev values.
     """
-    if os.environ.get("ENV", "").strip().lower() != "production":
+    if not _is_production():
         return
     required = (
         "SECRET_KEY",
@@ -154,6 +163,15 @@ def create_app(dsn: str | None = None) -> Flask:
         "SUPABASE_SERVICE_ROLE_KEY", _LOCAL_SERVICE_ROLE_KEY
     )
     app.secret_key = os.environ.get("SECRET_KEY", _DEV_SECRET_KEY)
+    # Cookie transport hardening (security audit 2026-07-13). Render already
+    # redirects http→https, but the browser attaches cookies to the plain-http
+    # request BEFORE the redirect — only the Secure flag keeps them off the
+    # wire there. Production-only: local dev serves http://127.0.0.1, where a
+    # Secure session cookie would be dropped and sign-in would silently break.
+    # Lax, not Strict: the OAuth callback is a cross-site top-level GET and
+    # must still carry the session cookie holding the PKCE verifier.
+    app.config["SESSION_COOKIE_SECURE"] = _is_production()
+    app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     # The one public hostname the site answers on. Production sets
     # CANONICAL_HOST=off-on-duty.com; every other host (www, the *.onrender.com
     # platform URL) is funnelled to it so search engines index a single address
@@ -253,7 +271,19 @@ def create_app(dsn: str | None = None) -> Flask:
         """Set the CSRF cookie (once) and baseline hardening headers (review #8)."""
         token = getattr(g, "csrf_token", None)
         if token and request.cookies.get(_CSRF_COOKIE) != token:
-            response.set_cookie(_CSRF_COOKIE, token, samesite="Strict", httponly=True)
+            response.set_cookie(
+                _CSRF_COOKIE,
+                token,
+                samesite="Strict",
+                httponly=True,
+                # One source of truth for "cookies ride HTTPS only" — the same
+                # production switch the session cookie uses (set in create_app).
+                secure=app.config["SESSION_COOKIE_SECURE"],
+            )
+        if app.config["SESSION_COOKIE_SECURE"]:
+            # Pin browsers to HTTPS for a year so the cookie-exposing plain-http
+            # first hop stops happening at all after the first visit.
+            response.headers.setdefault("Strict-Transport-Security", "max-age=31536000")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("Referrer-Policy", "same-origin")
