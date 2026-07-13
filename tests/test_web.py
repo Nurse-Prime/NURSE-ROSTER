@@ -296,6 +296,24 @@ def test_generate_form_shows_a_week(client: FlaskClient) -> None:
     assert "Which week?" in body
 
 
+def test_generate_page_states_day_shift_scope(client: FlaskClient) -> None:
+    """v1 rosters the day shift only (night duty is v2) — the page must SAY so.
+
+    Found live 2026-07-13: the first external user marked up her NIGHT team's
+    week and read the capacity banner as nonsense, because nothing on the page
+    says the tool builds the 07:00–19:00 day roster.
+    """
+    html = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert "07:00" in html and "19:00" in html
+    assert "Night duty" in html
+
+
+def test_generate_day_scope_note_is_translated(client: FlaskClient) -> None:
+    client.get("/language/af")  # sets the language cookie
+    html = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert "dagrooster" in html
+
+
 def test_generate_creates_roster_and_redirects(client: FlaskClient) -> None:
     # The seeded week is _SUNDAY; generate the *next* Sunday, which is free.
     resp = client.post("/facility/Aranos/generate", data={"week": "2026-06-07"})

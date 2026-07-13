@@ -587,6 +587,19 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- generate flow ---
     "generate.title": {"en": "Generate roster", "af": "Skep rooster"},
+    # v1 scope, said plainly: the first external user (2026-07-13) marked up her
+    # NIGHT team's week and found the capacity banner baffling — nothing on the
+    # page said the tool builds the 07:00–19:00 day roster. Night duty is v2.
+    "generate.day_scope": {
+        "en": (
+            "This builds the day roster — shifts between 07:00 and 19:00. "
+            "Night duty is not included yet; it is coming in a future update."
+        ),
+        "af": (  # review
+            "Dit skep die dagrooster — skofte tussen 07:00 en 19:00. Nagdiens "
+            "is nog nie ingesluit nie; dit kom in 'n toekomstige opdatering."
+        ),
+    },
     "generate.already_done": {
         "en": "This week is already done.",
         "af": "Hierdie week is reeds gedoen.",
