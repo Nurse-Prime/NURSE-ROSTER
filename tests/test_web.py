@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 
 import pytest
+from flask import Flask
 from flask.testing import FlaskClient
 from werkzeug.exceptions import HTTPException
 
@@ -293,6 +294,24 @@ def test_generate_form_shows_a_week(client: FlaskClient) -> None:
     body = resp.data.decode()
     assert "Generate roster" in body  # the submit button
     assert "Which week?" in body
+
+
+def test_generate_page_states_day_shift_scope(client: FlaskClient) -> None:
+    """v1 rosters the day shift only (night duty is v2) — the page must SAY so.
+
+    Found live 2026-07-13: the first external user marked up her NIGHT team's
+    week and read the capacity banner as nonsense, because nothing on the page
+    says the tool builds the 07:00–19:00 day roster.
+    """
+    html = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert "07:00" in html and "19:00" in html
+    assert "Night duty" in html
+
+
+def test_generate_day_scope_note_is_translated(client: FlaskClient) -> None:
+    client.get("/language/af")  # sets the language cookie
+    html = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert "dagrooster" in html
 
 
 def test_generate_creates_roster_and_redirects(client: FlaskClient) -> None:
@@ -1184,6 +1203,70 @@ def test_security_headers_on_every_response(bare_client: FlaskClient) -> None:
     assert resp.headers.get("X-Content-Type-Options") == "nosniff"
     assert resp.headers.get("X-Frame-Options") == "SAMEORIGIN"
     assert "default-src 'self'" in resp.headers.get("Content-Security-Policy", "")
+
+
+def _production_app(monkeypatch: pytest.MonkeyPatch, dsn: str) -> Flask:
+    """A production-mode app (every secret set), as a Render deploy boots it."""
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setenv("SECRET_KEY", "a-real-production-key")
+    monkeypatch.setenv("DATABASE_URL", dsn)
+    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
+    monkeypatch.setenv("SUPABASE_ANON_KEY", "a-real-anon-key")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "a-real-service-role-key")
+    app = create_app()
+    app.config["LOGIN_DISABLED"] = True
+    return app
+
+
+# --- cookie transport hardening (security audit 2026-07-13) -----------------
+# Render redirects http:// to https://, but the browser attaches cookies to the
+# plain-http request BEFORE that redirect — only the Secure flag stops a network
+# attacker from reading them there. Production must therefore mark every cookie
+# Secure and send HSTS; local dev runs on http://127.0.0.1 and must NOT, or the
+# browser would drop the session cookie and sign-in would silently break.
+
+
+def test_production_session_cookie_is_secure_and_lax(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    app = _production_app(monkeypatch, dsn)
+    assert app.config["SESSION_COOKIE_SECURE"] is True
+    # Lax, not Strict: the OAuth callback is a cross-site top-level GET and must
+    # still carry the session cookie holding the PKCE verifier.
+    assert app.config["SESSION_COOKIE_SAMESITE"] == "Lax"
+
+
+def test_production_csrf_cookie_is_secure(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    resp = _production_app(monkeypatch, dsn).test_client().get("/healthz")
+    csrf = next(
+        h for h in resp.headers.getlist("Set-Cookie") if h.startswith("csrf_token=")
+    )
+    assert "Secure" in csrf
+
+
+def test_production_language_cookie_is_secure(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    resp = _production_app(monkeypatch, dsn).test_client().get("/language/af")
+    lang = next(h for h in resp.headers.getlist("Set-Cookie") if h.startswith("lang="))
+    assert "Secure" in lang
+
+
+def test_production_sends_hsts(monkeypatch: pytest.MonkeyPatch, dsn: str) -> None:
+    resp = _production_app(monkeypatch, dsn).test_client().get("/healthz")
+    assert "max-age=" in resp.headers.get("Strict-Transport-Security", "")
+
+
+def test_local_run_stays_plain_http_friendly(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    monkeypatch.delenv("ENV", raising=False)
+    app = create_app(dsn)
+    assert app.config["SESSION_COOKIE_SECURE"] is False
+    resp = app.test_client().get("/healthz")
+    assert "Strict-Transport-Security" not in resp.headers
 
 
 def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:

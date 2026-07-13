@@ -244,6 +244,10 @@ def set_language(code: str) -> ResponseReturnValue:
         max_age=31_536_000,  # remember the choice for a year
         samesite="Lax",
         httponly=True,
+        # HTTPS-only in production, same switch as the session cookie — a
+        # language choice is not a secret, but no cookie should invite a
+        # plain-http request to carry the rest.
+        secure=current_app.config["SESSION_COOKIE_SECURE"],
     )
     return response
 
