@@ -103,7 +103,9 @@ def test_prior_week_supersedes_onboarding_carry_over(
     """Once a week is stored, its ending streak wins over the onboarding value —
     the onboarding number only ever seeds week one (spec §10)."""
     store.set_carry_over_streaks(conn, solo_facility, {"A": 4})
-    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2}))
+    store.save_roster(
+        conn, solo_facility, _output(_week(0), {"A": 2}), planned_target=4
+    )
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -139,7 +141,9 @@ def test_uses_prior_week_ending_streak_as_carry_over(
     conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Generating week N feeds week N-1's ending_streak in as carry_over."""
-    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 3}))
+    store.save_roster(
+        conn, solo_facility, _output(_week(0), {"A": 3}), planned_target=4
+    )
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -159,7 +163,9 @@ def test_carry_over_drops_departed_nurses(
 ) -> None:
     """A streak for a nurse no longer on the team is dropped, not passed on."""
     # Prior week recorded a streak for 'A' and for 'Gone' (since left the team).
-    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}))
+    store.save_roster(
+        conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}), planned_target=4
+    )
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -210,7 +216,9 @@ def test_existing_week_rejected_before_solving(
     conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A week that already has a roster is refused, without re-running the solver."""
-    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
+    store.save_roster(
+        conn, solo_facility, _output(_week(0), {"A": 1}), planned_target=4
+    )
     calls: list[RosterInput] = []
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -289,7 +297,7 @@ def test_carry_over_streak_forces_rest_in_next_generated_week(
     facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
     # Store week 0 with EN_1 ending on a full 6-day run (everyone else rested).
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
-    store.save_roster(conn, facility_id, _output(_week(0), ending))
+    store.save_roster(conn, facility_id, _output(_week(0), ending), planned_target=4)
 
     week1 = service.generate_week(conn, facility_id, _week(1))
 
@@ -310,7 +318,7 @@ def test_rename_preserves_the_carry_over_seam(
     """
     facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
-    store.save_roster(conn, facility_id, _output(_week(0), ending))
+    store.save_roster(conn, facility_id, _output(_week(0), ending), planned_target=4)
 
     store.rename_nurse(conn, facility_id, "EN_1", "EN_1 Renamed")
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -338,7 +346,9 @@ def test_gap_week_must_not_silently_reuse_a_stale_streak(
     CarryOverGapError so the caller can collect a fresh carry-over (spec §10),
     and it never reaches the solver with stale data.
     """
-    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 6}))
+    store.save_roster(
+        conn, solo_facility, _output(_week(0), {"A": 6}), planned_target=4
+    )
     calls: list[RosterInput] = []
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -444,6 +454,7 @@ def test_sunday_history_derived_from_stored_weeks(
             _week(0),
             {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST},
         ),
+        planned_target=4,
     )
     store.save_roster(
         conn,
@@ -452,6 +463,7 @@ def test_sunday_history_derived_from_stored_weeks(
             _week(1),
             {"A": ShiftState.FULL, "B": ShiftState.PM, "C": ShiftState.REST},
         ),
+        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -480,9 +492,13 @@ def test_sunday_history_window_is_four_weeks(
     """
     old = {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST}
     quiet = {"A": ShiftState.REST, "B": ShiftState.AM, "C": ShiftState.REST}
-    store.save_roster(conn, trio_facility, _output_with_sundays(_week(0), old))
+    store.save_roster(
+        conn, trio_facility, _output_with_sundays(_week(0), old), planned_target=4
+    )
     for n in range(1, 5):
-        store.save_roster(conn, trio_facility, _output_with_sundays(_week(n), quiet))
+        store.save_roster(
+            conn, trio_facility, _output_with_sundays(_week(n), quiet), planned_target=4
+        )
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -506,6 +522,7 @@ def test_sunday_history_drops_departed_nurses(
         _output_with_sundays(
             _week(0), {"A": ShiftState.FULL, "Departed": ShiftState.FULL}
         ),
+        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -563,6 +580,7 @@ def test_weekend_seam_derived_from_stored_weeks(
                 "C": [_W, _W, _W, _W, _W, _W, _W],
             },
         ),
+        planned_target=4,
     )
     store.save_roster(
         conn,
@@ -575,6 +593,7 @@ def test_weekend_seam_derived_from_stored_weeks(
                 "C": [_W, _W, _W, _W, _W, _W, _W],
             },
         ),
+        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -610,6 +629,7 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
                 "Departed": [_W, _W, _W, _W, _W, _R, _R],
             },
         ),
+        planned_target=4,
     )
     store.save_roster(
         conn,
@@ -623,6 +643,7 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
                 "Departed": [_W, _W, _W, _W, _W, _R, _R],
             },
         ),
+        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -710,3 +731,35 @@ def test_target_override_heals_the_small_team_trap(
     assert isinstance(result, RosterOutput)
     assert set(result.weekly_hours.values()) == {40}  # everyone standard
     assert not any("above 40h" in w for w in result.warnings)
+
+
+# ---------------------------------------------------------------------------
+# planned_target persistence (ruling 2026-07-14, closes follow-up #1)
+# ---------------------------------------------------------------------------
+
+
+def test_generate_week_persists_the_effective_target(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With an override the stored week records the override; without, the config."""
+    monkeypatch.setattr(
+        service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
+    )
+    result = service.generate_week(conn, solo_facility, _week(0), target_override=3)
+
+    assert isinstance(result, RosterOutput)
+    assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 3
+
+
+def test_generate_week_without_override_persists_the_configured_target(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No override → the stored week records the department's standing config target."""
+    monkeypatch.setattr(
+        service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
+    )
+    result = service.generate_week(conn, solo_facility, _week(0))
+
+    assert isinstance(result, RosterOutput)
+    # solo_facility was built with the default FacilityConfig() (target=4).
+    assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 4
