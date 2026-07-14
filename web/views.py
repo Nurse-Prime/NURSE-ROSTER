@@ -14,7 +14,7 @@ import datetime
 import json
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -337,7 +337,12 @@ def roster(name: str, week: str, department: str | None = None) -> str:
     # existed get them too, and the display can never disagree with the grid.
     rn_names = {n.name for n in fac.nurses if n.rank == Rank.RN}
     srn_name = next((n.name for n in fac.nurses if n.rank == Rank.SRN), "")
-    coverage = coverage_summary(stored.grid, rn_names, srn_name, fac.config)
+    # Judge the week against the target it was PLANNED at (ruling 2026-07-14):
+    # the guided choice may have lowered the demand for this week, and warning
+    # the in-charge for following the recommendation is a silent lie. The
+    # floor (and everything else) still comes from the standing config.
+    effective_config = replace(fac.config, coverage_target=stored.planned_target)
+    coverage = coverage_summary(stored.grid, rn_names, srn_name, effective_config)
     return render_template(
         "roster.html",
         facility=fac,
@@ -350,8 +355,9 @@ def roster(name: str, week: str, department: str | None = None) -> str:
         legend=legend(),
         presence=day_presence(stored.grid),
         floor=fac.config.coverage_floor,
+        planned_below=stored.planned_target < fac.config.coverage_target,
         warnings=generate_warnings(
-            stored.grid, stored.weekly_hours, coverage, fac.config, srn_name
+            stored.grid, stored.weekly_hours, coverage, effective_config, srn_name
         ),
     )
 
@@ -484,7 +490,7 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
         if isinstance(result, RosterOutput):
             # Audit only the path that actually persisted a roster (§8 [T2]); an
             # infeasible week or an already-generated one saved nothing.
-            _audit("roster.generate", fac.id, week)
+            _audit("roster.generate", fac.id, week, planned_target=effective)
             if result.quality_note:
                 # About the solve run, not the roster — not derivable from the
                 # stored grid, so it must ride the redirect or be lost (spec §7).
@@ -1307,19 +1313,27 @@ def _owner() -> uuid.UUID:
     return owner
 
 
-def _audit(action: str, facility_id: int, week: datetime.date | None = None) -> None:
+def _audit(
+    action: str,
+    facility_id: int,
+    week: datetime.date | None = None,
+    planned_target: int | None = None,
+) -> None:
     """Emit a structured audit event for a successful mutation (§8 [T2]).
 
     A single funnel so every audited write logs the same shape: the acting owner
     (from :func:`_owner`), the facility id, the action verb, and the week when
     relevant — identifiers only, never a nurse name or facility name. Log-based
-    for now; a DB-backed audit table is a deliberate follow-up.
+    for now; a DB-backed audit table is a deliberate follow-up. ``planned_target``
+    is set only on ``"roster.generate"`` — the target the guided choice actually
+    used (ruling 2026-07-14).
     """
     log_audit(
         action=action,
         owner_id=_owner(),
         facility_id=facility_id,
         week=week.isoformat() if week is not None else None,
+        planned_target=planned_target,
     )
 
 

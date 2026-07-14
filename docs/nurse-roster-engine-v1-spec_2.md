@@ -119,6 +119,8 @@ A 7-day grid (nurse × day → state), plus:
 
 **The warnings are part of the output contract (2026-07-06).** The interface must actually show them — the first live decay went unnoticed because the engine attached its warnings and the web page silently dropped them. A roster page that says only "legal" while the engine flagged 51-hour weeks is a silent failure (production checklist §7).
 
+**Planned target (ruling 2026-07-14):** each stored week records the coverage target it was *planned at* (the standing department target, or the guided choice's one-week override — see the sustainable-target design doc). View-time warnings are judged against that planned target, never the standing config, plus one note when the week was planned below it. The standing config remains the only editable demand; the stored value is a historical fact about one week.
+
 ---
 
 ## 8. Implementation approach

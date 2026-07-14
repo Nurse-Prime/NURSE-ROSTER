@@ -164,3 +164,16 @@ settings hint. Roughly 6–8 keys.
 `docs/nurse-roster-engine-v1-spec_2.md` S12 sizing caveat gets one line: the
 "future setup-time warning" shipped as generate-time sustainable-target guidance
 (this document), leave-aware by construction.
+
+## 10. Postscript — 2026-07-14
+
+Follow-up #1 from this design was ruled and built: each stored week now persists
+the coverage target it was planned at (`roster.planned_target`), rather than
+being judged forever against whatever the standing department config happens to
+say later. The roster page judges its warnings against that stored planned
+target, with one honest note surfacing when the week was planned below the
+standing setting at the time. The in-charge's choice at generate time — standing
+target or the guided one-week override — rides along on the existing
+`roster.generate` audit event, so the decision is traceable without a new log
+path. See `docs/nurse-roster-engine-v1-spec_2.md` §7 for the spec-level record
+of this ruling.

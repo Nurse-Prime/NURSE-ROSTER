@@ -38,6 +38,15 @@
     </section>
   {% endif %}
 
+  {# Honest paper trail (ruling 2026-07-14): when this week was planned below
+     the standing target (a guided-choice call), say so plainly — the warnings
+     below already judge the week against the planned target, not this one. #}
+  {% if planned_below %}
+    <p class="muted">
+      {{ t('roster.planned_below').format(s=roster.planned_target, t=facility.config.coverage_target) }}
+    </p>
+  {% endif %}
+
   {# Advisory warnings (spec §7): recomputed from the stored grid on every view.
      The roster is already legal — these name overtime, tight staffing, Sunday
      duty, and nonstandard weeks so the in-charge sees what the engine saw. #}

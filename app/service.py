@@ -87,6 +87,14 @@ def generate_week(
     department = store.load_department(conn, department_id)  # KeyError if unknown
     _ensure_week_free(conn, department_id, week_start)
 
+    # The one place the week's effective target is decided (ruling 2026-07-14):
+    # the standing config, unless the guided choice lowered it for this week.
+    effective_target = (
+        department.config.coverage_target
+        if target_override is None
+        else target_override
+    )
+
     seam = _seam_inputs_for(conn, department, week_start)
     roster_input = RosterInput(
         week_start=week_start,
@@ -107,7 +115,7 @@ def generate_week(
 
     result = solve_week(roster_input)
     if isinstance(result, RosterOutput):
-        store.save_roster(conn, department_id, result)
+        store.save_roster(conn, department_id, result, planned_target=effective_target)
     return result
 
 

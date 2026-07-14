@@ -1880,3 +1880,26 @@ def test_settings_page_shows_the_sustainable_hint(client: FlaskClient) -> None:
     # Aranos: six floor nurses -> "sustains 3 per block".
     page = client.get("/facility/Aranos/settings").get_data(as_text=True)
     assert "sustains 3 per block" in page
+
+
+def test_roster_page_judges_warnings_against_the_planned_target(
+    db: str, client: FlaskClient
+) -> None:
+    """Accepting 'Generate at 3' must not yield 'below target 4' chips —
+    warnings judge the week against the target it was PLANNED at, plus one
+    honest note that it sat below the standing setting (ruling 2026-07-14)."""
+    _seed_trap_ward(db)
+    resp = client.post(
+        "/facility/Trap/generate",
+        data={"week": _SUNDAY, "target_choice": "3"},
+        follow_redirects=True,
+    )
+    page = resp.get_data(as_text=True)
+    assert "below target 4" not in page
+    assert "planned at 3" in page  # the honest note (EN copy)
+
+
+def test_roster_page_shows_no_note_for_a_standard_week(client: FlaskClient) -> None:
+    # Aranos is seeded and generated at its configured target — no note.
+    page = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+    assert "planned at" not in page

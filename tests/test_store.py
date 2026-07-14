@@ -518,6 +518,7 @@ def test_rename_migrates_name_across_stored_rosters(conn: store.Connection) -> N
             coverage=[],
             warnings=[],
         ),
+        planned_target=4,
     )
 
     store.rename_nurse(conn, did, "Old Name", "New Name")
@@ -569,6 +570,7 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
             coverage=[],
             warnings=[],
         ),
+        planned_target=4,
     )
 
     export = store.export_owner_data(conn, OWNER)
@@ -582,6 +584,7 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     assert department["coverage_target"] == 4 and department["coverage_floor"] == 3
     assert {n["name"] for n in department["nurses"]} == {"J.P. Fillipus", "C.C. Saul"}
     assert department["rosters"][0]["week_start"] == "2026-05-31"
+    assert department["rosters"][0]["planned_target"] == 4
     assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
     # It must be plain JSON — no custom encoder needed (dates/enums are strings).
     json.dumps(export)
@@ -663,6 +666,7 @@ def test_delete_cascades_through_department_team_and_rosters(
             coverage=[],
             warnings=[],
         ),
+        planned_target=4,
     )
 
     store.delete_all_owner_data(conn, OWNER)
@@ -708,6 +712,7 @@ def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> N
             coverage=[],
             warnings=[],
         ),
+        planned_target=4,
     )
 
     store.delete_facility(conn, OWNER, drop_fid)
@@ -742,3 +747,24 @@ def test_delete_unknown_facility_raises(conn: store.Connection) -> None:
     """Deleting a facility id that doesn't exist is a KeyError, never a silent no-op."""
     with pytest.raises(KeyError):
         store.delete_facility(conn, OWNER, 999_999)
+
+
+# --- planned_target: the coverage target a week was actually planned at ------
+# (ruling 2026-07-14, closes the sustainable-target follow-up #1)
+
+
+def test_roster_round_trips_its_planned_target(conn: store.Connection) -> None:
+    """The target a week was planned at is stored and read back (ruling 2026-07-14)."""
+    did = _save_unit(conn, "F", team=[Nurse("A. Martin", Rank.RN)])
+    week = datetime.date(2026, 1, 4)
+    output = RosterOutput(
+        week_start=week,
+        grid={"A. Martin": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+        weekly_hours={"A. Martin": 55},
+        ending_streak={"A. Martin": 0},
+        coverage=[],
+        warnings=[],
+    )
+    store.save_roster(conn, did, output, planned_target=3)
+    stored = store.load_roster(conn, did, week)
+    assert stored.planned_target == 3

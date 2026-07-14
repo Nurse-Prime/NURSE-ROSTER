@@ -120,13 +120,16 @@ class StoredRoster:
     Deliberately leaner than :class:`~engine.model.RosterOutput` — coverage and
     warnings are advisory/derivable and are not stored, so this type never
     pretends to carry data it doesn't have. ``ending_streak`` is the field the
-    following week reads back as its ``carry_over``.
+    following week reads back as its ``carry_over``. ``planned_target`` is the
+    coverage target this week was actually planned at — the standing department
+    target, or the guided choice's lower one-week override (ruling 2026-07-14).
     """
 
     week_start: datetime.date
     grid: dict[str, list[ShiftState]]
     weekly_hours: dict[str, int]
     ending_streak: dict[str, int]
+    planned_target: int
 
 
 # ---------------------------------------------------------------------------
@@ -504,8 +507,15 @@ def rename_nurse(
         ) from exc
 
 
-def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> int:
+def save_roster(
+    conn: Connection, department_id: int, output: RosterOutput, planned_target: int
+) -> int:
     """Persist a generated week for a department; return the new roster id.
+
+    ``planned_target`` is the coverage target this week was actually planned at
+    (the caller's job to decide — see :func:`app.service.generate_week`); it is
+    never derived here, so the store stays a dumb recorder of what it's told
+    (ruling 2026-07-14).
 
     Raises ``KeyError`` if the department is unknown, or ``RosterExistsError`` if a
     roster for that week already exists — we never silently overwrite an approved
@@ -517,9 +527,9 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
     try:
         with conn.transaction():
             cursor = conn.execute(
-                "INSERT INTO roster (department_id, week_start) "
-                "VALUES (%s, %s) RETURNING id",
-                (department_id, output.week_start),
+                "INSERT INTO roster (department_id, week_start, planned_target) "
+                "VALUES (%s, %s, %s) RETURNING id",
+                (department_id, output.week_start, planned_target),
             )
             roster_id = _returned_id(cursor)
             with conn.cursor() as cur:
@@ -636,7 +646,8 @@ def load_roster(
 ) -> StoredRoster:
     """Load one stored week. Raises ``KeyError`` if that week was never saved."""
     row = conn.execute(
-        "SELECT id FROM roster WHERE department_id = %s AND week_start = %s",
+        "SELECT id, planned_target FROM roster "
+        "WHERE department_id = %s AND week_start = %s",
         (department_id, week_start),
     ).fetchone()
     if row is None:
@@ -644,7 +655,7 @@ def load_roster(
             f"no roster for department {department_id} "
             f"for the week of {week_start.isoformat()}"
         )
-    return _build_stored_roster(conn, _as_int(row[0]), week_start)
+    return _build_stored_roster(conn, _as_int(row[0]), week_start, _as_int(row[1]))
 
 
 def delete_roster(
@@ -681,14 +692,16 @@ def load_latest_roster_before(
     earlier week — a cold start, which is a normal state, not an error.
     """
     row = conn.execute(
-        "SELECT id, week_start FROM roster "
+        "SELECT id, week_start, planned_target FROM roster "
         "WHERE department_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT 1",
         (department_id, week_start),
     ).fetchone()
     if row is None:
         return None
-    return _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1]))
+    return _build_stored_roster(
+        conn, _as_int(row[0]), _as_date(row[1]), _as_int(row[2])
+    )
 
 
 def load_recent_rosters_before(
@@ -703,13 +716,14 @@ def load_recent_rosters_before(
     returns). An empty list is the cold-start state, not an error.
     """
     rows = conn.execute(
-        "SELECT id, week_start FROM roster "
+        "SELECT id, week_start, planned_target FROM roster "
         "WHERE department_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT %s",
         (department_id, week_start, limit),
     ).fetchall()
     return [
-        _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1])) for row in rows
+        _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1]), _as_int(row[2]))
+        for row in rows
     ]
 
 
@@ -787,6 +801,7 @@ def _roster_to_dict(roster: StoredRoster) -> dict[str, Any]:
     """One stored week as plain JSON: the grid keyed by nurse, plus its summary."""
     return {
         "week_start": roster.week_start.isoformat(),
+        "planned_target": roster.planned_target,
         "grid": {
             name: [state.value for state in states]
             for name, states in roster.grid.items()
@@ -864,7 +879,7 @@ def _load_nurses(conn: Connection, department_id: int) -> list[Nurse]:
 
 
 def _build_stored_roster(
-    conn: Connection, roster_id: int, week_start: datetime.date
+    conn: Connection, roster_id: int, week_start: datetime.date, planned_target: int
 ) -> StoredRoster:
     """Reassemble a StoredRoster from its summary and cell rows."""
     summary = conn.execute(
@@ -891,6 +906,7 @@ def _build_stored_roster(
         grid=grid,
         weekly_hours=weekly_hours,
         ending_streak=ending_streak,
+        planned_target=planned_target,
     )
 
 

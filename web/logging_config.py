@@ -56,6 +56,7 @@ _ALLOWED_EXTRA_FIELDS = frozenset(
         "facility_id",  # audit: which facility (an integer id, not its name)
         "week",  # audit: which week (ISO date string)
         "action",  # audit: what changed (e.g. "roster.generate")
+        "planned_target",  # audit: coverage target a generated week was planned at
     }
 )
 
@@ -154,13 +155,17 @@ def log_audit(
     owner_id: uuid.UUID | str | None,
     facility_id: int | None = None,
     week: str | None = None,
+    planned_target: int | None = None,
 ) -> None:
     """Emit a structured audit event (§8 [T2]): who changed what, when.
 
     The timestamp is the log line's own ``ts``; ``owner_id`` and ``facility_id``
     are identifiers (UUID / integer), never names. ``action`` is a stable verb
-    such as ``"roster.generate"`` or ``"nurse.add"``. Log-based for now — a
-    DB-backed audit table is a follow-up (see the module note and the report).
+    such as ``"roster.generate"`` or ``"nurse.add"``. ``planned_target`` records
+    the coverage target a generated week was actually planned at (ruling
+    2026-07-14) — a guided-choice call is otherwise invisible once the flash
+    message is gone. Log-based for now — a DB-backed audit table is a
+    follow-up (see the module note and the report).
     """
     logger.info(
         "audit",
@@ -170,5 +175,6 @@ def log_audit(
             "owner_id": str(owner_id) if owner_id is not None else None,
             "facility_id": facility_id,
             "week": week,
+            "planned_target": planned_target,
         },
     )
