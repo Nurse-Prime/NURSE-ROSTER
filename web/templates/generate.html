@@ -251,8 +251,16 @@
         });
         // Show progress for the (synchronous, possibly slow) solve and prevent a
         // double-submit. The browser navigates away on the response.
-        submitBtns.forEach(function (b) { b.disabled = true; });
         overlay.hidden = false;
+        // The disable must NOT happen while the submit event is dispatching: a
+        // submitter disabled at form-data-construction time is dropped from
+        // the POST, so the guided-choice buttons' name/value silently vanished
+        // and the server re-showed the form forever (found live 2026-07-14).
+        // Deferring one tick lets the browser serialise the form first; the
+        // full-screen overlay already blocks any second tap in the meantime.
+        setTimeout(function () {
+          submitBtns.forEach(function (b) { b.disabled = true; });
+        }, 0);
       });
 
       // If the user navigates back, the page may be restored from the bfcache
