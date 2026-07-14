@@ -490,6 +490,15 @@ _CATALOG: dict[str, dict[str, str]] = {
         "min personeel, Sondagdiens en nie-standaard weke uit sodat niks jou "
         "verras nie.",  # review
     },
+    # The honest note when a week was planned below the standing target — the
+    # guided choice's paper trail (ruling 2026-07-14).
+    "roster.planned_below": {
+        "en": "This week was planned at {s} staff per shift; your usual target is {t}.",
+        "af": (  # review
+            "Hierdie week is beplan met {s} personeel per skof; "
+            "jou gewone teiken is {t}."
+        ),
+    },
     # --- sign in / sign up (P3) ---
     "auth.login.title": {"en": "Sign in", "af": "Meld aan"},
     "auth.signup.title": {"en": "Create account", "af": "Skep rekening"},
