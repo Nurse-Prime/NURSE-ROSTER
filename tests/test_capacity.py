@@ -1,25 +1,17 @@
-"""Unit tests for engine/capacity.py — the sustainable-target arithmetic.
+"""Unit tests for engine/capacity.py — precheck_week and team_summary.
 
-Pure tests, no database. The numbers mirror the design doc
-(docs/superpowers/specs/2026-07-12-sustainable-target-guidance-design.md §3)
-and the live 2026-07-12 find it was written from.
+Pure tests, no database. ``team_summary`` replaced the advisory
+``advise_capacity``/``CapacityAdvice`` API on 2026-07-14 (standard-week
+ruling, Task 3): there is no more target to advise against, only plain team
+facts to show on the read-only settings card (design §6).
 """
 
 import datetime
 
 import pytest
 
-from engine import (
-    CapacityAdvice,
-    CapacityState,
-    DayOffRequest,
-    FacilityConfig,
-    LeaveEntry,
-    LeaveType,
-    Nurse,
-    Rank,
-    advise_capacity,
-)
+from engine import DayOffRequest, LeaveEntry, LeaveType, Nurse, Rank, TeamSummary
+from engine.capacity import precheck_week, team_summary
 
 _WEEK = datetime.date(2026, 5, 31)  # a Sunday
 
@@ -30,77 +22,68 @@ def _team(n_rn: int, n_en: int) -> list[Nurse]:
     ]
 
 
-# --- the presences table (design §3): w workable days -> best <=40h presences
+# --- team_summary: read-only team facts (design §6) -------------------------
 
 
-@pytest.mark.parametrize(
-    ("off_days", "expected_supply"),
-    [(0, 7), (1, 7), (2, 7), (3, 6), (4, 5), (5, 3), (6, 2), (7, 0)],
-)
-def test_presences_follow_the_leave_shortened_week_table(
-    off_days: int, expected_supply: int
-) -> None:
-    # One nurse; off_days pinned as single-day leave entries. w = 7 - off_days;
-    # table: w>=5 -> 7 (standard), 4 -> 6, 3 -> 5, 2 -> 3, 1 -> 2, 0 -> 0.
-    nurse = Nurse(name="RN0", rank=Rank.RN)
-    leave = [
-        LeaveEntry(
-            nurse_name="RN0",
-            start=_WEEK + datetime.timedelta(days=i),
-            end=_WEEK + datetime.timedelta(days=i),
-            leave_type=LeaveType.ANNUAL,
-        )
-        for i in range(off_days)
-    ]
-    advice = advise_capacity(
-        [nurse], FacilityConfig(coverage_target=1, coverage_floor=1), _WEEK, (), leave
-    )
-    assert advice.supply == expected_supply
+def test_team_of_ten_at_floor_three() -> None:
+    # 10 floor nurses x 7 presences = 70 -> 70 // 14 = 5 sustainable per block.
+    summary = team_summary(_team(4, 6), floor=3)
+    assert summary == TeamSummary(team_size=10, rn_count=4, sustainable=5, min_team=6)
 
 
 def test_six_nurses_sustain_three_per_block() -> None:
     # The live find: 6 floor nurses x 7 presences = 42 -> 42 // 14 = 3.
-    advice: CapacityAdvice = advise_capacity(_team(2, 4), FacilityConfig())
-    assert advice.team_size == 6
-    assert advice.supply == 42
-    assert advice.sustainable == 3
+    summary = team_summary(_team(2, 4), floor=3)
+    assert summary.team_size == 6
+    assert summary.sustainable == 3
 
 
-def test_srn_is_excluded_from_the_floor_count() -> None:
+def test_srn_is_excluded_from_the_team_size() -> None:
     team = [Nurse(name="Matron", rank=Rank.SRN), *_team(2, 4)]
-    advice = advise_capacity(team, FacilityConfig())
-    assert advice.team_size == 6  # SRN sits outside coverage (spec section 2)
-    assert advice.supply == 42
+    summary = team_summary(team, floor=3)
+    assert summary.team_size == 6  # SRN sits outside coverage (spec §1)
 
 
-def test_sixteen_nurses_sustain_eight() -> None:
-    advice = advise_capacity(
-        _team(5, 11), FacilityConfig(coverage_target=6, coverage_floor=4)
-    )
-    assert advice.sustainable == 8
-    assert advice.state is CapacityState.OK
+def test_rn_count_reflects_only_rns() -> None:
+    summary = team_summary(_team(5, 11), floor=4)
+    assert summary.rn_count == 5
+    assert summary.team_size == 16
 
 
-def test_state_above_sustainable_with_the_live_find_numbers() -> None:
-    # 6 nurses, target 4, floor 3: demand 56 vs supply 42 -> deficit 14,
-    # estimate 70h (observed live: 71h above standard).
-    advice = advise_capacity(_team(2, 4), FacilityConfig())
-    assert advice.state is CapacityState.ABOVE_SUSTAINABLE
-    assert advice.deficit == 14
-    assert advice.overtime_estimate == 70
+def test_min_team_is_twice_the_floor() -> None:
+    assert team_summary(_team(1, 1), floor=3).min_team == 6
+    assert team_summary(_team(1, 1), floor=2).min_team == 4
 
 
-def test_state_below_floor_names_the_needed_team_size() -> None:
-    # 5 nurses supply 35 < floor 3 x 14 = 42: no target avoids overtime.
-    advice = advise_capacity(_team(2, 3), FacilityConfig())
-    assert advice.state is CapacityState.BELOW_FLOOR
-    assert advice.min_team == 6  # 2 x floor
+def test_empty_team_summary_has_zero_facts() -> None:
+    summary = team_summary([], floor=3)
+    assert summary.team_size == 0
+    assert summary.rn_count == 0
+    assert summary.sustainable == 0
+    assert summary.min_team == 6
 
 
-def test_leave_awareness_drops_the_sustainable_number() -> None:
-    # 8 nurses sustain 4 -- but with two on full-week leave, supply is
-    # 6 x 7 = 42 -> 3 (the design's leave-awareness example).
-    team = _team(3, 5)
+# --- precheck_week: pre-solve refusals (design §6) ---------------------------
+
+
+def test_precheck_passes_a_comfortable_team() -> None:
+    assert precheck_week(_team(3, 3), floor=3, week_start=_WEEK) is None
+
+
+def test_precheck_refuses_a_team_below_min_team() -> None:
+    result = precheck_week(_team(1, 2), floor=3, week_start=_WEEK)
+    assert result is not None
+    assert result.failing_constraint == "H4"
+
+
+def test_precheck_refuses_fewer_than_two_rns() -> None:
+    result = precheck_week(_team(1, 5), floor=3, week_start=_WEEK)
+    assert result is not None
+    assert result.failing_constraint == "H3"
+
+
+def test_precheck_leave_awareness_can_still_refuse() -> None:
+    team = _team(3, 3)
     leave = [
         LeaveEntry(
             nurse_name=name,
@@ -108,50 +91,33 @@ def test_leave_awareness_drops_the_sustainable_number() -> None:
             end=_WEEK + datetime.timedelta(days=6),
             leave_type=LeaveType.ANNUAL,
         )
-        for name in ("RN0", "EN0")
+        for name in ("EN0", "EN1", "EN2")
     ]
-    week_only = advise_capacity(team, FacilityConfig(), _WEEK, (), leave)
-    assert week_only.sustainable == 3
-    assert advise_capacity(team, FacilityConfig()).sustainable == 4
+    result = precheck_week(team, floor=3, week_start=_WEEK, leave=leave)
+    assert result is not None
+    assert result.failing_constraint == "H4"
 
 
-def test_requests_and_leave_on_the_same_day_count_once() -> None:
-    nurse = Nurse(name="RN0", rank=Rank.RN)
+def test_precheck_requests_and_leave_on_the_same_day_count_once() -> None:
+    team = _team(2, 4)
     day = _WEEK + datetime.timedelta(days=2)
-    advice = advise_capacity(
-        [nurse],
-        FacilityConfig(coverage_target=1, coverage_floor=1),
-        _WEEK,
-        [DayOffRequest(nurse_name="RN0", date=day)],
-        [LeaveEntry(nurse_name="RN0", start=day, end=day, leave_type=LeaveType.SICK)],
-    )
-    assert advice.supply == 7  # one off day still fits the standard week
-
-
-def test_dates_outside_the_week_are_ignored() -> None:
-    nurse = Nurse(name="RN0", rank=Rank.RN)
-    advice = advise_capacity(
-        [nurse],
-        FacilityConfig(coverage_target=1, coverage_floor=1),
-        _WEEK,
-        [DayOffRequest(nurse_name="RN0", date=_WEEK - datetime.timedelta(days=1))],
-        [
-            LeaveEntry(
-                nurse_name="RN0",
-                start=_WEEK + datetime.timedelta(days=7),
-                end=_WEEK + datetime.timedelta(days=9),
-                leave_type=LeaveType.ANNUAL,
-            )
+    # A single overlapping off-day should not double-penalise supply.
+    result = precheck_week(
+        team,
+        floor=3,
+        week_start=_WEEK,
+        requests=[DayOffRequest(nurse_name="EN0", date=day)],
+        leave=[
+            LeaveEntry(nurse_name="EN0", start=day, end=day, leave_type=LeaveType.SICK)
         ],
     )
-    assert advice.supply == 7
+    assert result is None
 
 
-def test_off_entries_without_a_week_start_are_rejected() -> None:
+def test_precheck_off_entries_without_a_week_start_are_rejected() -> None:
     with pytest.raises(ValueError):
-        advise_capacity(
-            _team(1, 0),
-            FacilityConfig(),
-            None,
-            [DayOffRequest(nurse_name="RN0", date=_WEEK)],
+        precheck_week(
+            _team(2, 4),
+            floor=3,
+            requests=[DayOffRequest(nurse_name="RN0", date=_WEEK)],
         )

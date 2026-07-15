@@ -4,7 +4,7 @@
 
 import datetime
 
-from engine.config import FacilityConfig
+from engine.config import LegalLimits
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -46,8 +46,10 @@ def test_whole_team_on_leave_is_infeasible(base_nurses: list[Nurse]) -> None:
 def test_single_nurse_facility_is_infeasible() -> None:
     """One nurse cannot cover all seven days — the mandatory rest day leaves a gap."""
     solo = [Nurse("Solo", Rank.RN)]
-    config = FacilityConfig(coverage_floor=1, coverage_target=1)
-    result = solve_week(make_input(solo, config=config))
+    # floor=1 is the documented test-only LegalLimits override (2026-07-14
+    # ruling: the floor is fixed law everywhere else — see conftest.make_input).
+    limits = LegalLimits(coverage_floor=1)
+    result = solve_week(make_input(solo, limits=limits))
     assert isinstance(result, InfeasibleResult)
 
 

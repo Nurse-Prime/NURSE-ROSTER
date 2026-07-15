@@ -4,7 +4,6 @@ generate_warnings() is the single entry point. It derives all advisory messages
 from the solved grid, hours, and coverage data — no solver logic here.
 """
 
-from engine.config import FacilityConfig
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState
 
 # H10 standard week (a free week's workable-days row): 2 full (22h) + 3 half
@@ -23,7 +22,7 @@ def coverage_summary(
     grid: dict[str, list[ShiftState]],
     rn_names: set[str],
     srn_name: str,
-    config: FacilityConfig,
+    floor: int,
 ) -> list[tuple[BlockCoverage, BlockCoverage]]:
     """Per-day (morning, afternoon) staff counts + RN presence from a grid (spec §7).
 
@@ -32,7 +31,9 @@ def coverage_summary(
     it from a stored grid at view time — coverage is derivable, so it is never
     persisted (see ``app.store.StoredRoster``). The SRN sits outside the floor
     count (spec §1); a name no longer in ``rn_names`` (a nurse who has since
-    left) still counts as staff, just not toward RN presence.
+    left) still counts as staff, just not toward RN presence. ``floor`` is the
+    legal staffing minimum (H4, fixed law since the 2026-07-14 standard-week
+    ruling — ``STATUTORY_LIMITS.coverage_floor`` for a real caller).
     """
     coverage: list[tuple[BlockCoverage, BlockCoverage]] = []
     for d in range(NUM_DAYS):
@@ -59,12 +60,12 @@ def coverage_summary(
                 BlockCoverage(
                     staff_count=morning_count,
                     rn_present=morning_rn,
-                    at_floor=morning_count == config.coverage_floor,
+                    at_floor=morning_count == floor,
                 ),
                 BlockCoverage(
                     staff_count=afternoon_count,
                     rn_present=afternoon_rn,
-                    at_floor=afternoon_count == config.coverage_floor,
+                    at_floor=afternoon_count == floor,
                 ),
             )
         )
@@ -75,19 +76,19 @@ def generate_warnings(
     grid: dict[str, list[ShiftState]],
     weekly_hours: dict[str, int],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
-    config: FacilityConfig,
     srn_name: str,
-    rn_names: set[str] | None = None,
+    rn_names: set[str],
 ) -> list[str]:
     """Produce human-readable advisory messages from a solved roster. See spec §7.
 
-    ``rn_names`` defaults to None (treated as empty) so existing positional
-    callers keep compiling until they're updated to pass it (Task 3 of the
-    2026-07-14 standard-week-law plan).
+    ``rn_names`` is required (not defaulted): every caller knows its RN set,
+    and a silently-empty set would suppress the H9 pair warnings without
+    saying so (Task 3 of the 2026-07-14 standard-week-law plan dropped the
+    old ``config`` param and the previous ``None`` default with it).
     """
     warnings: list[str] = []
-    _warn_floor_blocks(warnings, coverage, config)
-    _warn_full_pairs(warnings, grid, rn_names or set())
+    _warn_floor_blocks(warnings, coverage)
+    _warn_full_pairs(warnings, grid, rn_names)
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
@@ -98,13 +99,14 @@ def generate_warnings(
 def _warn_floor_blocks(
     warnings: list[str],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
-    config: FacilityConfig,
 ) -> None:
     """Flag blocks sitting at the legal staffing minimum (spec H4, amended 2026-07-14).
 
     The coverage TARGET is gone (S1 deleted, design 2026-07-14) — there is no
     "below target" to report anymore, only the fact that a block is running at
-    the legal floor (config.coverage_floor, still H4) with zero slack.
+    the legal floor (H4, fixed law) with zero slack. ``coverage`` already
+    carries each block's ``at_floor`` fact (computed against the floor by
+    :func:`coverage_summary`), so this needs no floor value of its own.
     """
     for d, (morning, afternoon) in enumerate(coverage):
         if morning.at_floor:

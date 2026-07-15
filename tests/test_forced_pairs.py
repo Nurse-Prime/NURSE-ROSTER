@@ -6,7 +6,6 @@ minimized structurally by phase A and each realized pair is warned by name.
 
 import datetime
 
-from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterInput, RosterOutput, ShiftState
 from engine.solver import solve_week
 
@@ -21,7 +20,6 @@ def _solve(team: list[Nurse]) -> RosterOutput | object:
             carry_over={},
             requests=[],
             leave=[],
-            config=FacilityConfig(),
         )
     )
 

@@ -6,7 +6,7 @@ and one test proving an impossible input is refused (never silently broken).
 
 import datetime
 
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -149,7 +149,7 @@ def test_h4_every_block_meets_floor(valid_input: RosterInput) -> None:
     """Each block in a valid roster must have at least coverage_floor staff."""
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
-    floor = valid_input.config.coverage_floor
+    floor = valid_input.limits.coverage_floor
     for d, (morning, afternoon) in enumerate(result.coverage):
         assert morning.staff_count >= floor, f"Morning day {d} below floor"
         assert afternoon.staff_count >= floor, f"Afternoon day {d} below floor"
@@ -205,11 +205,12 @@ def test_h5_infeasible_when_coverage_forces_hours_over_cap(
         Nurse(name="RN_1", rank=Rank.RN),
         Nurse(name="RN_2", rank=Rank.RN),
     ]
-    config = FacilityConfig(coverage_floor=1, coverage_target=1)
     # H10 fixes every floor nurse's week at 40h (2 fulls + 3 halves) here; any
-    # cap below that is already violated, regardless of coverage.
-    limits = LegalLimits(weekly_hours_cap=10)
-    roster_input = make_input(tiny_pool, config=config, limits=limits)
+    # cap below that is already violated, regardless of coverage. floor=1 is
+    # the documented test-only LegalLimits override (2026-07-14 ruling: the
+    # floor is fixed law everywhere else — see tests/conftest.py's make_input).
+    limits = LegalLimits(weekly_hours_cap=10, coverage_floor=1)
+    roster_input = make_input(tiny_pool, limits=limits)
     result = solve_week(roster_input)
     assert isinstance(result, InfeasibleResult)
 
@@ -300,9 +301,11 @@ def test_h7_infeasible_when_carry_over_forces_rest_but_no_coverage(
         for n in non_srn_except_rn1
     ]
     carry_over = {**{n.name: 0 for n in base_nurses}, "RN_1": 6}
-    config = FacilityConfig(coverage_floor=1, coverage_target=1)
+    # floor=1 is the documented test-only LegalLimits override (2026-07-14
+    # ruling); see the note on test_h5_infeasible_when_coverage_forces_hours...
+    limits = LegalLimits(coverage_floor=1)
     roster_input = make_input(
-        base_nurses, carry_over=carry_over, leave=leave_all_week, config=config
+        base_nurses, carry_over=carry_over, leave=leave_all_week, limits=limits
     )
     result = solve_week(roster_input)
     assert isinstance(result, InfeasibleResult)

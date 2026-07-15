@@ -17,7 +17,7 @@
 
   {# Coverage at a glance: plain staff counts per block (the engine already
      guaranteed legality when this week was generated — these are facts, not
-     judgements; a block at the configured floor is highlighted for attention). #}
+     judgements; a block at the fixed legal floor is highlighted for attention). #}
   {% if presence %}
     <section class="coverage">
       <h2>{{ t('coverage.heading') }}</h2>
@@ -36,15 +36,6 @@
       </div>
       <p class="muted coverage-note">{{ t('coverage.note') }}</p>
     </section>
-  {% endif %}
-
-  {# Honest paper trail (ruling 2026-07-14): when this week was planned below
-     the standing target (a guided-choice call), say so plainly — the warnings
-     below already judge the week against the planned target, not this one. #}
-  {% if planned_below %}
-    <p class="muted">
-      {{ t('roster.planned_below').format(s=roster.planned_target, t=facility.config.coverage_target) }}
-    </p>
   {% endif %}
 
   {# Advisory warnings (spec §7): recomputed from the stored grid on every view.

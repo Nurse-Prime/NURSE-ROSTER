@@ -58,7 +58,7 @@ def test_h3_an_rn_is_present_in_every_block(roster: RosterOutput) -> None:
 
 def test_h4_floor_is_met_in_every_block(roster: RosterOutput) -> None:
     ri = aranos_input()
-    floor = ri.config.coverage_floor
+    floor = ri.limits.coverage_floor
     srn = _srn_name()
     for d in range(7):
         am = sum(roster.grid[n][d].counts_morning for n in roster.grid if n != srn)

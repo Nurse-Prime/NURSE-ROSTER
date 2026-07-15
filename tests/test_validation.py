@@ -4,7 +4,7 @@ import datetime
 
 import pytest
 
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.model import DayOffRequest, LeaveEntry, LeaveType, Nurse, Rank, RosterInput
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput, validate_input
@@ -73,10 +73,10 @@ def test_carry_over_out_of_range_is_rejected(base_nurses: list[Nurse]) -> None:
         validate_input(make_input(base_nurses, carry_over={"RN_1": 9}))
 
 
-def test_config_target_below_floor_is_rejected(base_nurses: list[Nurse]) -> None:
-    cfg = FacilityConfig(coverage_target=2, coverage_floor=3)
-    with pytest.raises(InvalidRosterInput, match="below coverage_floor"):
-        validate_input(make_input(base_nurses, config=cfg))
+def test_nonsensical_coverage_floor_is_rejected(base_nurses: list[Nurse]) -> None:
+    limits = LegalLimits(coverage_floor=0)
+    with pytest.raises(InvalidRosterInput, match="coverage_floor must be at least 1"):
+        validate_input(make_input(base_nurses, limits=limits))
 
 
 def test_nonsensical_weekly_hours_cap_is_rejected(base_nurses: list[Nurse]) -> None:

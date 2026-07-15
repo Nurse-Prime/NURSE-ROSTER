@@ -8,7 +8,7 @@ import psycopg
 import pytest
 
 from app import store
-from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
+from engine.config import STATUTORY_LIMITS, LegalLimits
 from engine.model import (
     DayOffRequest,
     LeaveEntry,
@@ -123,7 +123,6 @@ def make_input(
     carry_over: dict[str, int] | None = None,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
-    config: FacilityConfig | None = None,
     limits: LegalLimits | None = None,
     prev_saturday_full: dict[str, bool] | None = None,
     sunday_history: dict[str, SundayHistory] | None = None,
@@ -133,7 +132,10 @@ def make_input(
     """Construct a RosterInput with sensible defaults for tests.
 
     limits defaults to the statutory envelope; pass a custom LegalLimits only to
-    exercise the legal rules (H5 hours cap, H7 consecutive days).
+    exercise the legal rules (H5 hours cap, H7 consecutive days) or a lower
+    ``coverage_floor`` for a small-team edge case — the documented test-only
+    override path (2026-07-14 standard-week ruling: the floor is fixed law
+    everywhere else, so this is the only place a test may relax it).
     """
     return RosterInput(
         week_start=week_start,
@@ -141,7 +143,6 @@ def make_input(
         carry_over=carry_over or {n.name: 0 for n in nurses},
         requests=requests or [],
         leave=leave or [],
-        config=config or FacilityConfig(),
         limits=limits or STATUTORY_LIMITS,
         prev_saturday_full=prev_saturday_full or {},
         sunday_history=sunday_history or {},

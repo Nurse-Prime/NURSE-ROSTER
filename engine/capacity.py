@@ -1,4 +1,4 @@
-"""Pre-solve refusal checks, plus advisory team-capacity facts.
+"""Pre-solve refusal checks, plus the read-only team-facts arithmetic.
 
 ``precheck_week`` is the front door (design §6): necessary-condition arithmetic
 that refuses a provably-impossible week before CP-SAT ever runs, with a plain-
@@ -8,56 +8,41 @@ only source of a "definitely possible" answer (or the generic diagnosis when
 a subtler arrangement collision makes an arithmetically-fine week infeasible
 anyway).
 
-The rest of the module is the sustainable-target advisory arithmetic (design
-doc docs/superpowers/specs/2026-07-12-sustainable-target-guidance-design.md) —
-a deliberately simple upper bound that ignores RN mix and day alignment.
-Neither this advisory API nor ``precheck_week`` can make a week legal; the
-solver alone proves that. The web layer must never re-derive these numbers.
+``team_summary`` is the settings-card fact (design §6, 2026-07-14): now that
+the coverage target is gone and the floor is fixed law, there is nothing left
+to advise on — only plain facts about the team to show (size, RN count, what
+it sustains). Neither function can make a week legal; the solver alone proves
+that. The web layer must never re-derive these numbers.
 """
 
 import datetime
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from enum import Enum
 
-from engine.config import FacilityConfig
+from engine.constraints import H10_COUNTS_BY_WORKABLE_DAYS
 from engine.model import DayOffRequest, InfeasibleResult, LeaveEntry, Nurse, Rank
 
 # Best achievable block-presences on a <=40h, rule-respecting week with w
-# workable days, derived from 11f + 6h <= 40, f + h <= w, and no adjacent
-# fulls (H9). Converges to the standard 2F+3H week (S2) at w = 5 — this IS
-# the standard week, generalised to leave-shortened ones (design doc §3).
-_PRESENCES_BY_WORKABLE_DAYS = {0: 0, 1: 2, 2: 3, 3: 5, 4: 6}
-_STANDARD_PRESENCES = 7  # 2 fulls (2 blocks each) + 3 halves
+# workable days (spec H10). Derived from H10's own (fulls, halves) table so
+# the two can never drift apart — precheck_week's soundness rests on this
+# staying in sync with the hard constraint the solver actually enforces
+# (Task 3 review finding, 2026-07-14: this used to be a second literal copy).
+_PRESENCES_BY_WORKABLE_DAYS = {
+    w: 2 * fulls + halves for w, (fulls, halves) in H10_COUNTS_BY_WORKABLE_DAYS.items()
+}
+_STANDARD_PRESENCES = _PRESENCES_BY_WORKABLE_DAYS[7]  # 2 fulls (2 blocks) + 3 halves
 _BLOCKS_PER_WEEK = 14
 _DAYS_PER_WEEK = 7
-# An extra presence beyond the sustainable supply is roughly a half->full
-# upgrade (+5 paid hours). Validated against the live 2026-07-12 find:
-# predicted 70h, observed 71h above standard.
-_OVERTIME_HOURS_PER_EXTRA_PRESENCE = 5
-
-
-class CapacityState(Enum):
-    """How the configured target relates to this week's sustainable supply."""
-
-    OK = "ok"  # target <= sustainable: standard weeks can meet demand
-    ABOVE_SUSTAINABLE = "above_sustainable"  # floor <= sustainable < target
-    BELOW_FLOOR = "below_floor"  # even the floor forces overtime
 
 
 @dataclass(frozen=True)
-class CapacityAdvice:
-    """The numbers the guidance banner needs — all derived, none stored."""
+class TeamSummary:
+    """The read-only team facts the settings card shows (design §6)."""
 
-    team_size: int  # floor nurses (SRN excluded, as in all coverage)
-    supply: int  # achievable standard-week presences this week
-    sustainable: int  # supply // 14 — per-block target without overtime
-    target: int  # the configured demand, echoed for the banner
-    floor: int  # the configured hard minimum (H4), echoed
-    state: CapacityState
-    deficit: int  # presences short of target demand (0 when OK)
-    overtime_estimate: int  # ~ deficit x 5 paid hours across the team
-    min_team: int  # smallest team sustaining the floor: 2 x floor
+    team_size: int  # floor nurses, SRN excluded
+    rn_count: int
+    sustainable: int  # supply // 14 on standard weeks — what full attendance staffs
+    min_team: int  # 2 x floor
 
 
 def precheck_week(
@@ -129,42 +114,19 @@ def precheck_week(
     return None
 
 
-def advise_capacity(
-    nurses: Sequence[Nurse],
-    config: FacilityConfig,
-    week_start: datetime.date | None = None,
-    requests: Iterable[DayOffRequest] = (),
-    leave: Iterable[LeaveEntry] = (),
-) -> CapacityAdvice:
-    """Advise on the target-vs-team fit for one week.
+def team_summary(nurses: Sequence[Nurse], floor: int) -> TeamSummary:
+    """The settings-card facts for a team (design §6): size, RN depth, what it
+    sustains at standard weeks, and the smallest legal team for this floor.
 
-    ``week_start`` is only needed to clip off-day pins to the week; callers
-    with no pins (the settings hint) may omit it for a team-only estimate.
+    Nothing here is advice or a choice — the floor is fixed law, so there is
+    no target to compare against anymore, only what the team's own numbers are.
     """
-    off_by_nurse = _off_days_in_week(week_start, requests, leave)
     floor_nurses = [n for n in nurses if n.rank is not Rank.SRN]
-    supply = sum(
-        _presences(_DAYS_PER_WEEK - len(off_by_nurse.get(n.name, set())))
-        for n in floor_nurses
-    )
-    sustainable = supply // _BLOCKS_PER_WEEK
-    if config.coverage_target <= sustainable:
-        state = CapacityState.OK
-    elif config.coverage_floor <= sustainable:
-        state = CapacityState.ABOVE_SUSTAINABLE
-    else:
-        state = CapacityState.BELOW_FLOOR
-    deficit = max(0, config.coverage_target * _BLOCKS_PER_WEEK - supply)
-    return CapacityAdvice(
+    return TeamSummary(
         team_size=len(floor_nurses),
-        supply=supply,
-        sustainable=sustainable,
-        target=config.coverage_target,
-        floor=config.coverage_floor,
-        state=state,
-        deficit=deficit,
-        overtime_estimate=deficit * _OVERTIME_HOURS_PER_EXTRA_PRESENCE,
-        min_team=2 * config.coverage_floor,  # 7N >= 14 x floor
+        rn_count=sum(1 for n in floor_nurses if n.rank is Rank.RN),
+        sustainable=len(floor_nurses) * _STANDARD_PRESENCES // _BLOCKS_PER_WEEK,
+        min_team=2 * floor,
     )
 
 

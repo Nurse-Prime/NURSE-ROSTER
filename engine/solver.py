@@ -11,7 +11,7 @@ from ortools.sat.python.cp_model_helper import CpSolverStatus
 
 from engine import objective
 from engine.capacity import precheck_week
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.constraints import (
     SCHED_STATES,
     ShiftVars,
@@ -84,7 +84,7 @@ def solve_week(
     # in-charge an escalation-ready message instead of a wasted solve.
     refusal = precheck_week(
         roster_input.nurses,
-        roster_input.config.coverage_floor,
+        roster_input.limits.coverage_floor,
         roster_input.week_start,
         roster_input.requests,
         roster_input.leave,
@@ -109,7 +109,7 @@ def solve_week(
         roster_input.week_start,
     )
     add_h3(model, shift_vars, nurses)
-    add_h4(model, shift_vars, nurses, roster_input.config)
+    add_h4(model, shift_vars, nurses, roster_input.limits)
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
     add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
@@ -158,7 +158,6 @@ def solve_week(
             roster_input.requests,
             roster_input.leave,
             roster_input.carry_over,
-            roster_input.config,
             roster_input.limits,
             roster_input.week_start,
         )
@@ -239,7 +238,6 @@ def _diagnose_infeasibility(
     requests: list[DayOffRequest],
     leave: list[LeaveEntry],
     carry_over: dict[str, int],
-    config: FacilityConfig,
     limits: LegalLimits,
     week_start: datetime.date,
 ) -> InfeasibleResult:
@@ -273,12 +271,12 @@ def _diagnose_infeasibility(
                 failing_day=date,
             )
 
-        if len(available) < config.coverage_floor:
+        if len(available) < limits.coverage_floor:
             return InfeasibleResult(
                 reason=(
                     f"Only {len(available)} nurse(s) available on "
                     f"{date.strftime('%A %d %b %Y')}, but coverage floor is "
-                    f"{config.coverage_floor} — H4 cannot be met."
+                    f"{limits.coverage_floor} — H4 cannot be met."
                 ),
                 failing_constraint="H4",
                 failing_day=date,
@@ -386,7 +384,6 @@ def _extract_solution(
 ) -> RosterOutput:
     """Build a RosterOutput from the solved CP-SAT model."""
     week_start = roster_input.week_start
-    config = roster_input.config
 
     pins = pinned_cells(roster_input.requests, roster_input.leave, nurses, week_start)
     requested_days, leave_days = pins.requested, pins.on_leave
@@ -446,11 +443,11 @@ def _extract_solution(
     # Coverage summary per day — shared with the web's view-time recompute.
     rn_names = {n.name for n in nurses if n.rank == Rank.RN}
     srn_name = srn.name if srn is not None else ""
-    coverage = coverage_summary(grid, rn_names, srn_name, config)
-
-    warnings = generate_warnings(
-        grid, weekly_hours, coverage, config, srn_name, rn_names
+    coverage = coverage_summary(
+        grid, rn_names, srn_name, roster_input.limits.coverage_floor
     )
+
+    warnings = generate_warnings(grid, weekly_hours, coverage, srn_name, rn_names)
 
     return RosterOutput(
         week_start=week_start,

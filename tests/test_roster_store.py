@@ -12,7 +12,6 @@ import datetime
 import pytest
 
 from app import store
-from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 from tests.conftest import OWNER
 
@@ -29,7 +28,7 @@ def conn(conn: store.Connection) -> store.Connection:
     below use as the department (roster unit) id.
     """
     store.save_combined_facility(
-        conn, OWNER, "Aranos HC", FacilityConfig(), [Nurse("A. Martin", Rank.RN)]
+        conn, OWNER, "Aranos HC", [Nurse("A. Martin", Rank.RN)]
     )
     return conn
 
@@ -48,7 +47,7 @@ def _output(week_start: datetime.date, *, streak: int) -> RosterOutput:
 
 def test_save_then_load_round_trips(conn: store.Connection) -> None:
     """A saved roster reloads with identical grid, hours, streak and week."""
-    store.save_roster(conn, 1, _output(_SUN, streak=2), planned_target=4)
+    store.save_roster(conn, 1, _output(_SUN, streak=2))
 
     loaded = store.load_roster(conn, 1, _SUN)
 
@@ -71,7 +70,7 @@ def test_grid_preserves_day_order(conn: store.Connection) -> None:
     ]
     out = _output(_SUN, streak=0)
     out.grid["A. Martin"] = list(distinct)
-    store.save_roster(conn, 1, out, planned_target=4)
+    store.save_roster(conn, 1, out)
 
     assert store.load_roster(conn, 1, _SUN).grid["A. Martin"] == distinct
 
@@ -87,9 +86,9 @@ def test_latest_before_picks_most_recent_earlier_week(
     """Given several weeks, the immediately preceding one is returned."""
     week2 = _SUN + datetime.timedelta(days=7)
     week3 = _SUN + datetime.timedelta(days=14)
-    store.save_roster(conn, 1, _output(_SUN, streak=1), planned_target=4)
-    store.save_roster(conn, 1, _output(week2, streak=4), planned_target=4)
-    store.save_roster(conn, 1, _output(week3, streak=6), planned_target=4)
+    store.save_roster(conn, 1, _output(_SUN, streak=1))
+    store.save_roster(conn, 1, _output(week2, streak=4))
+    store.save_roster(conn, 1, _output(week3, streak=6))
 
     prior = store.load_latest_roster_before(conn, 1, week3)
 
@@ -100,21 +99,21 @@ def test_latest_before_picks_most_recent_earlier_week(
 
 def test_latest_before_is_strictly_earlier(conn: store.Connection) -> None:
     """A roster for the exact week does not count as 'before' it."""
-    store.save_roster(conn, 1, _output(_SUN, streak=3), planned_target=4)
+    store.save_roster(conn, 1, _output(_SUN, streak=3))
     assert store.load_latest_roster_before(conn, 1, _SUN) is None
 
 
 def test_duplicate_week_rejected(conn: store.Connection) -> None:
     """The same facility+week cannot be saved twice — no silent overwrite."""
-    store.save_roster(conn, 1, _output(_SUN, streak=1), planned_target=4)
+    store.save_roster(conn, 1, _output(_SUN, streak=1))
     with pytest.raises(ValueError, match="already exists"):
-        store.save_roster(conn, 1, _output(_SUN, streak=2), planned_target=4)
+        store.save_roster(conn, 1, _output(_SUN, streak=2))
 
 
 def test_save_roster_unknown_facility_raises(conn: store.Connection) -> None:
     """Saving against a missing facility fails clearly, persisting nothing."""
     with pytest.raises(KeyError):
-        store.save_roster(conn, 999, _output(_SUN, streak=0), planned_target=4)
+        store.save_roster(conn, 999, _output(_SUN, streak=0))
 
 
 def test_load_missing_roster_raises(conn: store.Connection) -> None:
@@ -135,7 +134,7 @@ def test_list_roster_weeks_returns_all_weeks_newest_first(
     week2 = _SUN + datetime.timedelta(days=7)
     week3 = _SUN + datetime.timedelta(days=14)
     for week in (_SUN, week3, week2):  # saved out of order on purpose
-        store.save_roster(conn, 1, _output(week, streak=0), planned_target=4)
+        store.save_roster(conn, 1, _output(week, streak=0))
 
     assert store.list_roster_weeks(conn, 1) == [week3, week2, _SUN]
 
@@ -146,7 +145,7 @@ def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> 
     Roster rows are a snapshot keyed by week, with no foreign key to the team —
     so removing the nurse from the current team must not rewrite history (B2).
     """
-    store.save_roster(conn, 1, _output(_SUN, streak=2), planned_target=4)
+    store.save_roster(conn, 1, _output(_SUN, streak=2))
     store.remove_nurse(conn, 1, "A. Martin")
 
     loaded = store.load_roster(conn, 1, _SUN)
@@ -158,10 +157,8 @@ def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> 
 
 
 def test_delete_roster_removes_only_that_week(conn: store.Connection) -> None:
-    store.save_roster(conn, 1, _output(_SUN, streak=5), planned_target=4)
-    store.save_roster(
-        conn, 1, _output(_SUN + datetime.timedelta(days=7), streak=2), planned_target=4
-    )
+    store.save_roster(conn, 1, _output(_SUN, streak=5))
+    store.save_roster(conn, 1, _output(_SUN + datetime.timedelta(days=7), streak=2))
 
     store.delete_roster(conn, 1, _SUN + datetime.timedelta(days=7))
 
@@ -183,7 +180,7 @@ def test_delete_roster_leaves_cold_start_streaks(conn: store.Connection) -> None
     """Deleting the only week must not touch the streaks entered at team setup:
     they are exactly what the redo falls back to."""
     store.set_carry_over_streaks(conn, 1, {"A. Martin": 4})
-    store.save_roster(conn, 1, _output(_SUN, streak=6), planned_target=4)
+    store.save_roster(conn, 1, _output(_SUN, streak=6))
 
     store.delete_roster(conn, 1, _SUN)
 

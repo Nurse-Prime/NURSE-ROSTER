@@ -12,7 +12,7 @@ live in the engine, persistence lives in :mod:`app.store`.
 """
 
 import datetime
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 
 from app import store
 from engine import (
@@ -64,19 +64,17 @@ def generate_week(
     week_start: datetime.date,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
-    target_override: int | None = None,
 ) -> RosterOutput | InfeasibleResult:
     """Generate, persist, and return one week's roster for a department.
 
-    The team and config come from storage (single source of truth); the
-    ``carry_over`` is derived from the most recent earlier stored week. Per-week
-    requests and leave belong to the week being generated, not the department, so
-    the caller supplies them.
-
-    ``target_override`` lowers the coverage demand for THIS week only (the
-    guided choice on the generate page — design doc 2026-07-12): the stored
-    department config is the standing demand and is never mutated here. The
-    caller (web layer) validates the value against the advice's allowed set.
+    The team comes from storage (single source of truth); the ``carry_over``
+    is derived from the most recent earlier stored week. Per-week requests and
+    leave belong to the week being generated, not the department, so the
+    caller supplies them. There is no coverage demand to choose anymore
+    (2026-07-14 standard-week ruling): the floor is fixed law and every nurse
+    works the standard week her workable days allow (H10), so the engine's
+    ``RosterInput`` needs no facility config — only the team and this week's
+    pins.
 
     Returns the engine's result unchanged: a ``RosterOutput`` (which is
     persisted) or an ``InfeasibleResult`` (which is not — there is no legal week
@@ -87,14 +85,6 @@ def generate_week(
     department = store.load_department(conn, department_id)  # KeyError if unknown
     _ensure_week_free(conn, department_id, week_start)
 
-    # The one place the week's effective target is decided (ruling 2026-07-14):
-    # the standing config, unless the guided choice lowered it for this week.
-    effective_target = (
-        department.config.coverage_target
-        if target_override is None
-        else target_override
-    )
-
     seam = _seam_inputs_for(conn, department, week_start)
     roster_input = RosterInput(
         week_start=week_start,
@@ -102,11 +92,6 @@ def generate_week(
         carry_over=seam.carry_over,
         requests=requests or [],
         leave=leave or [],
-        config=(
-            department.config
-            if target_override is None
-            else replace(department.config, coverage_target=target_override)
-        ),
         prev_saturday_full=seam.prev_saturday_full,
         sunday_history=seam.sunday_history,
         prev_weekend_rest=seam.prev_weekend_rest,
@@ -115,7 +100,7 @@ def generate_week(
 
     result = solve_week(roster_input)
     if isinstance(result, RosterOutput):
-        store.save_roster(conn, department_id, result, planned_target=effective_target)
+        store.save_roster(conn, department_id, result)
     return result
 
 

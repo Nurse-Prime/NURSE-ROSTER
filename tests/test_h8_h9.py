@@ -9,7 +9,7 @@ proves the engine refuses rather than bends (the core trust guarantee).
 
 import datetime
 
-from engine.config import FacilityConfig
+from engine.config import LegalLimits
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -210,12 +210,12 @@ def test_s12_small_ward_chains_four_weeks_without_dead_ends() -> None:
     nurses = [Nurse(name=f"RN_{i}", rank=Rank.RN) for i in (1, 2)] + [
         Nurse(name=f"EN_{i}", rank=Rank.EN) for i in (1, 2, 3, 4)
     ]
-    # Target 3 / floor 2: a six-nurse ward cannot sustain target 4 (56
-    # demanded presences vs ~42 supplied) — S1 then works everyone into 6-day
-    # runs and even S12 cannot keep every chained week staffable (the honest
-    # fix for that regime is a two-week solve horizon — a documented future
-    # milestone). Measured at this config: 0/60 chained weeks cornered.
-    config = FacilityConfig(coverage_target=3, coverage_floor=2)
+    # floor=2 (the documented test-only LegalLimits override — the floor is
+    # fixed law of 3 everywhere else since the 2026-07-14 standard-week
+    # ruling). There is no target to chase anymore: H10 is hard, so every
+    # nurse's weekly count is already fixed by her workable days regardless of
+    # coverage demand — only the floor (bodies needed per block) still varies.
+    limits = LegalLimits(coverage_floor=2)
 
     carry: dict[str, int] = {}
     sat_full: dict[str, bool] = {}
@@ -227,7 +227,7 @@ def test_s12_small_ward_chains_four_weeks_without_dead_ends() -> None:
                 week_start=week,
                 carry_over=carry or {n.name: 0 for n in nurses},
                 prev_saturday_full=sat_full,
-                config=config,
+                limits=limits,
             )
         )
         assert isinstance(result, RosterOutput), (

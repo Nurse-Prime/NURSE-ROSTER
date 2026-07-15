@@ -6,7 +6,7 @@ it only catches malformed or self-contradictory input — so a real user sees a 
 explanation instead of a crash, and a mistyped name never silently swallows a day off.
 """
 
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.model import Rank, RosterInput
 
 
@@ -110,26 +110,10 @@ def validate_input(roster_input: RosterInput) -> None:
         elif count < 0:
             problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
 
-    problems.extend(_config_problems(roster_input.config))
     problems.extend(_limits_problems(roster_input.limits))
 
     if problems:
         raise InvalidRosterInput(problems)
-
-
-def _config_problems(config: FacilityConfig) -> list[str]:
-    """Sanity checks on the editable facility coverage numbers."""
-    problems: list[str] = []
-    if config.coverage_floor < 1:
-        problems.append(
-            f"coverage_floor must be at least 1; got {config.coverage_floor}."
-        )
-    if config.coverage_target < config.coverage_floor:
-        problems.append(
-            f"coverage_target ({config.coverage_target}) is below coverage_floor "
-            f"({config.coverage_floor})."
-        )
-    return problems
 
 
 def _limits_problems(limits: LegalLimits) -> list[str]:
@@ -143,5 +127,9 @@ def _limits_problems(limits: LegalLimits) -> list[str]:
         problems.append(
             f"max_consecutive_days must be between 1 and 7; got "
             f"{limits.max_consecutive_days}."
+        )
+    if limits.coverage_floor < 1:
+        problems.append(
+            f"coverage_floor must be at least 1; got {limits.coverage_floor}."
         )
     return problems

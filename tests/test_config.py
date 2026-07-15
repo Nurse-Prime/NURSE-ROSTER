@@ -7,6 +7,7 @@ boot — a deploy can never silently run on the publicly-known dev values.
 
 import pytest
 
+from engine.config import STATUTORY_LIMITS, LegalLimits
 from web import create_app
 
 _REQUIRED = (
@@ -55,3 +56,29 @@ def test_local_run_needs_no_environment(
         monkeypatch.delenv(name, raising=False)
     app = create_app(dsn)
     assert app.config["DATABASE_URL"] == dsn
+
+
+# ---------------------------------------------------------------------------
+# engine.config.LegalLimits — the statutory envelope, including the staffing
+# floor since the 2026-07-14 standard-week ruling (Task 3 of the
+# standard-week-law plan: FacilityConfig is gone, the floor is fixed law).
+# ---------------------------------------------------------------------------
+
+
+def test_legal_limits_default_floor_is_three() -> None:
+    """H4's floor defaults to 3 — the fixed law, not a per-facility setting."""
+    assert LegalLimits().coverage_floor == 3
+
+
+def test_statutory_limits_is_the_plain_default_instance() -> None:
+    """STATUTORY_LIMITS carries every default: nothing weakens the law by default."""
+    assert STATUTORY_LIMITS == LegalLimits()
+    assert STATUTORY_LIMITS.weekly_hours_cap == 60
+    assert STATUTORY_LIMITS.max_consecutive_days == 6
+    assert STATUTORY_LIMITS.coverage_floor == 3
+
+
+def test_legal_limits_floor_is_overridable_for_tests() -> None:
+    """A test may still construct a tighter/looser floor (the documented
+    test-only override path — see tests/conftest.py's make_input)."""
+    assert LegalLimits(coverage_floor=1).coverage_floor == 1

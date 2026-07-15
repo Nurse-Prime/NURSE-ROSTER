@@ -8,7 +8,7 @@ import datetime
 from dataclasses import dataclass, field
 from enum import Enum
 
-from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
+from engine.config import STATUTORY_LIMITS, LegalLimits
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -142,9 +142,12 @@ class RosterInput:
     previous Saturday (0–6).  Only needed for cold-start; the engine
     derives it automatically from week 2 onward (spec §10).
 
-    config holds the editable facility settings; limits holds the fixed legal
-    envelope and defaults to STATUTORY_LIMITS — real callers never override it,
-    so the law applies automatically (see engine.config.LegalLimits).
+    limits holds the fixed legal envelope (including the staffing floor,
+    H4) and defaults to STATUTORY_LIMITS — real callers never override it,
+    so the law applies automatically (see engine.config.LegalLimits). There
+    is no per-facility "config" left: the 2026-07-14 standard-week ruling
+    removed the configurable coverage target, and the floor is now fixed
+    law rather than a per-facility setting.
     """
 
     week_start: datetime.date
@@ -152,7 +155,6 @@ class RosterInput:
     carry_over: dict[str, int]
     requests: list[DayOffRequest]
     leave: list[LeaveEntry]
-    config: FacilityConfig
     limits: LegalLimits = STATUTORY_LIMITS
     # True per nurse when the previous Saturday was a 7-7 — the H9 seam input.
     # Derived from the stored prior week from week 2 onward; an absent name means
@@ -180,7 +182,7 @@ class BlockCoverage:
 
     staff_count: int
     rn_present: bool  # at least one RN on this block — the H3 guarantee
-    at_floor: bool  # True when staff_count equals config.coverage_floor — a warning
+    at_floor: bool  # True when staff_count equals limits.coverage_floor — a warning
 
 
 @dataclass

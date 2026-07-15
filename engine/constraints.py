@@ -10,7 +10,7 @@ import datetime
 
 from ortools.sat.python import cp_model
 
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.model import NUM_DAYS, DayOffRequest, LeaveEntry, Nurse, Rank, ShiftState
 from engine.pins import pinned_cells
 
@@ -94,9 +94,14 @@ def add_h4(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
-    config: FacilityConfig,
+    limits: LegalLimits,
 ) -> None:
-    """H4: at least config.coverage_floor staff per block, every day."""
+    """H4: at least limits.coverage_floor staff per block, every day.
+
+    The floor is fixed law (2026-07-14 standard-week ruling) — there is no
+    configurable demand above it, so this reads straight from the statutory
+    envelope instead of a per-facility setting (spec H4).
+    """
     num_nurses = len(nurses)
     for d in range(NUM_DAYS):
         model.add(
@@ -105,7 +110,7 @@ def add_h4(
                 for n in range(num_nurses)
                 for s in (ShiftState.AM, ShiftState.FULL)
             )
-            >= config.coverage_floor
+            >= limits.coverage_floor
         )
         model.add(
             sum(
@@ -113,7 +118,7 @@ def add_h4(
                 for n in range(num_nurses)
                 for s in (ShiftState.PM, ShiftState.FULL)
             )
-            >= config.coverage_floor
+            >= limits.coverage_floor
         )
 
 

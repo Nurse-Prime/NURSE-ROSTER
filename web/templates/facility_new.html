@@ -54,50 +54,9 @@
       </label>
     </fieldset>
 
-    <div id="coverage-fields">
-      <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
-      <p class="muted">{{ t('new_facility.legal_note') }}</p>
-      <label class="field">
-        <span class="field-label">{{ t('field.aim_for') }}</span>
-        <input
-          type="number"
-          name="target"
-          value="{{ target or 4 }}"
-          min="0"
-          inputmode="numeric"
-        />
-      </label>
-      <label class="field">
-        <span class="field-label">{{ t('field.at_least') }}</span>
-        <input
-          type="number"
-          name="floor"
-          value="{{ floor or 3 }}"
-          min="0"
-          inputmode="numeric"
-        />
-      </label>
-    </div>
-
     <div class="action-bar">
       <a class="btn btn-secondary" href="{{ url_for('pages.home') }}">{{ t('action.cancel') }}</a>
       <button type="submit" class="btn btn-primary">{{ t('action.create_facility') }}</button>
     </div>
   </form>
-
-  {# Progressive disclosure: coverage is set here only for a combined roster; a
-     departmental facility sets it per department. Degrades gracefully — with no
-     JS the fields stay visible and the departmental path simply ignores them. #}
-  <script>
-    (function () {
-      var box = document.getElementById("coverage-fields");
-      var radios = document.querySelectorAll('input[name="kind"]');
-      function sync() {
-        var sel = document.querySelector('input[name="kind"]:checked');
-        box.hidden = !(sel && sel.value === "combined");
-      }
-      radios.forEach(function (r) { r.addEventListener("change", sync); });
-      sync();
-    })();
-  </script>
 {% endblock %}

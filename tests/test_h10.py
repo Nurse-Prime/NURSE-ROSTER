@@ -8,7 +8,6 @@ week, pro-rated by the H10 table when pins/leave shorten it. No week exceeds
 import datetime
 from collections.abc import Sequence
 
-from engine.config import FacilityConfig
 from engine.model import (
     DayOffRequest,
     LeaveEntry,
@@ -47,7 +46,6 @@ def _solve(
             carry_over={},
             requests=list(requests),
             leave=list(leave),
-            config=FacilityConfig(),
         )
     )
     assert isinstance(result, RosterOutput), getattr(result, "reason", result)

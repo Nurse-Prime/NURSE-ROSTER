@@ -7,7 +7,7 @@ and no SQL live here. Run it with ``python -m app`` (see ``app/__main__.py``).
 Commands::
 
     init-dev-owner
-    add-facility NAME [--target --floor]
+    add-facility NAME
     add-nurse FACILITY NAME --rank {SRN,RN,EN} [--no-midwife]
     remove-nurse FACILITY NAME
     rename-nurse FACILITY OLD_NAME NEW_NAME
@@ -42,7 +42,6 @@ import psycopg
 from app import service, store
 from engine import (
     DayOffRequest,
-    FacilityConfig,
     InvalidRosterInput,
     LeaveEntry,
     LeaveType,
@@ -142,14 +141,14 @@ def _cmd_init_dev_owner(conn: store.Connection) -> int:
 
 def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
     name: str = args.name
-    # Only the editable coverage settings are accepted here. The legal envelope
-    # (hours cap, max consecutive days) is fixed law — not a flag a user can set,
-    # so it is supplied by the engine's STATUTORY_LIMITS (build-plan B1).
-    config = FacilityConfig(coverage_target=args.target, coverage_floor=args.floor)
+    # There is nothing to configure here anymore (2026-07-14 standard-week
+    # ruling): the legal envelope, including the staffing floor, is fixed law
+    # supplied by the engine's STATUTORY_LIMITS — not a flag a user can set
+    # (build-plan B1).
     # A CLI-created facility is a clinic (combined): the facility and its single
     # department are created together. Departmental facilities are a web feature.
     facility_id, _department_id = store.save_combined_facility(
-        conn, args.owner, name, config, []
+        conn, args.owner, name, []
     )
     print(
         f"Created facility {name!r} (id {facility_id}). "
@@ -381,8 +380,6 @@ def _build_parser() -> argparse.ArgumentParser:
 
     p_facility = sub.add_parser("add-facility", help="create a facility")
     p_facility.add_argument("name")
-    p_facility.add_argument("--target", type=int, default=4, help="coverage target")
-    p_facility.add_argument("--floor", type=int, default=3, help="coverage floor")
 
     p_nurse = sub.add_parser("add-nurse", help="add a nurse to a facility")
     p_nurse.add_argument("facility")

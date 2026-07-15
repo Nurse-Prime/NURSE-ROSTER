@@ -14,7 +14,7 @@ import datetime
 import json
 import uuid
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -35,10 +35,8 @@ from flask.typing import ResponseReturnValue
 
 from app import service, store
 from engine import (
-    CapacityAdvice,
-    CapacityState,
+    STATUTORY_LIMITS,
     DayOffRequest,
-    FacilityConfig,
     InvalidRosterInput,
     LeaveEntry,
     LeaveType,
@@ -46,9 +44,9 @@ from engine import (
     Rank,
     RosterOutput,
     SolverTimedOut,
-    advise_capacity,
     coverage_summary,
     generate_warnings,
+    team_summary,
 )
 from web import auth, directory, i18n
 from web.db import get_connection
@@ -69,7 +67,7 @@ class ResolvedUnit:
     they can build correct links without branching on facility kind:
     ``.url_kwargs`` yields the flat ``{"name": …}`` for a combined facility and the
     nested ``{"name": …, "department": …}`` for a departmental one. The roster-unit
-    fields templates already use (``id``/``name``/``config``/``nurses``) delegate to
+    fields templates already use (``id``/``name``/``nurses``) delegate to
     the department, so existing templates keep working unchanged — only their
     ``url_for`` calls switch to ``**facility.url_kwargs``. ``.parent`` exposes the
     building itself, whose id is the one :func:`store.delete_facility` needs.
@@ -85,10 +83,6 @@ class ResolvedUnit:
     @property
     def name(self) -> str:
         return self.department.name
-
-    @property
-    def config(self) -> FacilityConfig:
-        return self.department.config
 
     @property
     def nurses(self) -> list[Nurse]:
@@ -291,7 +285,7 @@ def facility(name: str, department: str | None = None) -> str:
             if latest is not None
             else []
         ),
-        floor=dept.config.coverage_floor,
+        floor=STATUTORY_LIMITS.coverage_floor,
         next_week=_default_week(conn, dept.id),
     )
 
@@ -337,12 +331,9 @@ def roster(name: str, week: str, department: str | None = None) -> str:
     # existed get them too, and the display can never disagree with the grid.
     rn_names = {n.name for n in fac.nurses if n.rank == Rank.RN}
     srn_name = next((n.name for n in fac.nurses if n.rank == Rank.SRN), "")
-    # Judge the week against the target it was PLANNED at (ruling 2026-07-14):
-    # the guided choice may have lowered the demand for this week, and warning
-    # the in-charge for following the recommendation is a silent lie. The
-    # floor (and everything else) still comes from the standing config.
-    effective_config = replace(fac.config, coverage_target=stored.planned_target)
-    coverage = coverage_summary(stored.grid, rn_names, srn_name, effective_config)
+    coverage = coverage_summary(
+        stored.grid, rn_names, srn_name, STATUTORY_LIMITS.coverage_floor
+    )
     return render_template(
         "roster.html",
         facility=fac,
@@ -354,10 +345,9 @@ def roster(name: str, week: str, department: str | None = None) -> str:
         rows=roster_rows(stored.grid, stored.weekly_hours, fac.nurses),
         legend=legend(),
         presence=day_presence(stored.grid),
-        floor=fac.config.coverage_floor,
-        planned_below=stored.planned_target < fac.config.coverage_target,
+        floor=STATUTORY_LIMITS.coverage_floor,
         warnings=generate_warnings(
-            stored.grid, stored.weekly_hours, coverage, effective_config, srn_name
+            stored.grid, stored.weekly_hours, coverage, srn_name, rn_names
         ),
     )
 
@@ -413,57 +403,8 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
         week = _parse_week_or_404(request.form.get("week", ""))
         requests, leave = _parse_off_entries(request.form.getlist("off"))
 
-        advice = _capacity_advice(fac, week, requests, leave)  # leave-aware
-        raw_choice = request.form.get("target_choice")
-        if raw_choice is not None:
-            try:
-                choice = int(raw_choice)
-            except ValueError:
-                abort(400, "malformed target choice")
-        else:
-            choice = None
-        configured = fac.config.coverage_target
-        if not advice.team_size:
-            # Empty team = onboarding state (department created, no nurses
-            # added yet), not a stressed week — the engine's own validation
-            # error owns this message, not capacity advice, so the
-            # guided-choice protocol is bypassed entirely (mirrors the
-            # `if advice.team_size` guard in the settings route and template).
-            effective = configured
-        elif advice.state is CapacityState.OK:
-            # Overtime-free at the configured demand; a stale lower choice
-            # (banner numbers changed after entries were edited) is safely
-            # superseded — generating at the configured target costs nothing.
-            effective = configured
-        else:
-            allowed = (
-                {advice.sustainable, configured}
-                if advice.state is CapacityState.ABOVE_SUSTAINABLE
-                else {configured}
-            )
-            if choice not in allowed:
-                # First submit from a stale page, or tampering: show the
-                # leave-aware numbers and let her choose — never pick silently.
-                return render_template(
-                    "generate.html",
-                    **_generate_context(
-                        fac,
-                        week,
-                        advice=advice,
-                        off_map=_off_map(request.form.getlist("off")),
-                    ),
-                )
-            effective = choice
-
         try:
-            result = service.generate_week(
-                conn,
-                fac.id,
-                week,
-                requests,
-                leave,
-                target_override=None if effective == configured else effective,
-            )
+            result = service.generate_week(conn, fac.id, week, requests, leave)
         except store.RosterExistsError:  # this week is already generated
             return render_template(
                 "generate.html", **_generate_context(fac, week, already_exists=True)
@@ -482,7 +423,7 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
             )
         except (InvalidRosterInput, SolverTimedOut) as exc:
             # InvalidRosterInput is a ValueError too, so it MUST be caught here and
-            # not above — otherwise a real validation error (e.g. a bad config) is
+            # not above — otherwise a real validation error (e.g. a bad input) is
             # mis-shown to the nurse as "this week is already done".
             return render_template(
                 "generate.html", **_generate_context(fac, week, error=str(exc))
@@ -490,7 +431,7 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
         if isinstance(result, RosterOutput):
             # Audit only the path that actually persisted a roster (§8 [T2]); an
             # infeasible week or an already-generated one saved nothing.
-            _audit("roster.generate", fac.id, week, planned_target=effective)
+            _audit("roster.generate", fac.id, week)
             if result.quality_note:
                 # About the solve run, not the roster — not derivable from the
                 # stored grid, so it must ride the redirect or be lost (spec §7).
@@ -747,11 +688,12 @@ def facility_new() -> ResponseReturnValue:
     """Create a facility, then go to its page.
 
     The user chooses how it is rostered: **One combined roster** (a clinic — the
-    facility and its single department are created together, and coverage is set
-    here) or **Separate departments** (a hospital — the facility is created empty
-    and its departments, each with their own coverage + team, are added next). The
-    legal limits are fixed in code and have no field here — no path can store a
-    weakened law (B1).
+    facility and its single department are created together) or **Separate
+    departments** (a hospital — the facility is created empty and its
+    departments, each with their own team, are added next). There is nothing
+    to configure here since the 2026-07-14 standard-week ruling — the legal
+    limits, including the staffing floor, are fixed in code and have no field
+    (B1).
     """
     if request.method != "POST":
         return render_template(
@@ -760,8 +702,6 @@ def facility_new() -> ResponseReturnValue:
 
     name = request.form.get("name", "").strip()
     kind = request.form.get("kind", store.FACILITY_KIND_COMBINED)
-    target = request.form.get("target", "").strip()
-    floor = request.form.get("floor", "").strip()
 
     def reshow(error: str) -> str:
         """Re-render the form with an error and the values the user typed.
@@ -774,8 +714,6 @@ def facility_new() -> ResponseReturnValue:
             error=error,
             name=name,
             kind=kind,
-            target=target,
-            floor=floor,
             directory=directory.all_facilities(),
         )
 
@@ -793,11 +731,8 @@ def facility_new() -> ResponseReturnValue:
             )
         else:
             # A clinic: the facility and its single department, created together.
-            config, error = _parse_coverage(target, floor)
-            if config is None:
-                return reshow(error or "")
             facility_id, _department_id = store.save_combined_facility(
-                get_connection(), _owner(), name, config, []
+                get_connection(), _owner(), name, []
             )
     except ValueError as exc:  # duplicate facility name / unknown owner
         return reshow(str(exc))
@@ -813,9 +748,9 @@ def department_new(name: str) -> ResponseReturnValue:
 
     Only a departmental facility has departments to add; a combined facility *is*
     its single department, so this 404s there (turning a clinic into departments is
-    a separate, later feature). Collects the department name and its own coverage
-    settings; the legal limits are fixed in code and have no field, mirroring
-    facility_new (B1).
+    a separate, later feature). Collects only the department name — the legal
+    limits, including the staffing floor, are fixed in code and have no field,
+    mirroring facility_new (B1).
     """
     conn = get_connection()
     facility_row = _load_facility_or_404(name)
@@ -826,8 +761,6 @@ def department_new(name: str) -> ResponseReturnValue:
         return render_template("department_new.html", facility=facility_row)
 
     dept_name = request.form.get("name", "").strip()
-    target = request.form.get("target", "").strip()
-    floor = request.form.get("floor", "").strip()
 
     def reshow(error: str) -> str:
         return render_template(
@@ -835,19 +768,12 @@ def department_new(name: str) -> ResponseReturnValue:
             facility=facility_row,
             error=error,
             name=dept_name,
-            target=target,
-            floor=floor,
         )
 
     if not dept_name:
         return reshow(i18n.translate("error.enter_department_name", g.lang))
-    config, error = _parse_coverage(target, floor)
-    if config is None:
-        return reshow(error or "")
     try:
-        department_id = store.save_department(
-            conn, facility_row.id, dept_name, config, []
-        )
+        department_id = store.save_department(conn, facility_row.id, dept_name, [])
     except ValueError as exc:  # duplicate department name in this facility
         return reshow(str(exc))
     _audit("department.create", department_id)
@@ -855,68 +781,16 @@ def department_new(name: str) -> ResponseReturnValue:
     return redirect(url_for("pages.facility", name=facility_row.name))
 
 
-@bp.route("/facility/<name>/settings", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/settings", methods=["GET", "POST"])
-def settings(name: str, department: str | None = None) -> ResponseReturnValue:
-    """Edit a facility's coverage settings (target + floor).
-
-    Only the editable coverage numbers live here. The legal envelope (hour cap,
-    max consecutive days) is fixed in code and has no field — there is deliberately
-    no settings path that can store a weakened law (B1), mirroring facility_new.
-    """
+@bp.route("/facility/<name>/settings")
+@bp.route("/facility/<name>/d/<department>/settings")
+def settings(name: str, department: str | None = None) -> str:
+    """The department's standing facts — all read-only since the 2026-07-14
+    standard-week ruling. The legal envelope is fixed in code; staffing per
+    shift follows team size (everyone works the standard 40h week), so there
+    is deliberately nothing to edit here (design §6)."""
     fac = _resolve_department_or_404(name, department)
-    if request.method != "POST":
-        advice = advise_capacity(fac.nurses, fac.config)
-        capacity_hint = (
-            i18n.translate("settings.capacity_hint", g.lang).format(
-                n=advice.team_size, s=advice.sustainable
-            )
-            if advice.team_size
-            else None
-        )
-        return render_template(
-            "settings.html",
-            facility=fac,
-            target=fac.config.coverage_target,
-            floor=fac.config.coverage_floor,
-            capacity_hint=capacity_hint,
-        )
-
-    target = request.form.get("target", "").strip()
-    floor = request.form.get("floor", "").strip()
-    config, error = _parse_coverage(target, floor)
-    if config is None:
-        return render_template(
-            "settings.html",
-            facility=fac,
-            error=error,
-            target=target,
-            floor=floor,
-        )
-    store.update_department_config(get_connection(), fac.id, config)
-    _audit("facility.config_update", fac.id)
-    flash(i18n.translate("flash.settings_saved", g.lang), "success")
-    return redirect(_unit_url("pages.facility", fac))
-
-
-def _parse_coverage(
-    target: str, floor: str
-) -> tuple[FacilityConfig | None, str | None]:
-    """Validate the editable coverage settings, the one place those rules live.
-
-    Returns ``(config, None)`` when valid, or ``(None, error_message)`` — the floor
-    must be a whole number ≥ 1 and never exceed the target. Used by both facility
-    creation and the settings screen so the rule has a single source of truth.
-    """
-    try:
-        target_n, floor_n = int(target), int(floor)
-    except ValueError:
-        return None, i18n.translate("error.numbers_whole", g.lang)
-    if floor_n < 1:
-        return None, i18n.translate("error.floor_min", g.lang)
-    if floor_n > target_n:
-        return None, i18n.translate("error.floor_gt_target", g.lang)
-    return FacilityConfig(coverage_target=target_n, coverage_floor=floor_n), None
+    summary = team_summary(fac.nurses, STATUTORY_LIMITS.coverage_floor)
+    return render_template("settings.html", facility=fac, summary=summary)
 
 
 @bp.route("/facility/<name>/delete", methods=["GET", "POST"])
@@ -1206,19 +1080,6 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
     return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
 
 
-def _capacity_advice(
-    facility: ResolvedUnit,
-    week: datetime.date,
-    requests: list[DayOffRequest] | None = None,
-    leave: list[LeaveEntry] | None = None,
-) -> CapacityAdvice:
-    """The target-vs-team advice for one week (engine owns the arithmetic —
-    design doc 2026-07-12; the web layer never re-derives these numbers)."""
-    return advise_capacity(
-        facility.nurses, facility.config, week, requests or [], leave or []
-    )
-
-
 def _generate_context(
     facility: ResolvedUnit, week: datetime.date, **extra: object
 ) -> dict[str, object]:
@@ -1233,7 +1094,6 @@ def _generate_context(
         )
         for i in range(len(day_names))
     ]
-    extra.setdefault("advice", _capacity_advice(facility, week))
     return {
         "facility": facility,
         "week": week,
@@ -1282,25 +1142,6 @@ def _parse_off_entries(
     return requests, leave
 
 
-def _off_map(values: list[str]) -> dict[str, tuple[str, str]]:
-    """The submitted ``off`` values keyed for template rehydration:
-    ``"name|iso" -> (state, leave_type)`` — so a re-rendered form (the guided
-    choice's confirm step) repaints exactly what the nurse had marked."""
-    off_map: dict[str, tuple[str, str]] = {}
-    for value in values:
-        parts = value.split("|")
-        if len(parts) != 3:
-            abort(400, "malformed day-off selection")
-        name, iso, kind = parts
-        if kind == "requested":
-            off_map[f"{name}|{iso}"] = ("requested", "")
-        elif kind.startswith("leave:"):
-            off_map[f"{name}|{iso}"] = ("leave", kind.split(":", 1)[1])
-        else:
-            abort(400, "unknown day-off kind")
-    return off_map
-
-
 def _owner() -> uuid.UUID:
     """The signed-in account every query is scoped to.
 
@@ -1317,23 +1158,19 @@ def _audit(
     action: str,
     facility_id: int,
     week: datetime.date | None = None,
-    planned_target: int | None = None,
 ) -> None:
     """Emit a structured audit event for a successful mutation (§8 [T2]).
 
     A single funnel so every audited write logs the same shape: the acting owner
     (from :func:`_owner`), the facility id, the action verb, and the week when
     relevant — identifiers only, never a nurse name or facility name. Log-based
-    for now; a DB-backed audit table is a deliberate follow-up. ``planned_target``
-    is set only on ``"roster.generate"`` — the target the guided choice actually
-    used (ruling 2026-07-14).
+    for now; a DB-backed audit table is a deliberate follow-up.
     """
     log_audit(
         action=action,
         owner_id=_owner(),
         facility_id=facility_id,
         week=week.isoformat() if week is not None else None,
-        planned_target=planned_target,
     )
 
 
