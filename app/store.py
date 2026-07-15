@@ -1,10 +1,10 @@
 """PostgreSQL persistence for facilities, their departments, and teams (build-plan P2).
 
 This is the lowest layer of the application package: it turns engine domain
-objects (:class:`~engine.model.Nurse`, :class:`~engine.config.FacilityConfig`)
-into rows and back, and knows nothing about *how* a roster is generated. The
-engine never imports this module — dependencies point one way only (data model
--> engine -> application), so the rules stay testable in isolation.
+objects (:class:`~engine.model.Nurse`) into rows and back, and knows nothing
+about *how* a roster is generated. The engine never imports this module —
+dependencies point one way only (data model -> engine -> application), so the
+rules stay testable in isolation.
 
 Storage is **Supabase Postgres** via psycopg. The schema is owned by the SQL
 migrations in ``supabase/migrations/`` — :func:`connect` *verifies* the tables
@@ -13,11 +13,13 @@ source of truth for the schema, and the store can't drift from the migration).
 
 **The hierarchy (departments spec, 2026-07-09):** a **facility** is the
 building/organisation an owner runs; it *contains* one or more **departments**,
-and a department is the roster unit — one team, one coverage config, one stream
-of weeks. A ``combined`` facility (a clinic) has a single implicit department;
+and a department is the roster unit — one team, one stream of weeks (coverage
+is fixed law since the 2026-07-14 standard-week ruling — nothing left to
+configure per department). A ``combined`` facility (a clinic) has a single
+implicit department;
 a ``departmental`` facility (a hospital) has several the in-charge rosters
 separately. Everything below the facility (nurses, rosters) hangs off a
-**department**; the engine still receives just one department's team + config.
+**department**; the engine still receives just one department's team.
 
 Multi-tenancy (P1 schema): every facility belongs to an **owner**
 (``auth.users.id``) and facility names are unique *per owner*, so the
@@ -39,7 +41,6 @@ from typing import Any, TypeAlias
 
 import psycopg
 
-from engine.config import FacilityConfig
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 
 # The connection type every layer above annotates with. Aliased here so the
@@ -83,18 +84,19 @@ class RosterExistsError(ValueError):
 
 @dataclass(frozen=True)
 class StoredDepartment:
-    """A department (roster unit) as it lives in the database: config plus team.
+    """A department (roster unit) as it lives in the database: name plus team.
 
     ``id`` is the database key; callers pass it back to load or extend the
     department. ``facility_id`` names the parent facility it belongs to.
-    ``config`` and ``nurses`` are plain engine types, so a caller can build a
-    ``RosterInput`` from a StoredDepartment without touching this module.
+    ``nurses`` is a plain engine type, so a caller can build a ``RosterInput``
+    from a StoredDepartment without touching this module. There is no coverage
+    config anymore (2026-07-14 standard-week ruling): the floor is fixed law,
+    not a per-department setting.
     """
 
     id: int
     facility_id: int
     name: str
-    config: FacilityConfig
     nurses: list[Nurse]
 
 
@@ -120,9 +122,10 @@ class StoredRoster:
     Deliberately leaner than :class:`~engine.model.RosterOutput` — coverage and
     warnings are advisory/derivable and are not stored, so this type never
     pretends to carry data it doesn't have. ``ending_streak`` is the field the
-    following week reads back as its ``carry_over``. ``planned_target`` is the
-    coverage target this week was actually planned at — the standing department
-    target, or the guided choice's lower one-week override (ruling 2026-07-14).
+    following week reads back as its ``carry_over``. ``planned_target`` is a
+    legacy field: the per-week target choice was retired by the 2026-07-14
+    standard-week ruling (the floor is fixed law now); it is kept only so old
+    weeks' history export honestly, and every new week records the fixed floor.
     """
 
     week_start: datetime.date
@@ -226,7 +229,6 @@ def save_department(
     conn: Connection,
     facility_id: int,
     name: str,
-    config: FacilityConfig,
     nurses: list[Nurse],
 ) -> int:
     """Insert a department and its whole team under a facility, in one transaction.
@@ -239,14 +241,13 @@ def save_department(
     try:
         with conn.transaction():
             cursor = conn.execute(
+                # coverage_target/coverage_floor are legacy columns — unread
+                # since the 2026-07-14 standard-week ruling (floor is law:
+                # LegalLimits.coverage_floor). Kept with their old defaults
+                # until a later housekeeping migration drops them.
                 "INSERT INTO department (facility_id, name, coverage_target, "
-                "coverage_floor) VALUES (%s, %s, %s, %s) RETURNING id",
-                (
-                    facility_id,
-                    name,
-                    config.coverage_target,
-                    config.coverage_floor,
-                ),
+                "coverage_floor) VALUES (%s, %s, 4, 3) RETURNING id",
+                (facility_id, name),
             )
             department_id = _returned_id(cursor)
             _insert_nurses(conn, department_id, nurses)
@@ -261,7 +262,6 @@ def save_combined_facility(
     conn: Connection,
     owner_id: uuid.UUID,
     name: str,
-    config: FacilityConfig,
     nurses: list[Nurse],
 ) -> tuple[int, int]:
     """Create a clinic: a ``combined`` facility plus its single department, atomically.
@@ -278,29 +278,10 @@ def save_combined_facility(
             facility_id = save_facility(
                 conn, owner_id, name, kind=FACILITY_KIND_COMBINED
             )
-            department_id = save_department(conn, facility_id, name, config, nurses)
+            department_id = save_department(conn, facility_id, name, nurses)
     except psycopg.errors.UniqueViolation as exc:  # pragma: no cover - inner maps it
         raise ValueError(_unique_message(name, exc)) from exc
     return facility_id, department_id
-
-
-def update_department_config(
-    conn: Connection, department_id: int, config: FacilityConfig
-) -> None:
-    """Update a department's editable coverage settings (target + floor).
-
-    Only the two coverage columns exist to change — the legal envelope is never a
-    stored column (see the migration's B1 note), so there is structurally no way
-    for this (or any settings screen) to weaken the law. Raises ``KeyError`` if the
-    department is unknown.
-    """
-    cursor = conn.execute(
-        "UPDATE department SET coverage_target = %s, coverage_floor = %s "
-        "WHERE id = %s",
-        (config.coverage_target, config.coverage_floor, department_id),
-    )
-    if cursor.rowcount == 0:
-        raise KeyError(f"no department with id {department_id}")
 
 
 def delete_facility(conn: Connection, owner_id: uuid.UUID, facility_id: int) -> None:
@@ -507,15 +488,8 @@ def rename_nurse(
         ) from exc
 
 
-def save_roster(
-    conn: Connection, department_id: int, output: RosterOutput, planned_target: int
-) -> int:
+def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> int:
     """Persist a generated week for a department; return the new roster id.
-
-    ``planned_target`` is the coverage target this week was actually planned at
-    (the caller's job to decide — see :func:`app.service.generate_week`); it is
-    never derived here, so the store stays a dumb recorder of what it's told
-    (ruling 2026-07-14).
 
     Raises ``KeyError`` if the department is unknown, or ``RosterExistsError`` if a
     roster for that week already exists — we never silently overwrite an approved
@@ -527,9 +501,12 @@ def save_roster(
     try:
         with conn.transaction():
             cursor = conn.execute(
+                # planned_target is a legacy column: the per-week target choice
+                # was retired 2026-07-14 (standard-week ruling). New weeks
+                # record the fixed floor so the NOT NULL history stays honest.
                 "INSERT INTO roster (department_id, week_start, planned_target) "
-                "VALUES (%s, %s, %s) RETURNING id",
-                (department_id, output.week_start, planned_target),
+                "VALUES (%s, %s, 3) RETURNING id",
+                (department_id, output.week_start),
             )
             roster_id = _returned_id(cursor)
             with conn.cursor() as cur:
@@ -605,8 +582,7 @@ def load_facility_by_name(
 def load_department(conn: Connection, department_id: int) -> StoredDepartment:
     """Load a department and its team by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, facility_id, name, coverage_target, coverage_floor "
-        "FROM department WHERE id = %s",
+        "SELECT id, facility_id, name FROM department WHERE id = %s",
         (department_id,),
     ).fetchone()
     if row is None:
@@ -773,8 +749,6 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
             departments.append(
                 {
                     "name": department.name,
-                    "coverage_target": department.config.coverage_target,
-                    "coverage_floor": department.config.coverage_floor,
                     "nurses": [
                         {
                             "name": nurse.name,
@@ -848,15 +822,10 @@ def _insert_nurses(conn: Connection, department_id: int, nurses: list[Nurse]) ->
 def _row_to_department(conn: Connection, row: tuple[Any, ...]) -> StoredDepartment:
     """Build a StoredDepartment from a department row, fetching its nurses."""
     department_id = _as_int(row[0])
-    config = FacilityConfig(
-        coverage_target=_as_int(row[3]),
-        coverage_floor=_as_int(row[4]),
-    )
     return StoredDepartment(
         id=department_id,
         facility_id=_as_int(row[1]),
         name=_as_str(row[2]),
-        config=config,
         nurses=_load_nurses(conn, department_id),
     )
 

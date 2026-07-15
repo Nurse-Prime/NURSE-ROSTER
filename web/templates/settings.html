@@ -10,34 +10,13 @@
   <h1>{{ t('settings.title') }}</h1>
   <p class="muted">{{ unit_name(facility) }}</p>
 
-  {% if error %}
-    <div class="banner-warn">
-      <span class="ico">{{ icon("alert", 22) }}</span>
-      <span>{{ error }}</span>
-    </div>
-  {% endif %}
-
-  <form class="form" method="post" action="{{ url_for('pages.settings', **facility.url_kwargs) }}">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-
-    <p class="section-head">{{ t('new_facility.staff_per_shift') }}</p>
+  {# Read-only since the 2026-07-14 standard-week ruling: the legal envelope is
+     fixed in code and staffing per shift follows team size, so there is
+     nothing left to edit here — only the standing facts (design §6). #}
+  <section class="card">
     <p class="muted">{{ t('new_facility.legal_note') }}</p>
-    <label class="field">
-      <span class="field-label">{{ t('field.aim_for') }}</span>
-      <input type="number" name="target" value="{{ target }}" min="0" inputmode="numeric" />
-    </label>
-    <label class="field">
-      <span class="field-label">{{ t('field.at_least') }}</span>
-      <input type="number" name="floor" value="{{ floor }}" min="0" inputmode="numeric" />
-    </label>
-    {% if capacity_hint %}
-      <p class="muted">{{ capacity_hint }}</p>
-    {% endif %}
-
-    <div class="action-bar">
-      <button type="submit" class="btn btn-primary">{{ t('action.save_settings') }}</button>
-    </div>
-  </form>
+    <p>{{ t('settings.team_fact').format(n=summary.team_size, rn=summary.rn_count, s=summary.sustainable, min=summary.min_team) }}</p>
+  </section>
 
   {# Unit-scoped danger zone. Account-wide actions (export / delete account) now
      live on the Account page, not here — this page holds only this unit's settings

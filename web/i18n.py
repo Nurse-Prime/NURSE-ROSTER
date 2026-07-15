@@ -388,10 +388,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Please enter a department name.",
         "af": "Voer asseblief 'n afdeling se naam in.",
     },
-    "new_facility.staff_per_shift": {
-        "en": "Staff per shift",
-        "af": "Personeel per skof",
-    },
     "new_facility.legal_note": {
         "en": (
             "The legal limits (most hours and most days in a row) are fixed and "
@@ -402,24 +398,10 @@ _CATALOG: dict[str, dict[str, str]] = {
             "vas en kan nie hier verander word nie."
         ),
     },
-    "field.aim_for": {"en": "Aim for", "af": "Mik vir"},
-    "field.at_least": {"en": "At least", "af": "Ten minste"},
     "action.create_facility": {"en": "Create facility", "af": "Skep fasiliteit"},
     "error.enter_name": {
         "en": "Please enter a facility name.",
         "af": "Voer asseblief 'n fasiliteit se naam in.",
-    },
-    "error.numbers_whole": {
-        "en": "Coverage numbers must be whole numbers.",
-        "af": "Dekkingsgetalle moet heelgetalle wees.",
-    },
-    "error.floor_min": {
-        "en": "The minimum staff per shift must be at least 1.",
-        "af": "Die minimum personeel per skof moet ten minste 1 wees.",
-    },
-    "error.floor_gt_target": {
-        "en": "The minimum can't be higher than the target.",
-        "af": "Die minimum kan nie hoër as die teiken wees nie.",
     },
     "error.carry_over_gap": {
         "en": (
@@ -489,15 +471,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Notas van die genereerder. Die rooster is wettig — dit wys oortyd, "
         "min personeel, Sondagdiens en nie-standaard weke uit sodat niks jou "
         "verras nie.",  # review
-    },
-    # The honest note when a week was planned below the standing target — the
-    # guided choice's paper trail (ruling 2026-07-14).
-    "roster.planned_below": {
-        "en": "This week was planned at {s} staff per shift; your usual target is {t}.",
-        "af": (  # review
-            "Hierdie week is beplan met {s} personeel per skof; "
-            "jou gewone teiken is {t}."
-        ),
     },
     # --- sign in / sign up (P3) ---
     "auth.login.title": {"en": "Sign in", "af": "Meld aan"},
@@ -694,7 +667,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Nurse removed from the team.",
         "af": "Verpleegkundige uit die span verwyder.",
     },
-    "flash.settings_saved": {"en": "Settings saved.", "af": "Instellings gestoor."},
     "flash.carry_saved": {
         "en": "Last week's duty saved.",
         "af": "Verlede week se diens gestoor.",
@@ -709,54 +681,23 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Facility deleted.",
         "af": "Fasiliteit geskrap.",
     },
-    # --- Sustainable-target guidance (design doc 2026-07-12). All Afrikaans
-    # below are first drafts awaiting Primus's review. ---
-    "capacity.banner.above": {
-        "en": (
-            "Your team of {n} can staff {s} per block on standard 40-hour weeks. "
-            "Aiming for your target of {t} will cost about {hours} hours of "
-            "overtime spread across the team."
-        ),
-        "af": (  # review
-            "Jou span van {n} kan {s} per blok dek op standaard 40-uur weke. "
-            "Om jou teiken van {t} te haal sal sowat {hours} uur oortyd oor "
-            "die span kos."
-        ),
-    },
-    "capacity.banner.below": {
-        "en": (
-            "A team of {n} cannot staff the legal minimum of {floor} per block "
-            "without permanent overtime. This ward needs at least {needed} "
-            "nurses for standard weeks."
-        ),
-        "af": (  # review
-            "'n Span van {n} kan nie die wettige minimum van {floor} per blok "
-            "dek sonder permanente oortyd nie. Hierdie saal het minstens "
-            "{needed} verpleegsters nodig vir standaard weke."
-        ),
-    },
-    "capacity.generate_at": {
-        "en": "Generate at {s} (recommended)",
-        "af": "Genereer teen {s} (aanbeveel)",  # review
-    },
-    "capacity.generate_anyway": {
-        "en": "Generate at {t} anyway",
-        "af": "Genereer tog teen {t}",  # review
-    },
-    "capacity.generate_unavoidable": {
-        "en": "Generate anyway — overtime is unavoidable",
-        "af": "Genereer in elk geval — oortyd is onvermydelik",  # review
-    },
-    "settings.capacity_hint": {
-        "en": "Your current team of {n} sustains {s} per block on standard weeks.",
-        "af": (  # review
-            "Jou huidige span van {n} kan {s} per blok volhou op standaard weke."
-        ),
-    },
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
-    "settings.tile_meta": {"en": "Coverage", "af": "Dekking"},
-    "action.save_settings": {"en": "Save settings", "af": "Stoor instellings"},
+    "settings.tile_meta": {"en": "Team facts", "af": "Spanfeite"},  # review
+    # The team-facts card (design §6, 2026-07-14 standard-week ruling): read-only
+    # since the coverage target was removed and the floor became fixed law.
+    "settings.team_fact": {
+        "en": (
+            "Your team of {n} nurses ({rn} RNs) staffs about {s} per shift on "
+            "standard 40-hour weeks. A ward needs at least {min} nurses, "
+            "including at least 2 RNs."
+        ),
+        "af": (  # review
+            "Jou span van {n} verpleegsters ({rn} GVs) beman ongeveer {s} per "
+            "skof op standaard 40-uur weke. 'n Saal benodig minstens {min} "
+            "verpleegsters, insluitend minstens 2 GVs."
+        ),
+    },
     "generate.working": {"en": "Generating roster…", "af": "Rooster word geskep…"},
     "generate.working_hint": {
         "en": "This can take up to a minute. Please keep this page open.",

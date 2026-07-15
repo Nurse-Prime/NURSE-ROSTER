@@ -1,6 +1,8 @@
-"""Hard constraint implementations (H1–H9) for the CP-SAT model.
+"""Hard constraint implementations (H1–H10) for the CP-SAT model.
 
-One function per constraint. Each mutates the model in place; all return None.
+One function per constraint. Each mutates the model in place and returns None,
+except add_h9 which returns its RN adjacent-full pair indicator vars for the
+solver's phase-A objective (spec H9 amendment, 2026-07-14).
 Constraint IDs reference docs/nurse-roster-engine-v1-spec_2.md §3 — the rule source.
 """
 
@@ -8,7 +10,7 @@ import datetime
 
 from ortools.sat.python import cp_model
 
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.model import NUM_DAYS, DayOffRequest, LeaveEntry, Nurse, Rank, ShiftState
 from engine.pins import pinned_cells
 
@@ -92,9 +94,14 @@ def add_h4(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
-    config: FacilityConfig,
+    limits: LegalLimits,
 ) -> None:
-    """H4: at least config.coverage_floor staff per block, every day."""
+    """H4: at least limits.coverage_floor staff per block, every day.
+
+    The floor is fixed law (2026-07-14 standard-week ruling) — there is no
+    configurable demand above it, so this reads straight from the statutory
+    envelope instead of a per-facility setting (spec H4).
+    """
     num_nurses = len(nurses)
     for d in range(NUM_DAYS):
         model.add(
@@ -103,7 +110,7 @@ def add_h4(
                 for n in range(num_nurses)
                 for s in (ShiftState.AM, ShiftState.FULL)
             )
-            >= config.coverage_floor
+            >= limits.coverage_floor
         )
         model.add(
             sum(
@@ -111,7 +118,7 @@ def add_h4(
                 for n in range(num_nurses)
                 for s in (ShiftState.PM, ShiftState.FULL)
             )
-            >= config.coverage_floor
+            >= limits.coverage_floor
         )
 
 
@@ -236,20 +243,92 @@ def add_h9(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     prev_saturday_full: dict[str, bool],
-) -> None:
-    """H9: no 7-7 on adjacent days, including the week seam (spec H9, hard).
+) -> list[cp_model.IntVar]:
+    """H9: no 7-7 on adjacent days — absolute for ENs, minimized for RNs.
 
-    Two back-to-back 11h days are never acceptable. The seam case reads
-    prev_saturday_full (derived from the stored prior week from week 2 onward);
-    an absent name means "unknown / not a full" — the documented cold-start
-    default, where the engine cannot know and must not guess.
+    The adjacency ban is our comfort rule, not the Labour Act (19:00 -> 07:00
+    is exactly the 12h legal rest). Under hard H10 a 2-RN ward has no legal
+    week without RN pairs: covering the other RN's consecutive rest days takes
+    two adjacent fulls. Ruling 2026-07-14 (spec H9 amendment): EN pairs stay
+    hard-banned; RN pairs become indicator variables that phase A minimizes to
+    their forced minimum — provably 0 whenever RN supply has slack — and every
+    realized pair is warned on the roster. The seam case (stored previous
+    Saturday full, this Sunday full) counts as a pair the same way. Returns
+    the RN pair vars for the solver's phase A objective.
     """
+    pair_vars: list[cp_model.IntVar] = []
     for n_idx, nurse in enumerate(nurses):
+        if nurse.rank is not Rank.RN:
+            if prev_saturday_full.get(nurse.name, False):
+                model.add(shift_vars[n_idx][0][ShiftState.FULL] == 0)
+            for d in range(NUM_DAYS - 1):
+                model.add(
+                    shift_vars[n_idx][d][ShiftState.FULL]
+                    + shift_vars[n_idx][d + 1][ShiftState.FULL]
+                    <= 1
+                )
+            continue
         if prev_saturday_full.get(nurse.name, False):
-            model.add(shift_vars[n_idx][0][ShiftState.FULL] == 0)
+            # Sunday full after a stored Saturday full IS the seam pair.
+            pair_vars.append(shift_vars[n_idx][0][ShiftState.FULL])
         for d in range(NUM_DAYS - 1):
+            pair = model.new_bool_var(f"h9_pair_n{n_idx}_d{d}")
+            # Lower bound only (same trick as H8's block-starts): minimization
+            # and the phase-B bound drive spurious 1s to 0.
             model.add(
-                shift_vars[n_idx][d][ShiftState.FULL]
+                pair
+                >= shift_vars[n_idx][d][ShiftState.FULL]
                 + shift_vars[n_idx][d + 1][ShiftState.FULL]
-                <= 1
+                - 1
             )
+            pair_vars.append(pair)
+    return pair_vars
+
+
+# H10 exact weekly counts by workable days (spec H10, promoted from soft S2 on
+# 2026-07-14). Derived from 11f + 6h <= 40 and f + h <= min(workable, 5) at
+# maximum presence — the same table engine/capacity.py used as advice before
+# the promotion. (fulls, halves) per workable-day count.
+H10_COUNTS_BY_WORKABLE_DAYS: dict[int, tuple[int, int]] = {
+    0: (0, 0),
+    1: (1, 0),
+    2: (1, 1),
+    3: (2, 1),
+    4: (2, 2),
+    5: (2, 3),
+    6: (2, 3),
+    7: (2, 3),
+}
+
+
+def add_h10(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    week_start: datetime.date,
+) -> None:
+    """H10: each nurse works exactly the standard week her workable days allow.
+
+    2F + 3H (40h) on a free week, pro-rated by the table above when D(r) pins
+    or leave shorten it. Hard on purpose: extra hours at an MoHSS facility are
+    unpaid, so the engine may never trade anyone's standard count against
+    coverage (spec H10; design doc 2026-07-14). Understaffing surfaces as an
+    honest refusal instead (engine/capacity.py precheck + solver diagnosis).
+    """
+    pins = pinned_cells(requests, leave, nurses, week_start)
+    for n_idx, nurse in enumerate(nurses):
+        pinned_days = {d for (name, d) in pins.all if name == nurse.name}
+        fulls, halves = H10_COUNTS_BY_WORKABLE_DAYS[NUM_DAYS - len(pinned_days)]
+        model.add(
+            sum(shift_vars[n_idx][d][ShiftState.FULL] for d in range(NUM_DAYS)) == fulls
+        )
+        model.add(
+            sum(
+                shift_vars[n_idx][d][s]
+                for d in range(NUM_DAYS)
+                for s in (ShiftState.AM, ShiftState.PM)
+            )
+            == halves
+        )

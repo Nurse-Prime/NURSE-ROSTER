@@ -9,7 +9,7 @@ proves the engine refuses rather than bends (the core trust guarantee).
 
 import datetime
 
-from engine.config import FacilityConfig
+from engine.config import LegalLimits
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -148,27 +148,48 @@ def test_h9_seam_saturday_full_blocks_sunday_full(base_nurses: list[Nurse]) -> N
     assert result.grid["RN_1"][0] != ShiftState.FULL
 
 
-def test_h9_seam_makes_impossible_week_infeasible(
-    base_nurses: list[Nurse],
-) -> None:
-    """When Sunday coverage forces a 7-7 but everyone ended Saturday on one,
+def test_h9_seam_makes_impossible_week_infeasible() -> None:
+    """When Sunday coverage forces a 7-7 from an EN who ended Saturday on one,
     the engine must refuse — never quietly break H9.
 
-    Five floor nurses with floor 3: Sunday needs 3 present in each block.
-    Without any 7-7 that is 3 Am + 3 Pm = 6 half-shifts from at most 5 nurses —
-    impossible, so at least one Sunday 7-7 is required. The same input without
-    the seam flags must be feasible (proving H9, not coverage, is what bites).
-    """
-    floor_names = [n.name for n in base_nurses if n.rank != Rank.SRN]
+    The 2026-07-14 H9 amendment (spec H9 amendment) exempts RNs from the
+    seam ban — an RN may open Sunday with a 7-7, counted as a forced pair
+    rather than refused — so the old construction (seam-flag the whole team)
+    can't prove the ban anymore; the refusal must be forced through an EN.
 
-    feasible = solve_week(make_input(base_nurses))
+    Construction (all consequences of hard H10 + H8 accounted for): 3 RN +
+    4 EN; RN_2, RN_3, EN_3, EN_4 pinned off BOTH Sunday and Saturday. Two
+    non-adjacent single-day pins leave each of them 5 workable days -> H10
+    owes 2F+3H with zero engine rest, so their week is exactly Mon-Fri and
+    the pins never cascade onto Monday (pinning Sunday alone would: H8 glues
+    the engine's second rest day to the pinned Sunday, starving Monday too).
+    Sunday then has exactly 3 available (RN_1, EN_1, EN_2); floor 3 in both
+    blocks needs 6 presence-slots and 3 bodies supply at most 2 each -> all
+    three MUST work 7-7, EN_1 included. Seam-blocking EN_1 alone (RNs stay
+    exempt — the amendment's whole point) caps Sunday supply at RN_1 full
+    (2) + EN_2 full (2) + EN_1 half (1) = 5 < 6: infeasible. The same input
+    without EN_1's seam flag must be feasible (proving the seam, not
+    ordinary coverage, is what bites).
+    """
+    nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in (1, 2, 3, 4)
+    ]
+    sunday = TEST_WEEK_START
+    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
+    requests = [
+        DayOffRequest(nurse_name=name, date=day)
+        for name in ("RN_2", "RN_3", "EN_3", "EN_4")
+        for day in (sunday, saturday)
+    ]
+
+    feasible = solve_week(make_input(nurses, requests=requests))
     assert isinstance(feasible, RosterOutput), "control week must be feasible"
 
     blocked = solve_week(
-        make_input(base_nurses, prev_saturday_full={name: True for name in floor_names})
+        make_input(nurses, requests=requests, prev_saturday_full={"EN_1": True})
     )
     assert isinstance(blocked, InfeasibleResult), (
-        "every nurse ended Saturday on a 7-7 and Sunday needs one — "
+        "EN_1 ended Saturday on a 7-7 and Sunday's floor needs her full — "
         "the engine must declare the week infeasible, not violate H9"
     )
 
@@ -189,12 +210,12 @@ def test_s12_small_ward_chains_four_weeks_without_dead_ends() -> None:
     nurses = [Nurse(name=f"RN_{i}", rank=Rank.RN) for i in (1, 2)] + [
         Nurse(name=f"EN_{i}", rank=Rank.EN) for i in (1, 2, 3, 4)
     ]
-    # Target 3 / floor 2: a six-nurse ward cannot sustain target 4 (56
-    # demanded presences vs ~42 supplied) — S1 then works everyone into 6-day
-    # runs and even S12 cannot keep every chained week staffable (the honest
-    # fix for that regime is a two-week solve horizon — a documented future
-    # milestone). Measured at this config: 0/60 chained weeks cornered.
-    config = FacilityConfig(coverage_target=3, coverage_floor=2)
+    # floor=2 (the documented test-only LegalLimits override — the floor is
+    # fixed law of 3 everywhere else since the 2026-07-14 standard-week
+    # ruling). There is no target to chase anymore: H10 is hard, so every
+    # nurse's weekly count is already fixed by her workable days regardless of
+    # coverage demand — only the floor (bodies needed per block) still varies.
+    limits = LegalLimits(coverage_floor=2)
 
     carry: dict[str, int] = {}
     sat_full: dict[str, bool] = {}
@@ -206,7 +227,7 @@ def test_s12_small_ward_chains_four_weeks_without_dead_ends() -> None:
                 week_start=week,
                 carry_over=carry or {n.name: 0 for n in nurses},
                 prev_saturday_full=sat_full,
-                config=config,
+                limits=limits,
             )
         )
         assert isinstance(result, RosterOutput), (

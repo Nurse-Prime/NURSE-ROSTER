@@ -8,7 +8,7 @@ import psycopg
 import pytest
 
 from app import store
-from engine.config import STATUTORY_LIMITS, FacilityConfig, LegalLimits
+from engine.config import STATUTORY_LIMITS, LegalLimits
 from engine.model import (
     DayOffRequest,
     LeaveEntry,
@@ -88,17 +88,27 @@ def week_start() -> datetime.date:
 
 @pytest.fixture
 def base_nurses() -> list[Nurse]:
-    """A representative pool: 1 SRN, 2 RNs, 3 ENs.
+    """A representative pool: 1 SRN, 3 RNs, 4 ENs.
 
-    Five non-SRN nurses with floor=3 gives comfortable coverage headroom for tests.
+    Under hard H10 (spec H10, 2026-07-14) every floor nurse works a fixed
+    2-full/3-half week, so total block-presence supply is fixed at 7 per
+    nurse regardless of pins — a floor-3 week needs >=42 (3 * 14 blocks).
+    5 non-SRN nurses (the pre-2026-07-14 pool) supply only 35 and is now
+    structurally infeasible on its own; 7 supplies 49, giving headroom for
+    the light pins/leave individual tests apply. 3 RNs (not 2) gives H9
+    amendment slack too — phase A proves the RN-pair minimum is 0 (spec H9
+    amendment), so tests asserting a blanket "no back-to-back fulls" still
+    hold without carve-outs for RN vs EN.
     """
     return [
         Nurse(name="SRN_1", rank=Rank.SRN),
         Nurse(name="RN_1", rank=Rank.RN),
         Nurse(name="RN_2", rank=Rank.RN),
+        Nurse(name="RN_3", rank=Rank.RN),
         Nurse(name="EN_1", rank=Rank.EN),
         Nurse(name="EN_2", rank=Rank.EN),
         Nurse(name="EN_3", rank=Rank.EN),
+        Nurse(name="EN_4", rank=Rank.EN),
     ]
 
 
@@ -113,7 +123,6 @@ def make_input(
     carry_over: dict[str, int] | None = None,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
-    config: FacilityConfig | None = None,
     limits: LegalLimits | None = None,
     prev_saturday_full: dict[str, bool] | None = None,
     sunday_history: dict[str, SundayHistory] | None = None,
@@ -123,7 +132,10 @@ def make_input(
     """Construct a RosterInput with sensible defaults for tests.
 
     limits defaults to the statutory envelope; pass a custom LegalLimits only to
-    exercise the legal rules (H5 hours cap, H7 consecutive days).
+    exercise the legal rules (H5 hours cap, H7 consecutive days) or a lower
+    ``coverage_floor`` for a small-team edge case — the documented test-only
+    override path (2026-07-14 standard-week ruling: the floor is fixed law
+    everywhere else, so this is the only place a test may relax it).
     """
     return RosterInput(
         week_start=week_start,
@@ -131,7 +143,6 @@ def make_input(
         carry_over=carry_over or {n.name: 0 for n in nurses},
         requests=requests or [],
         leave=leave or [],
-        config=config or FacilityConfig(),
         limits=limits or STATUTORY_LIMITS,
         prev_saturday_full=prev_saturday_full or {},
         sunday_history=sunday_history or {},

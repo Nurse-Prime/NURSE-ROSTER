@@ -23,7 +23,6 @@ import web
 from app import cli, service, store
 from engine import (
     DayOffRequest,
-    FacilityConfig,
     LeaveType,
     Nurse,
     Rank,
@@ -32,15 +31,22 @@ from engine import (
 )
 from tests.conftest import OWNER
 from web import auth, create_app
-from web.views import _parse_carry_streak, _parse_off_entries
+from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_full_for
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
-# Six floor nurses, not five: with the hard seam rules (H8/H9) a floor-3 ward
-# of five runs everyone at 51-56h with no slack, and week N's Saturday 7-7s can
-# legitimately corner week N+1 into infeasibility. One extra EN restores the
-# headroom a real ward would need under the same law.
+# Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
+# ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
+# >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
+# zero slack. This is a DELIBERATE trade (measured 2026-07-14): at zero slack
+# H10 leaves CP-SAT no placement freedom and each seeded solve finishes in
+# ~1.4s; any surplus nurse triggers a 15–30s phase-B polish per solve and
+# multiplies this file's wall-clock several-fold (~8 min → ~46 min measured
+# with one extra EN). The boundary is not a decay risk — the hard rules
+# (H10/H8/H9) cannot bend under time pressure. If a boundary flake ever
+# appears, the fix is a test-scoped solver-budget knob, not fixture growth;
+# a test needing headroom grows its own team locally instead.
 _TEAM = [
     ("SRN1", "SRN"),
     ("RN1", "RN"),
@@ -60,12 +66,7 @@ def _run(path: str, *args: str) -> int:
 @pytest.fixture
 def db(dsn: str) -> str:
     """The per-test clean database, seeded with one facility, a team, one week."""
-    # Target 3 / floor 2, not the 4/3 defaults: a six-nurse ward cannot
-    # sustain target 4 (56 demanded presences vs ~42 supplied) — S1's weight
-    # then works everyone into 6-day runs and the hard seam rules (H8/H9)
-    # legitimately corner some following weeks despite S12. The web tests
-    # exercise seam PLUMBING, so seed a ward the product actually supports.
-    assert _run(dsn, "add-facility", "Aranos", "--target", "3", "--floor", "2") == 0
+    assert _run(dsn, "add-facility", "Aranos") == 0
     for name, rank in _TEAM:
         assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
     assert _run(dsn, "generate", "Aranos", "--week", _SUNDAY) == 0
@@ -332,29 +333,20 @@ def test_generate_duplicate_week_is_friendly(client: FlaskClient) -> None:
     assert b"already done" in resp.data
 
 
-def test_generate_page_shows_no_banner_for_an_empty_team(dsn: str) -> None:
+def test_generate_page_renders_for_an_empty_team(dsn: str) -> None:
     # Zero-nurse department = normal onboarding state (created, team not added
-    # yet). advise_capacity would report BELOW_FLOOR for a team of 0, but that
-    # is not "advice" — it is nothing to advise about yet, so the page must
-    # look exactly like it did before the sustainable-target feature existed.
+    # yet) — the generate form must still render cleanly, not crash.
     assert _run(dsn, "add-facility", "Empty") == 0
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
     resp = app.test_client().get("/facility/Empty/generate")
     assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert "capacityBanner" not in body
-    assert "target_choice" not in body
 
 
-def test_generate_post_on_an_empty_team_shows_the_engine_error_not_the_intercept(
-    dsn: str,
-) -> None:
-    # A bare POST (no target_choice) on an empty team must reach the engine
-    # and show its own validation error, not get caught by the guided-choice
-    # intercept — with only a template guard and no view-logic bypass, that
-    # intercept would re-render a banner-less form forever (no way forward).
+def test_generate_post_on_an_empty_team_shows_the_engine_error(dsn: str) -> None:
+    # A POST on an empty team must reach the engine and show its own
+    # validation error, never a crash.
     assert _run(dsn, "add-facility", "Empty") == 0
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
@@ -362,7 +354,6 @@ def test_generate_post_on_an_empty_team_shows_the_engine_error_not_the_intercept
     resp = app.test_client().post("/facility/Empty/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "capacityBanner" not in body
     assert "nurse pool is empty" in body  # engine's own InvalidRosterInput message
 
 
@@ -377,6 +368,34 @@ def test_roster_page_shows_engine_warnings(client: FlaskClient) -> None:
     resp = client.get(f"/facility/Aranos/week/{_SUNDAY}")
     assert resp.status_code == 200
     assert b"Sunday duty" in resp.data
+
+
+def test_prev_saturday_full_for_reads_prior_week(db: str) -> None:
+    """The view-time H9 seam flag (spec H9 amendment): mirrors
+    app.service._seam_inputs_for's prev_saturday_full derivation, but
+    read-only, and tolerant of a missing prior week rather than raising.
+
+    Engineering a real chained seam *pair* through this fixture is
+    impractical at zero slack (see _TEAM's docstring above), so this tests
+    the helper's derivation directly; the seam warning path itself is
+    asserted against a real solved grid in
+    tests/test_forced_pairs.py::test_seam_pair_is_warned_by_name.
+    """
+    conn = store.connect(db)
+    dept_id = _department_id(conn, "Aranos")
+    sunday = datetime.date.fromisoformat(_SUNDAY)
+
+    # No week stored before _SUNDAY (the fixture's only saved week) -> the
+    # flag reads empty rather than raising (cold start / a gap).
+    assert _prev_saturday_full_for(conn, dept_id, sunday) == {}
+
+    # _SUNDAY is the immediately-prior week for the following Sunday -> its
+    # Saturday column (grid index 6) becomes the seam flag.
+    prior = store.load_roster(conn, dept_id, sunday)
+    expected = {name: sched[6] is ShiftState.FULL for name, sched in prior.grid.items()}
+    next_week = sunday + datetime.timedelta(days=7)
+    assert _prev_saturday_full_for(conn, dept_id, next_week) == expected
+    assert expected  # sanity: the fixture's team actually produced grid data
 
 
 def test_generate_flashes_the_quality_note(
@@ -416,9 +435,7 @@ def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -
     # One EN cannot satisfy the RN floor — an honest explanation, not a roster.
     assert _run(db, "add-facility", "Tiny") == 0
     assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
-    resp = client.post(
-        "/facility/Tiny/generate", data={"week": _SUNDAY, "target_choice": "4"}
-    )
+    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     assert b"staffed legally" in resp.data
 
@@ -480,9 +497,7 @@ def test_parse_off_entries_rejects_malformed_input() -> None:
 
 
 def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/new", data={"name": "Outapi", "target": "4", "floor": "3"}
-    )
+    resp = client.post("/facility/new", data={"name": "Outapi"})
     assert resp.status_code == 302
     assert "/facility/Outapi" in resp.headers["Location"]
     # The new (empty) facility shows on its hub (Team tile at 0) and home list;
@@ -506,17 +521,13 @@ def test_new_facility_page_offers_directory_suggestions(client: FlaskClient) -> 
 
 def test_create_facility_duplicate_name_is_friendly(client: FlaskClient) -> None:
     # "Aranos" already exists (the fixture) — a plain message, no 500/stack trace.
-    resp = client.post(
-        "/facility/new", data={"name": "Aranos", "target": "4", "floor": "3"}
-    )
+    resp = client.post("/facility/new", data={"name": "Aranos"})
     assert resp.status_code == 200
     assert b"already exists" in resp.data
 
 
 def test_create_facility_blank_name_is_rejected(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/new", data={"name": "  ", "target": "4", "floor": "3"}
-    )
+    resp = client.post("/facility/new", data={"name": "  "})
     assert resp.status_code == 200
     assert b"enter a facility name" in resp.data.lower()
 
@@ -538,7 +549,7 @@ def test_create_combined_facility_lands_on_the_roster_hub(
     """The combined path is unchanged: the hub is the roster hub, not the landing."""
     resp = client.post(
         "/facility/new",
-        data={"name": "Outapi", "kind": "combined", "target": "4", "floor": "3"},
+        data={"name": "Outapi", "kind": "combined"},
     )
     assert resp.status_code == 302
     hub = client.get("/facility/Outapi").get_data(as_text=True)
@@ -561,11 +572,11 @@ def test_create_departmental_facility_lands_on_departments_landing(
 
 
 def test_add_department_form_renders(client: FlaskClient) -> None:
-    """The add-department form (GET) renders its name + coverage fields."""
+    """The add-department form (GET) renders its name field."""
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
     body = client.get("/facility/KH/departments/new").get_data(as_text=True)
     assert "/facility/KH/departments/new" in body  # the form posts to itself
-    assert 'name="name"' in body and 'name="target"' in body
+    assert 'name="name"' in body
 
 
 def test_add_department_creates_it_and_shows_it_on_the_landing(
@@ -574,7 +585,7 @@ def test_add_department_creates_it_and_shows_it_on_the_landing(
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
     resp = client.post(
         "/facility/KH/departments/new",
-        data={"name": "ICU", "target": "4", "floor": "3"},
+        data={"name": "ICU"},
     )
     assert resp.status_code == 302
     fac = store.load_facility_by_name(conn, OWNER, "KH")
@@ -586,7 +597,7 @@ def test_add_department_blank_name_is_rejected(client: FlaskClient) -> None:
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
     resp = client.post(
         "/facility/KH/departments/new",
-        data={"name": "  ", "target": "4", "floor": "3"},
+        data={"name": "  "},
     )
     assert resp.status_code == 200
     assert b"enter a department name" in resp.data.lower()
@@ -598,7 +609,7 @@ def test_add_department_on_a_combined_facility_is_404(client: FlaskClient) -> No
     assert (
         client.post(
             "/facility/Aranos/departments/new",
-            data={"name": "ICU", "target": "4", "floor": "3"},
+            data={"name": "ICU"},
         ).status_code
         == 404
     )
@@ -609,7 +620,7 @@ def test_departments_landing_lists_several_departments(client: FlaskClient) -> N
     for dept in ("ICU", "Maternity"):
         client.post(
             "/facility/KH/departments/new",
-            data={"name": dept, "target": "4", "floor": "3"},
+            data={"name": dept},
         )
     landing = client.get("/facility/KH").get_data(as_text=True)
     assert "ICU" in landing and "Maternity" in landing
@@ -619,12 +630,12 @@ def test_departments_landing_lists_several_departments(client: FlaskClient) -> N
 
 
 def _make_departmental(client: FlaskClient, facility: str, *departments: str) -> None:
-    """Create a departmental facility and add the named wards (target 3/floor 2)."""
+    """Create a departmental facility and add the named wards."""
     client.post("/facility/new", data={"name": facility, "kind": "departmental"})
     for dept in departments:
         client.post(
             f"/facility/{facility}/departments/new",
-            data={"name": dept, "target": "3", "floor": "2"},
+            data={"name": dept},
         )
 
 
@@ -752,7 +763,7 @@ def test_deleting_a_combined_facility_uses_the_facility_id_not_the_department_id
     _make_departmental(client, "KH", "ICU", "Maternity")
     client.post(
         "/facility/new",
-        data={"name": "Clinic", "kind": "combined", "target": "3", "floor": "2"},
+        data={"name": "Clinic", "kind": "combined"},
     )
     clinic = store.load_facility_by_name(conn, OWNER, "Clinic")
     sole_dept_id = store.list_departments(conn, clinic.id)[0][0]
@@ -1154,48 +1165,21 @@ def test_icon_assets_exist() -> None:
 # --- Form correctness: validation errors, the floor guard, no 500 on splat ---
 
 
-def test_generate_shows_real_validation_error_not_already_done(dsn: str) -> None:
+def test_generate_shows_real_validation_error_not_already_done(
+    client: FlaskClient,
+) -> None:
     """A genuine validation error must surface, not be masked as 'already done'.
 
     Regression: InvalidRosterInput is a ValueError, and the duplicate-week handler
     (`except ValueError`) used to catch it first, telling the nurse the week was
-    already generated when really her facility config was invalid.
+    already generated when really her input was invalid. There is no more
+    per-facility config to break (2026-07-14 standard-week ruling), so this
+    triggers the engine's own validation a different way: a non-Sunday week.
     """
-    db = dsn
-    conn = store.connect(db)
-    # floor > target is invalid; FacilityConfig has no construction guard, so this
-    # only fails at solve time as InvalidRosterInput.
-    store.save_combined_facility(
-        conn,
-        OWNER,
-        "Bad",
-        FacilityConfig(coverage_target=2, coverage_floor=5),
-        [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN), Nurse("EN2", Rank.EN)],
-    )
-    conn.close()
-    app = create_app(db)
-    app.config["CSRF_PROTECT"] = False
-    app.config["LOGIN_DISABLED"] = True
-    client = app.test_client()
-
-    # "Bad" is state BELOW_FLOOR, so the guided-choice protocol needs the
-    # explicit configured-target choice to reach the engine (as for Tiny).
-    resp = client.post(
-        "/facility/Bad/generate", data={"week": _SUNDAY, "target_choice": "2"}
-    )
+    resp = client.post("/facility/Aranos/generate", data={"week": "2026-06-01"})
     body = resp.get_data(as_text=True)
     assert "already done" not in body
-    assert "coverage_floor" in body  # the actual validation message reached the user
-
-
-def test_facility_new_rejects_floor_above_target(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/new", data={"name": "TooHigh", "target": "2", "floor": "5"}
-    )
-    assert resp.status_code == 200  # form re-shown, not a redirect
-    assert "can&#39;t be higher" in resp.get_data(as_text=True)
-    # The facility was not created.
-    assert client.get("/facility/TooHigh").status_code == 404
+    assert "Sunday" in body  # the actual validation message reached the user
 
 
 def test_security_headers_on_every_response(bare_client: FlaskClient) -> None:
@@ -1272,7 +1256,7 @@ def test_local_run_stays_plain_http_friendly(
 def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:
     resp = client.post(
         "/facility/new",
-        data={"name": "Evil", "target": "4", "floor": "3"},
+        data={"name": "Evil"},
         headers={"Origin": "http://evil.example"},
     )
     assert resp.status_code == 403
@@ -1281,9 +1265,7 @@ def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:
 
 def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
     # The test client sends no Origin header — treated as same-origin, so allowed.
-    resp = client.post(
-        "/facility/new", data={"name": "OkFac", "target": "4", "floor": "3"}
-    )
+    resp = client.post("/facility/new", data={"name": "OkFac"})
     assert resp.status_code in (200, 302)
 
 
@@ -1292,7 +1274,7 @@ def test_csrf_rejects_a_post_without_a_token(dsn: str) -> None:
     app = create_app(dsn)
     app.config["LOGIN_DISABLED"] = True
     client = app.test_client()
-    resp = client.post("/facility/new", data={"name": "X", "target": "4", "floor": "3"})
+    resp = client.post("/facility/new", data={"name": "X"})
     assert resp.status_code == 403
 
 
@@ -1306,7 +1288,7 @@ def test_csrf_accepts_a_post_with_the_issued_token(dsn: str) -> None:
     assert match is not None
     resp = client.post(
         "/facility/new",
-        data={"name": "Ok", "target": "4", "floor": "3", "csrf_token": match.group(1)},
+        data={"name": "Ok", "csrf_token": match.group(1)},
     )
     assert resp.status_code in (200, 302)
 
@@ -1345,7 +1327,7 @@ def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None
     """
     resp = client.post(
         "/facility/new",
-        data={"name": "SplatTest", "target": "4", "floor": "3", "error": "boom"},
+        data={"name": "SplatTest", "error": "boom"},
     )
     assert resp.status_code != 500
     assert client.get("/facility/SplatTest").status_code == 200  # created cleanly
@@ -1364,14 +1346,13 @@ def _client_for(dsn: str) -> FlaskClient:
 def _seed_teamed_facility(dsn: str, name: str) -> int:
     """A combined facility with a two-nurse team and NO roster yet.
 
-    Returns the department id (the roster unit) — carry-over and config live there.
+    Returns the department id (the roster unit) — carry-over lives there.
     """
     conn = store.connect(dsn)
     _facility_id, department_id = store.save_combined_facility(
         conn,
         OWNER,
         name,
-        FacilityConfig(),
         [Nurse("RN1", Rank.RN), Nurse("EN1", Rank.EN)],
     )
     return department_id
@@ -1493,34 +1474,19 @@ def test_hub_links_to_settings(client: FlaskClient) -> None:
     )
 
 
-def test_settings_form_shows_current_coverage(dsn: str) -> None:
-    conn = store.connect(dsn)
-    store.save_combined_facility(
-        conn, OWNER, "F", FacilityConfig(coverage_target=5, coverage_floor=2), []
-    )
-    body = _client_for(dsn).get("/facility/F/settings").get_data(as_text=True)
-    assert 'value="5"' in body and 'value="2"' in body
+def test_settings_get_shows_the_team_fact(dsn: str) -> None:
+    # 2026-07-14 standard-week ruling: settings is read-only now — a plain
+    # team-facts card (design §6), no editable coverage numbers.
+    _seed_teamed_facility(dsn, "Fresh")
+    body = _client_for(dsn).get("/facility/Fresh/settings").get_data(as_text=True)
+    assert "staffs about" in body  # settings.team_fact copy
 
 
-def test_settings_post_updates_coverage(dsn: str) -> None:
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).post(
-        "/facility/Fresh/settings", data={"target": "6", "floor": "2"}
-    )
-    assert resp.status_code == 302
-    assert store.load_department(store.connect(dsn), fid).config == FacilityConfig(
-        coverage_target=6, coverage_floor=2
-    )
-
-
-def test_settings_rejects_floor_above_target(dsn: str) -> None:
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).post(
-        "/facility/Fresh/settings", data={"target": "3", "floor": "5"}
-    )
-    assert resp.status_code == 200  # re-shown with an error, not saved
-    # The stored config is unchanged (still the default).
-    assert store.load_department(store.connect(dsn), fid).config == FacilityConfig()
+def test_settings_post_is_not_allowed(dsn: str) -> None:
+    # There is nothing left to edit here — POST is no longer a route method.
+    _seed_teamed_facility(dsn, "Fresh")
+    resp = _client_for(dsn).post("/facility/Fresh/settings", data={})
+    assert resp.status_code == 405
 
 
 # --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------
@@ -1587,7 +1553,7 @@ def test_export_downloads_only_the_owners_data(client: FlaskClient) -> None:
     conn.execute(
         "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (other,)
     )
-    store.save_combined_facility(conn, other, "Theirs", FacilityConfig(), [])
+    store.save_combined_facility(conn, other, "Theirs", [])
 
     resp = client.get("/account/export")
     assert resp.status_code == 200
@@ -1767,139 +1733,9 @@ def test_home_lists_facilities_flat(client: FlaskClient) -> None:
     assert "Aranos" in body
 
 
-def _seed_trap_ward(db: str) -> None:
-    """The live 2026-07-12 find: six floor nurses at the default target 4.
-
-    Three RNs, not two: with only two, the RN floor (H3) plus consecutive-rest
-    (H8) and no-adjacent-fulls (H9) force both RNs onto 6-day, >40h weeks at
-    ANY target — no all-standard week exists. Three RNs keep the trap (target 4
-    vs sustainable 3) while letting the healed week be standard for everyone.
-    """
-    assert _run(db, "add-facility", "Trap") == 0  # CLI defaults: target 4, floor 3
-    for name, rank in [
-        ("RN1", "RN"),
-        ("RN2", "RN"),
-        ("RN3", "RN"),
-        ("EN1", "EN"),
-        ("EN2", "EN"),
-        ("EN3", "EN"),
-    ]:
-        assert _run(db, "add-nurse", "Trap", name, "--rank", rank) == 0
-
-
-def test_generate_page_offers_the_guided_choice_when_target_is_unsustainable(
-    db: str, client: FlaskClient
-) -> None:
-    _seed_trap_ward(db)
-    page = client.get("/facility/Trap/generate").get_data(as_text=True)
-    assert "capacityBanner" in page
-    assert "can staff 3 per block" in page  # 6 nurses -> sustainable 3
-    assert "about 70 hours of overtime" in page  # deficit 14 x 5
-    assert 'name="target_choice" value="3"' in page  # recommended
-    assert 'name="target_choice" value="4"' in page  # generate anyway
-
-
-def test_generate_page_escalates_when_even_the_floor_is_out_of_reach(
-    db: str, client: FlaskClient
-) -> None:
-    assert _run(db, "add-facility", "Small") == 0
-    for name, rank in [("RN1", "RN"), ("EN1", "EN"), ("EN2", "EN")]:
-        assert _run(db, "add-nurse", "Small", name, "--rank", rank) == 0
-    page = client.get("/facility/Small/generate").get_data(as_text=True)
-    assert "cannot staff the legal minimum of 3" in page
-    assert "at least 6 nurses" in page  # 2 x floor
-    assert 'name="target_choice" value="4"' in page  # the only button
-    assert 'name="target_choice" value="3"' not in page  # no recommended option
-
-
-def test_generate_page_stays_quiet_for_a_sustainable_target(
-    client: FlaskClient,
-) -> None:
-    # Aranos is seeded at target 3 with six floor nurses: state OK, no banner.
+def test_generate_page_has_a_plain_submit_no_banner(client: FlaskClient) -> None:
+    # 2026-07-14 standard-week ruling removed the capacity-banner/guided-choice
+    # protocol entirely — the form is a single plain submit now.
     page = client.get("/facility/Aranos/generate").get_data(as_text=True)
     assert "capacityBanner" not in page
     assert "target_choice" not in page
-
-
-def test_post_with_the_recommended_choice_generates_a_standard_week(
-    db: str, client: FlaskClient, conn: store.Connection
-) -> None:
-    _seed_trap_ward(db)
-    resp = client.post(
-        "/facility/Trap/generate",
-        data={"week": _SUNDAY, "target_choice": "3"},
-    )
-    assert resp.status_code == 302  # generated and saved
-    fac = store.load_facility_by_name(conn, OWNER, "Trap")
-    dept_id = store.list_departments(conn, fac.id)[0][0]
-    roster = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
-    assert set(roster.weekly_hours.values()) == {40}  # the healed live find
-
-
-def test_post_without_a_choice_on_a_stressed_week_re_renders_the_banner(
-    db: str, client: FlaskClient
-) -> None:
-    # A bare POST (state ABOVE, no target_choice) must never silently pick:
-    # it re-shows the form with the leave-aware banner and keeps the entries.
-    _seed_trap_ward(db)
-    resp = client.post(
-        "/facility/Trap/generate",
-        data={"week": _SUNDAY, "off": [f"RN1|{_SUNDAY}|requested"]},
-    )
-    assert resp.status_code == 200
-    page = resp.get_data(as_text=True)
-    assert "capacityBanner" in page
-    assert 'data-nurse="RN1"' in page
-    assert 'data-state="requested"' in page  # the entry survived the round-trip
-
-
-def test_post_with_a_forged_choice_re_renders_instead_of_obeying(
-    db: str, client: FlaskClient
-) -> None:
-    _seed_trap_ward(db)
-    resp = client.post(
-        "/facility/Trap/generate",
-        data={"week": _SUNDAY, "target_choice": "2"},  # below floor: not offered
-    )
-    assert resp.status_code == 200
-    assert b"capacityBanner" in resp.data  # re-render, no roster saved
-
-
-def test_post_with_a_malformed_choice_is_a_clean_400(
-    db: str, client: FlaskClient
-) -> None:
-    _seed_trap_ward(db)
-    resp = client.post(
-        "/facility/Trap/generate",
-        data={"week": _SUNDAY, "target_choice": "lots"},
-    )
-    assert resp.status_code == 400
-
-
-def test_settings_page_shows_the_sustainable_hint(client: FlaskClient) -> None:
-    # Aranos: six floor nurses -> "sustains 3 per block".
-    page = client.get("/facility/Aranos/settings").get_data(as_text=True)
-    assert "sustains 3 per block" in page
-
-
-def test_roster_page_judges_warnings_against_the_planned_target(
-    db: str, client: FlaskClient
-) -> None:
-    """Accepting 'Generate at 3' must not yield 'below target 4' chips —
-    warnings judge the week against the target it was PLANNED at, plus one
-    honest note that it sat below the standing setting (ruling 2026-07-14)."""
-    _seed_trap_ward(db)
-    resp = client.post(
-        "/facility/Trap/generate",
-        data={"week": _SUNDAY, "target_choice": "3"},
-        follow_redirects=True,
-    )
-    page = resp.get_data(as_text=True)
-    assert "below target 4" not in page
-    assert "planned at 3" in page  # the honest note (EN copy)
-
-
-def test_roster_page_shows_no_note_for_a_standard_week(client: FlaskClient) -> None:
-    # Aranos is seeded and generated at its configured target — no note.
-    page = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
-    assert "planned at" not in page

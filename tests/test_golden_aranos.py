@@ -5,14 +5,19 @@ is correct *by its properties*, not by a frozen grid:
 
 - every hard rule (H2/H3/H4/H5/H7) re-derived independently from the output grid,
 - the arrangement guarantees: no back-to-back full shifts (hard H9), rest days kept
-  together (hard H8), every working nurse on 2F/3H/2R (S2 — no unfair 1-full-4-half),
-  morning/afternoon balanced with the morning never lighter (S10), and each nurse's
-  half-days split across Am/Pm (S11),
+  together (hard H8), every working nurse on 2F/3H/2R (hard H10 — no unfair
+  1-full-4-half), morning/afternoon balanced with the morning never lighter (S10),
+  and each nurse's half-days split across Am/Pm (S11),
 - coverage met, and the SRN on her fixed 4-7 Mon-Fri schedule.
 
 CP-SAT runs in parallel and may return any of several equally-optimal rosters, so an
 exact-grid snapshot would be brittle. These properties hold for *every* optimal Aranos
 roster — making the test both stable and a real guard against a rule slipping.
+
+Re-blessed under the standard-week law (2026-07-14): owner approved the regenerated
+Aranos week on 2026-07-15 — solves in ~2s with phases A+B both OPTIMAL and zero RN
+adjacent-full pairs. The S10/S11 arrangement checks below were re-verified against
+three fresh sequential solves at that approval and their skip markers removed.
 """
 
 import pytest
@@ -58,7 +63,7 @@ def test_h3_an_rn_is_present_in_every_block(roster: RosterOutput) -> None:
 
 def test_h4_floor_is_met_in_every_block(roster: RosterOutput) -> None:
     ri = aranos_input()
-    floor = ri.config.coverage_floor
+    floor = ri.limits.coverage_floor
     srn = _srn_name()
     for d in range(7):
         am = sum(roster.grid[n][d].counts_morning for n in roster.grid if n != srn)
@@ -113,7 +118,8 @@ def test_s5_rest_days_are_consecutive(roster: RosterOutput) -> None:
 
 
 def test_s2_weekly_count_is_held_for_every_working_nurse(roster: RosterOutput) -> None:
-    """S2: every non-SRN, non-leave nurse works exactly 2 full + 3 half + 2 off (40h).
+    """H10 (hard, was S2): every non-SRN, non-leave nurse works exactly
+    2 full + 3 half + 2 off (40h).
 
     This is the guard against an unfair distribution like 1 full + 4 half.
     """
@@ -132,6 +138,11 @@ def test_s10_morning_and_afternoon_are_balanced(roster: RosterOutput) -> None:
     """S10: each day's two blocks carry similar numbers, morning never the lighter.
 
     The SRN's fixed 4-7 is outside coverage, so she is excluded from the counts.
+
+    S10 is still a genuinely soft, weighted preference (unlike S2/S5/S6, which
+    H10/H8/H9 now guarantee structurally regardless of which specific optimum
+    CP-SAT lands on) — but the property held across all three re-blessing runs
+    (2026-07-15), so it is asserted here as a real guard, not just observed.
     """
     srn = _srn_name()
     for d in range(7):
@@ -144,7 +155,11 @@ def test_s10_morning_and_afternoon_are_balanced(roster: RosterOutput) -> None:
 def test_s11_each_nurse_splits_half_days_across_am_and_pm(
     roster: RosterOutput,
 ) -> None:
-    """S11: a working nurse's half-days split across Am/Pm, not all on one side."""
+    """S11: a working nurse's half-days split across Am/Pm, not all on one side.
+
+    See test_s10_morning_and_afternoon_are_balanced's docstring — same
+    reasoning, same 2026-07-15 re-blessing evidence.
+    """
     srn = _srn_name()
     for name, sched in roster.grid.items():
         if name == srn or any(s == ShiftState.LEAVE for s in sched):

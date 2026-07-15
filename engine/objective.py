@@ -7,46 +7,56 @@ S5 (rests together) and S6 (fulls apart) were promoted to hard constraints H8/H9
 on 2026-07-04 and no longer appear here — see engine/constraints.py. Soft quality
 decays when the solver times out on a slow host; those two rules must not.
 
-Priority order (spec §5, strongest first):
+S1 (coverage-target deficit) and S2 (2F/3H/2R weekly-count deviation) left the
+objective on 2026-07-14 (design doc 2026-07-14-standard-week-law-design.md):
+S2 is promoted to hard H10 (the standard week is now exact, not a target to
+approach), and S1 is deleted outright — with the count-vs-coverage trade
+banned, a configured "target" above the fixed floor (H4) has no function.
+The old lexicographic phase A (S1+S2) is replaced by the H9 amendment's
+RN-pair-minimizing phase A (see engine/constraints.py add_h9, engine/solver.py).
 
-    coverage (S1) ≫ weekly count 2F/3H/2R (S2) ≫ RN depth (S14)
-    ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
+Priority order (spec §5, strongest first, post-2026-07-14 ruling):
+
+    RN depth (S14) ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
     + kind week-ending (S12) > Sunday halves (S15) + Sunday rotation (S16)
+    + weekend-off rotation (S17)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
 S13/S14/S15 were added 2026-07-05 from first-user feedback: the guardrails
 (S1's floor/target) said nothing about where a large team's surplus presence
 lands, so the solver clumped it — see each function's docstring and spec §4.
+With H10 fixing every nurse's total presence, S13 is now the primary shaper
+of where that fixed supply lands across the week.
 
-Weights are tuned to preserve this ordering. S2 sits ABOVE the arrangement rules on
-purpose: the engine must never improve an arrangement by distorting a nurse's weekly
-count (e.g. 1 full + 4 half), which would be unfair. Count and arrangement almost never
-truly conflict, so the engine delivers both; only a coverage shortfall bends a count.
-
-AM/PM balance (S10 + S11) ranks above the other arrangement rules — it must override
-the structural morning-bias of S7/S9 — but stays below S2: it only chooses Am vs Pm
-among the half-days the count already fixes, so it never distorts the 2F/3H/2R total.
+Weights are tuned to preserve this ordering. AM/PM balance (S10 + S11) ranks
+above the other arrangement rules — it must override the structural
+morning-bias of S7/S9 — while never distorting the H10-fixed weekly count: it
+only chooses Am vs Pm among the half-days H10 already counts.
 """
 
 from ortools.sat.python import cp_model
 
-from engine.config import FacilityConfig
 from engine.constraints import ShiftVars
 from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
 
-# LEXICOGRAPHIC GUARD (2026-07-06, was "LIMITATION review #11"): the S1+S2 tier
-# is now solved exactly — phase A optimises count_terms() alone, and the solver
-# locks that value in as a hard bound before phase B minimises the full sum (see
-# engine/solver.py). The tiers BELOW S2 remain a single weighted sum, calibrated
-# so the spec's "≫" priority holds at real Aranos scale (~18 nurses); a much
-# larger team could in principle let many small lower-tier penalties outweigh
-# one higher-tier unit within phase B. Extending the hierarchy further down is
-# deferred until a real facility shows the need — S1/S2 got it first because a
-# distorted weekly count is unfair pay-affecting output, not cosmetics.
+# LEXICOGRAPHIC GUARD (2026-07-06, was "LIMITATION review #11"; repurposed
+# 2026-07-14 for the H9 amendment): the top tier is now solved exactly — phase
+# A minimizes the RN adjacent-full pair count alone (engine/constraints.py
+# add_h9), and the solver locks that value in as a hard bound before phase B
+# minimises the full sum below (see engine/solver.py). The tiers in this
+# module remain a single weighted sum, calibrated so the spec's "≫" priority
+# holds at real Aranos scale (~18 nurses); a much larger team could in
+# principle let many small lower-tier penalties outweigh one higher-tier unit
+# within phase B. Extending the hierarchy further is deferred until a real
+# facility shows the need.
+
+# Phase B keeps the phase-A tier in its objective so the solver may still
+# REDUCE forced RN pairs below the locked bound while polishing; the weight
+# dominates every arrangement tier so no cosmetic gain ever buys a pair.
+_W_FORCED_PAIR: int = 5000
+FORCED_PAIR_WEIGHT = _W_FORCED_PAIR  # exported for engine/solver.py's phase B
 
 # Penalty weights — strongest first (see module docstring / spec §5).
-_W_S1: int = 1000  # per staff deficit below coverage_target, per block per day
-_W_S2: int = 200  # per unit deviation from the 2F/3H/2R weekly count, per nurse
 _W_S14_BELOW2: int = 150  # per RN short of 2 in a block ("settle for 2" — heavy)
 _W_S14_BELOW3: int = 25  # per RN short of 3 in a block ("aim for 3" — light)
 _W_S13: int = 120  # per staff outside the weekly evenness band, per block/day
@@ -66,33 +76,6 @@ _W_S8: int = 10  # per worked day before rest that is not Pm
 _W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
 _W_S3: int = 2  # per day spread between max and min working days across nurses
 
-# S2 ideal weekly count per nurse (spec §4 S2): 2 full + 3 half + 2 rest = 7 days.
-_TARGET_FULL: int = 2
-_TARGET_HALF: int = 3
-_TARGET_REST: int = 2
-
-
-def count_terms(
-    model: cp_model.CpModel,
-    shift_vars: ShiftVars,
-    nurses: list[Nurse],
-    config: FacilityConfig,
-) -> list[cp_model.LinearExprT]:
-    """The lexicographic top tier: S1 coverage + S2 weekly counts (spec §5).
-
-    Solved to (proven or best-effort) optimum on its own in phase A, then locked
-    in as a hard bound while phase B optimises the full objective — so coverage
-    and count quality never depend on when the search is stopped. The split
-    exists because a slow host's time limit was observed (2026-07-06) returning
-    rosters with the S2 layer unoptimised: hours 17–51 on a week whose healthy
-    solve gives everyone the standard 40h.
-    """
-    num_nurses = len(nurses)
-    terms: list[cp_model.LinearExprT] = []
-    terms += _s1_coverage_deficit(model, shift_vars, num_nurses, config)
-    terms += _s2_pattern_deviation(model, shift_vars, num_nurses)
-    return terms
-
 
 def arrangement_terms(
     model: cp_model.CpModel,
@@ -102,13 +85,16 @@ def arrangement_terms(
     prev_weekend_rest: dict[str, bool] | None = None,
     weekend_off_history: dict[str, int] | None = None,
 ) -> list[cp_model.LinearExprT]:
-    """Every soft tier below S1+S2 (spec §4–§5): placement, never totals.
+    """Every soft tier (spec §4–§5): placement, never totals.
 
     Takes the floor-nurse list (not just a count) because S14 needs ranks;
     sunday_history feeds S16 and the weekend-off pair feeds S17 (empty/absent
     maps are the documented cold-start states). These remain a single weighted
-    sum inside phase B — their decay under a time limit is cosmetic next to a
-    distorted weekly count, and the phase-A warm start bounds how bad it can be.
+    sum inside phase B, combined there with the locked-and-still-minimized RN
+    pair count (see engine/solver.py) — their decay under a time limit is
+    cosmetic next to a forced adjacent-full pair, and the phase-A warm start
+    bounds how bad it can be. H10 fixes every nurse's weekly counts now, so
+    nothing here can distort a total — only where the fixed total lands.
     """
     num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
@@ -128,71 +114,6 @@ def arrangement_terms(
     terms += _s9_separator_is_am(model, shift_vars, num_nurses)
     terms += _s3_fairness_spread(model, shift_vars, num_nurses)
     # S4: no-op in v1 — all requests are hard H2 pins; no soft preference list yet.
-
-    return terms
-
-
-def _s1_coverage_deficit(
-    model: cp_model.CpModel,
-    shift_vars: ShiftVars,
-    num_nurses: int,
-    config: FacilityConfig,
-) -> list[cp_model.LinearExprT]:
-    """S1: penalise each unit of staff count below coverage_target per block per day."""
-    terms: list[cp_model.LinearExprT] = []
-    max_deficit = config.coverage_target  # upper bound: target staff, zero present
-
-    block_states = [
-        ("m", (ShiftState.AM, ShiftState.FULL)),
-        ("a", (ShiftState.PM, ShiftState.FULL)),
-    ]
-
-    for d in range(NUM_DAYS):
-        for label, states in block_states:
-            staff_sum = cp_model.LinearExpr.sum(
-                [shift_vars[n][d][s] for n in range(num_nurses) for s in states]
-            )
-            deficit = model.new_int_var(0, max_deficit, f"s1_def_d{d}_{label}")
-            # Minimisation drives deficit to max(0, target - staff_sum). See spec S1.
-            model.add(deficit >= config.coverage_target - staff_sum)
-            terms.append(_W_S1 * deficit)
-
-    return terms
-
-
-def _s2_pattern_deviation(
-    model: cp_model.CpModel,
-    shift_vars: ShiftVars,
-    num_nurses: int,
-) -> list[cp_model.LinearExprT]:
-    """S2: penalise deviation from the 2-full / 3-half / 2-rest weekly count."""
-    terms: list[cp_model.LinearExprT] = []
-
-    for n in range(num_nurses):
-        full_sum = cp_model.LinearExpr.sum(
-            [shift_vars[n][d][ShiftState.FULL] for d in range(NUM_DAYS)]
-        )
-        half_sum = cp_model.LinearExpr.sum(
-            [
-                shift_vars[n][d][s]
-                for d in range(NUM_DAYS)
-                for s in (ShiftState.AM, ShiftState.PM)
-            ]
-        )
-        rest_sum = cp_model.LinearExpr.sum(
-            [shift_vars[n][d][ShiftState.REST] for d in range(NUM_DAYS)]
-        )
-
-        for expr, target, label in (
-            (full_sum, _TARGET_FULL, "full"),
-            (half_sum, _TARGET_HALF, "half"),
-            (rest_sum, _TARGET_REST, "rest"),
-        ):
-            diff = model.new_int_var(-NUM_DAYS, NUM_DAYS, f"s2_diff_n{n}_{label}")
-            abs_diff = model.new_int_var(0, NUM_DAYS, f"s2_abs_n{n}_{label}")
-            model.add(diff == expr - target)
-            model.add_abs_equality(abs_diff, diff)
-            terms.append(_W_S2 * abs_diff)
 
     return terms
 

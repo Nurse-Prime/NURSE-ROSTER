@@ -6,7 +6,7 @@ and one test proving an impossible input is refused (never silently broken).
 
 import datetime
 
-from engine.config import FacilityConfig, LegalLimits
+from engine.config import LegalLimits
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -149,7 +149,7 @@ def test_h4_every_block_meets_floor(valid_input: RosterInput) -> None:
     """Each block in a valid roster must have at least coverage_floor staff."""
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
-    floor = valid_input.config.coverage_floor
+    floor = valid_input.limits.coverage_floor
     for d, (morning, afternoon) in enumerate(result.coverage):
         assert morning.staff_count >= floor, f"Morning day {d} below floor"
         assert afternoon.staff_count >= floor, f"Afternoon day {d} below floor"
@@ -187,19 +187,30 @@ def test_h5_no_nurse_exceeds_weekly_hours_cap(valid_input: RosterInput) -> None:
         assert hours <= cap, f"{nurse_name} has {hours}h, cap is {cap}h"
 
 
-def test_h5_infeasible_when_coverage_forces_hours_over_cap(
+def test_h5_infeasible_when_h10_forces_hours_over_cap(
     base_nurses: list[Nurse],
 ) -> None:
-    """1 nurse (+ SRN), floor=1, cap=10: must work every day but cap is too low."""
-    # Keep only 1 RN to satisfy H3; set a very tight hours cap
+    """2 RNs, floor=1, cap=10: H10 fixes both at the standard 40h week — over cap.
+
+    Needs 2 RNs (not 1): with hard H10 (spec H10, 2026-07-14), every floor
+    nurse with no pins/leave is forced to the full 2F+3H=40h week regardless
+    of whether coverage needs her, so a *single*-RN team of the same shape
+    is now refused earlier by the pre-solve min-team check (precheck_week,
+    design §6) before H10/H5 ever get to collide — that would test team-size
+    arithmetic, not the hours cap. 2 RNs is the smallest team that clears the
+    precheck (floor=1 needs a team of >= 2) and still lets CP-SAT itself find
+    the H5 violation: both are pinned to 40h by H10, and 40h > this cap.
+    """
     tiny_pool = [
-        Nurse(name="SRN_1", rank=Rank.SRN),
         Nurse(name="RN_1", rank=Rank.RN),
+        Nurse(name="RN_2", rank=Rank.RN),
     ]
-    config = FacilityConfig(coverage_floor=1, coverage_target=1)
-    # any two shifts (≥12h) already exceeds this cap
-    limits = LegalLimits(weekly_hours_cap=10)
-    roster_input = make_input(tiny_pool, config=config, limits=limits)
+    # H10 fixes every floor nurse's week at 40h (2 fulls + 3 halves) here; any
+    # cap below that is already violated, regardless of coverage. floor=1 is
+    # the documented test-only LegalLimits override (2026-07-14 ruling: the
+    # floor is fixed law everywhere else — see tests/conftest.py's make_input).
+    limits = LegalLimits(weekly_hours_cap=10, coverage_floor=1)
+    roster_input = make_input(tiny_pool, limits=limits)
     result = solve_week(roster_input)
     assert isinstance(result, InfeasibleResult)
 
@@ -290,9 +301,11 @@ def test_h7_infeasible_when_carry_over_forces_rest_but_no_coverage(
         for n in non_srn_except_rn1
     ]
     carry_over = {**{n.name: 0 for n in base_nurses}, "RN_1": 6}
-    config = FacilityConfig(coverage_floor=1, coverage_target=1)
+    # floor=1 is the documented test-only LegalLimits override (2026-07-14
+    # ruling); see the note on test_h5_infeasible_when_h10_forces_hours_over_cap.
+    limits = LegalLimits(coverage_floor=1)
     roster_input = make_input(
-        base_nurses, carry_over=carry_over, leave=leave_all_week, config=config
+        base_nurses, carry_over=carry_over, leave=leave_all_week, limits=limits
     )
     result = solve_week(roster_input)
     assert isinstance(result, InfeasibleResult)

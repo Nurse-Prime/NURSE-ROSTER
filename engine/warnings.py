@@ -4,10 +4,10 @@ generate_warnings() is the single entry point. It derives all advisory messages
 from the solved grid, hours, and coverage data — no solver logic here.
 """
 
-from engine.config import FacilityConfig
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState
 
-# S2 ideal pattern: 2 full (22h) + 3 half (18h) = 40h — see spec §4 S2.
+# H10 standard week (a free week's workable-days row): 2 full (22h) + 3 half
+# (18h) = 40h — see spec H10 (promoted from soft S2 on 2026-07-14).
 _STANDARD_HOURS: int = 40
 _STANDARD_FULLS: int = 2
 _STANDARD_HALVES: int = 3
@@ -22,7 +22,7 @@ def coverage_summary(
     grid: dict[str, list[ShiftState]],
     rn_names: set[str],
     srn_name: str,
-    config: FacilityConfig,
+    floor: int,
 ) -> list[tuple[BlockCoverage, BlockCoverage]]:
     """Per-day (morning, afternoon) staff counts + RN presence from a grid (spec §7).
 
@@ -31,7 +31,9 @@ def coverage_summary(
     it from a stored grid at view time — coverage is derivable, so it is never
     persisted (see ``app.store.StoredRoster``). The SRN sits outside the floor
     count (spec §1); a name no longer in ``rn_names`` (a nurse who has since
-    left) still counts as staff, just not toward RN presence.
+    left) still counts as staff, just not toward RN presence. ``floor`` is the
+    legal staffing minimum (H4, fixed law since the 2026-07-14 standard-week
+    ruling — ``STATUTORY_LIMITS.coverage_floor`` for a real caller).
     """
     coverage: list[tuple[BlockCoverage, BlockCoverage]] = []
     for d in range(NUM_DAYS):
@@ -58,12 +60,12 @@ def coverage_summary(
                 BlockCoverage(
                     staff_count=morning_count,
                     rn_present=morning_rn,
-                    at_floor=morning_count == config.coverage_floor,
+                    at_floor=morning_count == floor,
                 ),
                 BlockCoverage(
                     staff_count=afternoon_count,
                     rn_present=afternoon_rn,
-                    at_floor=afternoon_count == config.coverage_floor,
+                    at_floor=afternoon_count == floor,
                 ),
             )
         )
@@ -74,12 +76,27 @@ def generate_warnings(
     grid: dict[str, list[ShiftState]],
     weekly_hours: dict[str, int],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
-    config: FacilityConfig,
     srn_name: str,
+    rn_names: set[str],
+    *,
+    prev_saturday_full: dict[str, bool] | None = None,
 ) -> list[str]:
-    """Produce human-readable advisory messages from a solved roster. See spec §7."""
+    """Produce human-readable advisory messages from a solved roster. See spec §7.
+
+    ``rn_names`` is required (not defaulted): every caller knows its RN set,
+    and a silently-empty set would suppress the H9 pair warnings without
+    saying so (Task 3 of the 2026-07-14 standard-week-law plan dropped the
+    old ``config`` param and the previous ``None`` default with it).
+
+    ``prev_saturday_full`` is the H9 seam input (spec H9 amendment): True per
+    RN when the *previous* week's Saturday was a 7-7, needed to warn a seam
+    pair (previous Saturday full + this Sunday full) since that pairing is
+    not visible in this grid alone. Trailing and defaulted so existing
+    callers that have no prior week (or don't track it) need no change.
+    """
     warnings: list[str] = []
-    _warn_floor_blocks(warnings, coverage, config)
+    _warn_floor_blocks(warnings, coverage)
+    _warn_full_pairs(warnings, grid, rn_names, prev_saturday_full or {})
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
@@ -90,24 +107,60 @@ def generate_warnings(
 def _warn_floor_blocks(
     warnings: list[str],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
-    config: FacilityConfig,
 ) -> None:
-    """Flag blocks sitting at the staffing floor rather than the target (spec S1)."""
-    # When floor == target there is nothing to warn — every covered block already meets
-    # the standard.
-    if config.coverage_floor >= config.coverage_target:
-        return
+    """Flag blocks sitting at the legal staffing minimum (spec H4, amended 2026-07-14).
+
+    The coverage TARGET is gone (S1 deleted, design 2026-07-14) — there is no
+    "below target" to report anymore, only the fact that a block is running at
+    the legal floor (H4, fixed law) with zero slack. ``coverage`` already
+    carries each block's ``at_floor`` fact (computed against the floor by
+    :func:`coverage_summary`), so this needs no floor value of its own.
+    """
     for d, (morning, afternoon) in enumerate(coverage):
         if morning.at_floor:
             warnings.append(
                 f"{_DAY_NAMES[d]} morning: {morning.staff_count} staff"
-                f" (at floor, below target {config.coverage_target})"
+                " (at the legal minimum)"
             )
         if afternoon.at_floor:
             warnings.append(
                 f"{_DAY_NAMES[d]} afternoon: {afternoon.staff_count} staff"
-                f" (at floor, below target {config.coverage_target})"
+                " (at the legal minimum)"
             )
+
+
+def _warn_full_pairs(
+    warnings: list[str],
+    grid: dict[str, list[ShiftState]],
+    rn_names: set[str],
+    prev_saturday_full: dict[str, bool],
+) -> None:
+    """Name every RN back-to-back full pair, in-week and across the seam
+    (spec H9 amendment, 2026-07-14).
+
+    Pairs exist only when the RN floor forced them (phase A minimises them to
+    the provable minimum), so each one is a fact the in-charge must see: this
+    nurse carries two 11h days in a row because no other legal cover existed.
+    A seam pair — the previous week's Saturday 7-7 followed by this week's
+    Sunday 7-7 (the case ``add_h9`` already counts, see engine/constraints.py)
+    — is invisible in this grid alone, so ``prev_saturday_full`` carries it in;
+    an RN flagged True there whose Sunday (index 0) is FULL gets the seam
+    wording instead of silence.
+    """
+    for name in sorted(rn_names & grid.keys()):
+        schedule = grid[name]
+        if prev_saturday_full.get(name, False) and schedule[0] is ShiftState.FULL:
+            warnings.append(
+                f"{name}: full days last Sat+Sun back-to-back — the only "
+                "legal arrangement with this week's RN cover"
+            )
+        for d in range(NUM_DAYS - 1):
+            if schedule[d] is ShiftState.FULL and schedule[d + 1] is ShiftState.FULL:
+                warnings.append(
+                    f"{name}: full days {_DAY_NAMES[d]}+{_DAY_NAMES[d + 1]} "
+                    "back-to-back — the only legal arrangement with this "
+                    "week's RN cover"
+                )
 
 
 def _warn_ot(
@@ -130,12 +183,13 @@ def _warn_nonstandard_week(
     grid: dict[str, list[ShiftState]],
     srn_name: str,
 ) -> None:
-    """Flag any worked week that is not the standard 2-full/3-half mix (spec S2/§7).
+    """Flag any worked week that is not the standard 2-full/3-half mix (spec H10/§7).
 
-    With the two-phase solve, counts are optimal at any stopping point — so a
-    deviation here is always *forced* (pins, leave, or a coverage shortfall),
-    never solver laziness, and the in-charge should see it named. Zero-work
-    weeks are skipped: an all-leave row already explains itself.
+    H10 is hard now (design 2026-07-14): the solver can never distort a
+    nurse's count for coverage or laziness, so a deviation here is always
+    *forced* — by D(r) pins or leave shortening her workable days (spec H10's
+    pro-rated table) — never a shortfall being absorbed into her hours. Zero-
+    work weeks are skipped: an all-leave row already explains itself.
     """
     for name, schedule in sorted(grid.items()):
         if name == srn_name:
@@ -149,7 +203,7 @@ def _warn_nonstandard_week(
             continue
         warnings.append(
             f"{name}: {fulls} full + {halves} half shifts this week"
-            f" (standard week is {_STANDARD_FULLS} full + {_STANDARD_HALVES} half)"
+            " — shortened by requested days off or leave"
         )
 
 

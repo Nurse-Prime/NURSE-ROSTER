@@ -12,7 +12,6 @@ import uuid
 import pytest
 
 from app import cli, service, store
-from engine.config import FacilityConfig
 from engine.model import (
     InfeasibleResult,
     Nurse,
@@ -48,12 +47,11 @@ def _save_unit(
     conn: store.Connection,
     owner: uuid.UUID,
     name: str,
-    config: FacilityConfig,
     nurses: list[Nurse],
 ) -> int:
     """Create a combined facility and return its department id (the roster unit)."""
     _facility_id, department_id = store.save_combined_facility(
-        conn, owner, name, config, nurses
+        conn, owner, name, nurses
     )
     return department_id
 
@@ -61,7 +59,7 @@ def _save_unit(
 @pytest.fixture
 def solo_facility(conn: store.Connection) -> int:
     """A facility with a single nurse 'A'; returns its id."""
-    return _save_unit(conn, OWNER, "F", FacilityConfig(), [Nurse("A", Rank.RN)])
+    return _save_unit(conn, OWNER, "F", [Nurse("A", Rank.RN)])
 
 
 def test_cold_start_passes_empty_carry_over(
@@ -103,9 +101,7 @@ def test_prior_week_supersedes_onboarding_carry_over(
     """Once a week is stored, its ending streak wins over the onboarding value —
     the onboarding number only ever seeds week one (spec §10)."""
     store.set_carry_over_streaks(conn, solo_facility, {"A": 4})
-    store.save_roster(
-        conn, solo_facility, _output(_week(0), {"A": 2}), planned_target=4
-    )
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2}))
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -127,7 +123,7 @@ def test_onboarding_streak_forces_rest_in_first_week(
     This is the seam the product exists to close — a nurse already mid-run when the
     facility adopts the tool must not be scheduled a 7th day in week one.
     """
-    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
     store.set_carry_over_streaks(conn, facility_id, {"EN_1": 6})
 
     week0 = service.generate_week(conn, facility_id, _week(0))
@@ -141,9 +137,7 @@ def test_uses_prior_week_ending_streak_as_carry_over(
     conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Generating week N feeds week N-1's ending_streak in as carry_over."""
-    store.save_roster(
-        conn, solo_facility, _output(_week(0), {"A": 3}), planned_target=4
-    )
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 3}))
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -163,9 +157,7 @@ def test_carry_over_drops_departed_nurses(
 ) -> None:
     """A streak for a nurse no longer on the team is dropped, not passed on."""
     # Prior week recorded a streak for 'A' and for 'Gone' (since left the team).
-    store.save_roster(
-        conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}), planned_target=4
-    )
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}))
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -216,9 +208,7 @@ def test_existing_week_rejected_before_solving(
     conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A week that already has a roster is refused, without re-running the solver."""
-    store.save_roster(
-        conn, solo_facility, _output(_week(0), {"A": 1}), planned_target=4
-    )
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
     calls: list[RosterInput] = []
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -236,11 +226,10 @@ def test_end_to_end_two_weeks_real_engine(
     conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """The real engine generates two consecutive legal weeks, seam intact."""
-    # A sixth floor nurse: under the hard seam rules (H8/H9) a floor-3 ward of
-    # five has no slack, and week 0's Saturday 7-7s can legitimately corner
-    # week 1 into infeasibility. The seam mechanics under test need headroom.
-    nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
-    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), nurses)
+    # base_nurses is 7 floor nurses (conftest, sized for hard H10's fixed
+    # 42-presence demand) — enough headroom that week 0's ending can never
+    # legitimately corner week 1; the seam mechanics are what's under test.
+    facility_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
 
     week0 = service.generate_week(conn, facility_id, _week(0))
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -265,14 +254,16 @@ def test_removed_nurse_drops_out_of_next_week(
     actually be removed (B2): the next week generates legally without them, while
     the stored earlier week still records them.
     """
-    # Lower floor AND a sixth floor nurse so the point under test is the
-    # *removal/seam*, not coverage stress: under the hard H8/H9 rules, four
-    # nurses at floor 2 supply exactly the demanded presences (zero slack), and
-    # feasibility would hinge on which week-0 ending the solver happened to
-    # pick. Five remaining nurses staff the week comfortably every time.
-    config = FacilityConfig(coverage_floor=2, coverage_target=2)
-    nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
-    facility_id = _save_unit(conn, OWNER, "Aranos", config, nurses)
+    # An extra nurse beyond base_nurses so the point under test is the
+    # *removal/seam*, not coverage stress: the service now always solves at
+    # the fixed statutory floor (3, 2026-07-14 ruling — there is no more
+    # per-department floor override to lean on), and base_nurses' 7 floor
+    # nurses would drop to exactly 6 after removal — hard H10's 42-presence
+    # supply at floor 3, zero slack, where feasibility would hinge on which
+    # week-0 ending the solver happened to pick. The 8th nurse keeps the
+    # removal week comfortable (7 remaining nurses, 7 presences of slack).
+    nurses = [*base_nurses, Nurse(name="EN_5", rank=Rank.EN)]
+    facility_id = _save_unit(conn, OWNER, "Aranos", nurses)
     week0 = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(week0, RosterOutput)
 
@@ -294,10 +285,10 @@ def test_carry_over_streak_forces_rest_in_next_generated_week(
     Other tests prove the streak data round-trips; this proves the engine actually
     *honours* the carried streak — the product's core guarantee.
     """
-    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
     # Store week 0 with EN_1 ending on a full 6-day run (everyone else rested).
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
-    store.save_roster(conn, facility_id, _output(_week(0), ending), planned_target=4)
+    store.save_roster(conn, facility_id, _output(_week(0), ending))
 
     week1 = service.generate_week(conn, facility_id, _week(1))
 
@@ -316,9 +307,9 @@ def test_rename_preserves_the_carry_over_seam(
     run, the >6-day bug this product prevents. With rename migrating stored rosters,
     the streak follows the new name.
     """
-    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
     ending = {n.name: (6 if n.name == "EN_1" else 0) for n in base_nurses}
-    store.save_roster(conn, facility_id, _output(_week(0), ending), planned_target=4)
+    store.save_roster(conn, facility_id, _output(_week(0), ending))
 
     store.rename_nurse(conn, facility_id, "EN_1", "EN_1 Renamed")
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -346,9 +337,7 @@ def test_gap_week_must_not_silently_reuse_a_stale_streak(
     CarryOverGapError so the caller can collect a fresh carry-over (spec §10),
     and it never reaches the solver with stale data.
     """
-    store.save_roster(
-        conn, solo_facility, _output(_week(0), {"A": 6}), planned_target=4
-    )
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 6}))
     calls: list[RosterInput] = []
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -379,7 +368,7 @@ def test_deleted_only_week_falls_back_to_team_setup_carry_over(
     the same carry-over — the engine resting the streak-6 nurse on Sunday
     proves the value actually reached it both times.
     """
-    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
     store.set_carry_over_streaks(conn, facility_id, {"EN_1": 6})
 
     first = service.generate_week(conn, facility_id, _week(0))
@@ -391,23 +380,6 @@ def test_deleted_only_week_falls_back_to_team_setup_carry_over(
     redo = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(redo, RosterOutput)  # no RosterExistsError — slot is free
     assert not redo.grid["EN_1"][0].is_working  # same team-setup carry-over
-
-
-def test_coverage_settings_survive_generate_and_delete(
-    conn: store.Connection, base_nurses: list[Nurse]
-) -> None:
-    """The facility's coverage numbers are configuration, not per-week state:
-    generating and deleting rosters must never change them."""
-    config = FacilityConfig(coverage_target=4, coverage_floor=2)
-    facility_id = _save_unit(conn, OWNER, "Aranos", config, base_nurses)
-
-    result = service.generate_week(conn, facility_id, _week(0))
-    assert isinstance(result, RosterOutput)
-    store.delete_roster(conn, facility_id, _week(0))
-
-    after = store.load_department(conn, facility_id).config
-    assert after.coverage_target == 4
-    assert after.coverage_floor == 2
 
 
 # ---------------------------------------------------------------------------
@@ -436,7 +408,7 @@ def _output_with_sundays(
 def trio_facility(conn: store.Connection) -> int:
     """A facility with nurses A/B/C; returns its id."""
     nurses = [Nurse("A", Rank.RN), Nurse("B", Rank.EN), Nurse("C", Rank.EN)]
-    return _save_unit(conn, OWNER, "F", FacilityConfig(), nurses)
+    return _save_unit(conn, OWNER, "F", nurses)
 
 
 def test_sunday_history_derived_from_stored_weeks(
@@ -454,7 +426,6 @@ def test_sunday_history_derived_from_stored_weeks(
             _week(0),
             {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST},
         ),
-        planned_target=4,
     )
     store.save_roster(
         conn,
@@ -463,7 +434,6 @@ def test_sunday_history_derived_from_stored_weeks(
             _week(1),
             {"A": ShiftState.FULL, "B": ShiftState.PM, "C": ShiftState.REST},
         ),
-        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -492,13 +462,9 @@ def test_sunday_history_window_is_four_weeks(
     """
     old = {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST}
     quiet = {"A": ShiftState.REST, "B": ShiftState.AM, "C": ShiftState.REST}
-    store.save_roster(
-        conn, trio_facility, _output_with_sundays(_week(0), old), planned_target=4
-    )
+    store.save_roster(conn, trio_facility, _output_with_sundays(_week(0), old))
     for n in range(1, 5):
-        store.save_roster(
-            conn, trio_facility, _output_with_sundays(_week(n), quiet), planned_target=4
-        )
+        store.save_roster(conn, trio_facility, _output_with_sundays(_week(n), quiet))
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -522,7 +488,6 @@ def test_sunday_history_drops_departed_nurses(
         _output_with_sundays(
             _week(0), {"A": ShiftState.FULL, "Departed": ShiftState.FULL}
         ),
-        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -580,7 +545,6 @@ def test_weekend_seam_derived_from_stored_weeks(
                 "C": [_W, _W, _W, _W, _W, _W, _W],
             },
         ),
-        planned_target=4,
     )
     store.save_roster(
         conn,
@@ -593,7 +557,6 @@ def test_weekend_seam_derived_from_stored_weeks(
                 "C": [_W, _W, _W, _W, _W, _W, _W],
             },
         ),
-        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -629,7 +592,6 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
                 "Departed": [_W, _W, _W, _W, _W, _R, _R],
             },
         ),
-        planned_target=4,
     )
     store.save_roster(
         conn,
@@ -643,7 +605,6 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
                 "Departed": [_W, _W, _W, _W, _W, _R, _R],
             },
         ),
-        planned_target=4,
     )
     seen: dict[str, RosterInput] = {}
 
@@ -668,7 +629,7 @@ def test_end_to_end_weekend_off_forms_across_real_weeks(
     nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
     ]
-    fid = _save_unit(conn, OWNER, "Roomy", FacilityConfig(), nurses)
+    fid = _save_unit(conn, OWNER, "Roomy", nurses)
 
     first = service.generate_week(conn, fid, _week(0))
     second = service.generate_week(conn, fid, _week(1))
@@ -687,79 +648,67 @@ def test_end_to_end_weekend_off_forms_across_real_weeks(
 
 
 # ---------------------------------------------------------------------------
-# Per-week target override (design doc §7: the 2026-07-12 small-team trap)
+# The small-team trap, re-verified under hard H10 (design doc §7: the
+# 2026-07-12 finding). There is no target to override anymore (2026-07-14
+# standard-week ruling deleted target_override along with FacilityConfig).
 # ---------------------------------------------------------------------------
 
 
-def test_target_override_heals_the_small_team_trap(
+def test_two_rn_ward_generates_a_standard_week_with_pair_warnings(
     dsn: str, conn: store.Connection
 ) -> None:
-    """The 2026-07-12 live find, healed (design doc §7): a 6-nurse ward
-    configured at target 4 generates STANDARD weeks when the per-week
-    override lowers demand to the sustainable 3. 40h is provably the
-    standard mix — 11f + 6h = 40 has exactly one solution (f=2, h=3) —
-    so asserting hours asserts the 2F+3H count too.
+    """The 2026-07-12 live find, re-verified under the standard-week law.
 
-    Team is 3 RN + 3 EN, not the brief's 2 RN + 4 EN (task-2-brief.md):
-    with only 2 RNs, H3 (>=1 RN/block) forces whichever RN is NOT resting to
-    cover both blocks solo on the other's days off — i.e. work FULL on both
-    days of her 2-day rest block (H8) — which collides with H9 (no adjacent
-    FULLs) and forces both RNs to 1 rest day / 51h even at target 3. That is
-    a real, solver-verified structural finding (H3+H8+H9 for a 2-RN team),
-    not a target_override defect, and orthogonal to what this test checks;
-    the design doc explicitly disclaims RN mix from the advisory arithmetic
-    (§3: "ignores RN mix and day alignment... feasibility remains the
-    solver's job"). A 3rd RN removes that RN-scarcity confound while keeping
-    the 6-nurse team size, supply (42), and sustainable target (3) intact."""
-    assert cli.main(["--db", dsn, "add-facility", "Trap"]) == 0  # default 4/3
+    Originally (pre-2026-07-14) this needed a 3rd RN as a workaround: with only
+    2 RNs, H3 forced whichever RN was not resting to cover both blocks solo on
+    the other's days off, which collided with the then-absolute H9 and pushed
+    both RNs to 51h weeks. The 2026-07-14 H9 amendment (spec H9, design doc §3)
+    closes that hole directly instead of dodging it: adjacent full-day pairs
+    are allowed for RNs specifically when the RN floor forces them, so a 2-RN
+    ward now generates a fully legal, standard 40h week WITH a pair rather than
+    an oversized one — matching
+    tests/test_forced_pairs.py::test_two_rn_ward_generates_at_standard_hours_with_pair_warnings,
+    exercised here through the real store/service/CLI path. H10 makes the
+    coverage target moot (40h is hard now, not a soft target to approach), so
+    this test needs no target/floor choice at all anymore.
+    """
+    assert cli.main(["--db", dsn, "add-facility", "Trap"]) == 0
     for name, rank in [
         ("RN1", "RN"),
         ("RN2", "RN"),
-        ("RN3", "RN"),
         ("EN1", "EN"),
         ("EN2", "EN"),
         ("EN3", "EN"),
+        ("EN4", "EN"),
     ]:
         assert cli.main(["--db", dsn, "add-nurse", "Trap", name, "--rank", rank]) == 0
 
     fac = store.load_facility_by_name(conn, OWNER, "Trap")
     dept_id = store.list_departments(conn, fac.id)[0][0]
-    result = service.generate_week(
-        conn, dept_id, datetime.date(2026, 5, 31), target_override=3
-    )
+    result = service.generate_week(conn, dept_id, datetime.date(2026, 5, 31))
 
     assert isinstance(result, RosterOutput)
-    assert set(result.weekly_hours.values()) == {40}  # everyone standard
+    assert set(result.weekly_hours.values()) == {40}  # everyone standard, H10 hard
     assert not any("above 40h" in w for w in result.warnings)
+    # The 2-RN floor forces at least one adjacent-full pair (spec H9 amendment);
+    # each realized pair carries its own warning naming the nurse and days.
+    assert sum("back-to-back" in w for w in result.warnings) >= 1
 
 
 # ---------------------------------------------------------------------------
-# planned_target persistence (ruling 2026-07-14, closes follow-up #1)
+# planned_target persistence (ruling 2026-07-14, closes follow-up #1): a
+# legacy column now always recording the fixed floor, never a per-week choice.
 # ---------------------------------------------------------------------------
 
 
-def test_generate_week_persists_the_effective_target(
+def test_generate_week_persists_the_fixed_planned_target(
     conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """With an override the stored week records the override; without, the config."""
-    monkeypatch.setattr(
-        service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
-    )
-    result = service.generate_week(conn, solo_facility, _week(0), target_override=3)
-
-    assert isinstance(result, RosterOutput)
-    assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 3
-
-
-def test_generate_week_without_override_persists_the_configured_target(
-    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """No override → the stored week records the department's standing config target."""
+    """A freshly saved roster row reads back planned_target == 3 (the floor)."""
     monkeypatch.setattr(
         service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
     )
     result = service.generate_week(conn, solo_facility, _week(0))
 
     assert isinstance(result, RosterOutput)
-    # solo_facility was built with the default FacilityConfig() (target=4).
-    assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 4
+    assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 3

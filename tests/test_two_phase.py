@@ -1,56 +1,116 @@
-"""Tests for the two-phase solve: S1+S2 quality must not depend on the time limit.
+"""Tests for the two-phase solve: quality must not depend on the time limit.
 
-Observed live 2026-07-06: on the production host's single shared vCPU the
-solver hit its time limit with the weekly-count layer (S2) still unoptimised —
-hours ranged 17–51 on a week whose healthy solve gives every nurse the
-standard 40h. Every hard rule held; the fairness layer silently decayed (the
-same mechanism that forced H8/H9 hard on 2026-07-04, one layer down).
+Originally (pre-2026-07-14) this file proved the S1+S2 lexicographic tier held
+under starvation, guarding against the 2026-07-06 production incident (hours
+ranging 17-51 when the coverage+count layer was left unoptimised by a slow
+host's time limit). S2 is hard law now (H10, promoted from soft 2026-07-14) —
+it can never decay regardless of the time limit, because CP-SAT cannot return
+ANY roster that violates a hard constraint, starved or not; that guarantee no
+longer needs a dedicated test, it's structural.
 
-The fix (spec §5): phase A optimises coverage + weekly counts (S1+S2) alone —
-small enough to prove optimal in well under a second even on one core — and
-that value is locked in as a hard bound while phase B polishes the rest. These
-tests starve the solver on purpose and assert the counts still come out right.
+What phase A now proves under starvation is the NEW top tier introduced by
+the same ruling: the fewest possible RN adjacent-full pairs (spec H9
+amendment). These tests starve the solver on purpose and assert that this
+quality still comes out right — the same decay-proofing principle, one layer
+up.
 """
 
 from ortools.sat.python import cp_model
 
-from engine.model import InfeasibleResult, Nurse, Rank, RosterOutput
+from engine.model import (
+    DayOffRequest,
+    InfeasibleResult,
+    Nurse,
+    Rank,
+    RosterOutput,
+    ShiftState,
+)
 from engine.solver import _quality_note, solve_week
-from tests.conftest import make_input
-from tests.test_spread import july5_input
+from tests.conftest import TEST_WEEK_START, make_input
 
 # Deliberately starved settings: one worker ≈ the production host's single
-# shared vCPU; 3s of single-core search reproduced the live decay (17–51h)
-# on the single-phase solver. Phase A proves counts optimal in ~0.1s on one
-# worker, so this budget is tight for polish yet generous for the guarantee.
+# shared vCPU; a few seconds of single-core search reproduced the live decay
+# on the pre-H10 single-phase solver. Phase A proves the pair-count minimum
+# in ~0.1s on one worker, so this budget is tight for polish yet generous for
+# the guarantee.
 _STARVED_SECONDS = 3.0
 _ONE_WORKER = 1
 
 
-def test_starved_solver_still_returns_fair_counts() -> None:
-    """S2 no longer decays at the time limit: every nurse gets a standard week.
+def _two_rn_team() -> list[Nurse]:
+    """2 RN + 4 EN: the smallest ward where H10 forces an RN pair (spec H9
+    amendment) — matches tests/test_forced_pairs.py's construction."""
+    return [Nurse("RN_1", Rank.RN), Nurse("RN_2", Rank.RN)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 5)
+    ]
 
-    The July-5 week can give all 17 nurses exactly 2 full + 3 half = 40h (the
-    healthy solve proves it), so any other hours value here means the count
-    layer was left unoptimised — the exact live failure.
+
+def _pairs(schedule: list[ShiftState]) -> int:
+    return sum(
+        schedule[d] is ShiftState.FULL and schedule[d + 1] is ShiftState.FULL
+        for d in range(6)
+    )
+
+
+def test_starved_solver_still_returns_fair_counts() -> None:
+    """H10 counts never decay at the time limit: every nurse gets exactly the
+    standard week her workable days allow, no matter how starved the search.
+
+    This is no longer phase-A's doing — H10 is a hard constraint, so CP-SAT
+    cannot return a roster that violates it at any time limit. Pinned here
+    explicitly rather than left to be true by coincidence of other tests.
     """
     result = solve_week(
-        july5_input(), time_limit_s=_STARVED_SECONDS, num_workers=_ONE_WORKER
+        make_input(_two_rn_team()),
+        time_limit_s=_STARVED_SECONDS,
+        num_workers=_ONE_WORKER,
     )
     assert isinstance(result, RosterOutput)
     off_standard = {n: h for n, h in result.weekly_hours.items() if h != 40}
     assert off_standard == {}, f"nonstandard weeks under starvation: {off_standard}"
 
 
+def test_starved_solver_still_finds_the_minimum_rn_pair_count() -> None:
+    """Phase A's RN-pair minimum no longer depends on the time limit.
+
+    The 2-RN ward needs at least one forced adjacent-full pair (spec H9
+    amendment) — a starved search must still PROVE that minimum, the same
+    decay-proofing the old S1+S2 phase A gave weekly counts.
+    """
+    result = solve_week(
+        make_input(_two_rn_team()),
+        time_limit_s=_STARVED_SECONDS,
+        num_workers=_ONE_WORKER,
+    )
+    assert isinstance(result, RosterOutput)
+    rn_pairs = _pairs(result.grid["RN_1"]) + _pairs(result.grid["RN_2"])
+    assert rn_pairs >= 1, "forced by construction on a 2-RN ward"
+    assert sum("back-to-back" in w for w in result.warnings) == rn_pairs
+
+
 def test_starved_solver_still_reports_infeasibility() -> None:
     """Starvation must never turn a provably impossible week into a timeout.
 
-    An all-EN team can never satisfy H3 (an RN in every block); phase A must
-    still surface the infeasibility diagnosis, not a SolverTimedOut.
+    All 3 RNs pinned off (D(r)) the same day makes that day's H3 requirement
+    (an RN in every block) unsatisfiable — a CP-SAT-level infeasibility, not
+    a pre-solve one: aggregate RN presence across the week is ample (21 of
+    the 14 blocks the precheck's necessary-condition arithmetic needs), so
+    precheck_week (design §6) lets this reach the solver. An all-EN team
+    (the original construction) is no longer usable here: it is now always
+    refused outright by the precheck's team-size check before CP-SAT ever
+    runs, so it would no longer exercise phase A's own infeasibility-status
+    handling under a starved budget — which is what this test is for.
     """
-    nurses = [Nurse(f"EN_{i}", Rank.EN) for i in range(1, 6)]
+    nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 5)
+    ]
+    requests = [
+        DayOffRequest(nurse_name=f"RN_{i}", date=TEST_WEEK_START) for i in (1, 2, 3)
+    ]
     result = solve_week(
-        make_input(nurses), time_limit_s=_STARVED_SECONDS, num_workers=_ONE_WORKER
+        make_input(nurses, requests=requests),
+        time_limit_s=_STARVED_SECONDS,
+        num_workers=_ONE_WORKER,
     )
     assert isinstance(result, InfeasibleResult)
     assert result.failing_constraint == "H3"
@@ -73,7 +133,9 @@ def test_quality_note_silent_when_counts_are_proven() -> None:
 
 
 def test_quality_note_flags_unproven_counts() -> None:
-    """Phase A stopping at FEASIBLE means the counts tier itself is best-effort."""
+    """Phase A stopping at FEASIBLE means the pair-count tier itself is
+    best-effort — a costlier arrangement than the true minimum may have been
+    kept, even though H10's weekly counts themselves never decay."""
     note = _quality_note(cp_model.FEASIBLE, cp_model.FEASIBLE)
     assert note is not None
     assert "legal" in note  # reassures the nurse the roster still holds
@@ -88,9 +150,6 @@ def test_quality_note_flags_unpolished_arrangement() -> None:
 
 def test_quality_note_is_none_on_a_healthy_solve() -> None:
     """A comfortable week on a fast machine carries no note at all."""
-    nurses = [Nurse("RN_1", Rank.RN), Nurse("RN_2", Rank.RN)] + [
-        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 5)
-    ]
-    result = solve_week(make_input(nurses))
+    result = solve_week(make_input(_two_rn_team()))
     assert isinstance(result, RosterOutput)
     assert result.quality_note is None

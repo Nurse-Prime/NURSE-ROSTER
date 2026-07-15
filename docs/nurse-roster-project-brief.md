@@ -56,15 +56,15 @@ At its core is a **constraint solver** — specifically Google's OR-Tools CP-SAT
 
 The rules are split into two kinds:
 
-- **Hard constraints** — must never be broken. The roster is invalid if any are. (The law, the Registered-Nurse requirement, minimum staffing.)
-- **Soft constraints** — preferences to optimise toward but allowed to bend when necessary. (The ideal staffing target, the standard weekly shift pattern, fairness.)
+- **Hard constraints** — must never be broken. The roster is invalid if any are. (The law, the Registered-Nurse requirement, minimum staffing, the standard 40-hour week — see §6.)
+- **Soft constraints** — preferences to optimise toward but allowed to bend when necessary. (How the standard week is arranged day to day, fairness.)
 
 The key reliability property: if the solver returns a roster, that roster *provably* breaks no hard rule. The part that must be perfect is mathematically guaranteed; the part that's allowed to be imperfect (is it the *nicest* roster?) is where it optimises.
 
 The rules are organised in three layers:
 
 1. **Legal envelope** — the Labour Act limits. Same for everyone, never configurable.
-2. **Facility profile** — that facility's settings (coverage targets, etc.).
+2. **Facility profile** — that facility's own facts (its team, its department structure). Coverage numbers are no longer a facility setting: the floor is fixed law and there is no separate target (see §6).
 3. **Nurse profile** — each nurse's rank, qualifications, requests, and leave.
 
 ---
@@ -85,10 +85,10 @@ The rules are organised in three layers:
 
 - **At least 1 Registered Nurse must be present** — a legal/clinical hard rule, because only an RN can perform certain tasks (e.g. administering specific drugs); Enrolled Nurses cannot run a shift alone.
 - **At least 3 staff** must be present — the absolute floor that can never be crossed.
-- **4 staff** is the target the tool aims for whenever staffing allows.
+- This floor is fixed law, not a setting. There is no separate "target" above it: every nurse works the standard 40-hour week (below), so how many staff actually land on a given block simply follows from team size, spread evenly across the week. A bigger team means more staff per block, automatically — nobody sets a number.
 - These numbers are the same every day — weekends and weekdays alike.
 
-**Standard weekly pattern per nurse:** 2 full shifts + 3 half shifts + 2 rest days = 40 hours (the common default; the tool prefers this but can deviate).
+**Standard weekly pattern per nurse:** 2 full shifts + 3 half shifts + 2 rest days = 40 hours. This is not a preference the tool tries to hit — it's the legal week (2026-07-14 ruling): the engine schedules exactly this, pro-rated only when a nurse's requested days off or leave shorten her workable days, and never trades it away to cover a shortfall. Extra hours at an MoHSS facility are unpaid, so the tool never manufactures coverage by handing someone a 50-hour week — a week that can't be staffed at the standard pattern is refused, not absorbed.
 
 **Legal limits (Namibian Labour Act 11 of 2007, emergency-healthcare provisions):**
 

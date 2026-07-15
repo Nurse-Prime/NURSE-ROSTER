@@ -77,13 +77,11 @@
               <tr>
                 <th class="name-col">{{ nurse.name }}</th>
                 {% for day in days %}
-                  {% set preserved = (off_map or {}).get(nurse.name ~ "|" ~ day[2]) %}
                   <td
                     class="cell io"
                     data-nurse="{{ nurse.name }}"
                     data-date="{{ day[2] }}"
                     data-label="{{ day[0] }} {{ day[1] }}"
-                    {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
                   >&middot;</td>
                 {% endfor %}
               </tr>
@@ -93,36 +91,11 @@
       </table>
     </div>
 
-    {% if advice.team_size and advice.state.value == 'above_sustainable' %}
-      <div class="banner-warn" id="capacityBanner">
-        <span class="ico">{{ icon("alert", 22) }}</span>
-        <span>{{ t('capacity.banner.above').format(n=advice.team_size, s=advice.sustainable, t=advice.target, hours=advice.overtime_estimate) }}</span>
-      </div>
-      <div class="action-bar">
-        <button type="submit" class="btn btn-primary" name="target_choice" value="{{ advice.sustainable }}">
-          <span aria-hidden="true">✨</span> {{ t('capacity.generate_at').format(s=advice.sustainable) }}
-        </button>
-        <button type="submit" class="btn" name="target_choice" value="{{ advice.target }}">
-          {{ t('capacity.generate_anyway').format(t=advice.target) }}
-        </button>
-      </div>
-    {% elif advice.team_size and advice.state.value == 'below_floor' %}
-      <div class="banner-warn" id="capacityBanner">
-        <span class="ico">{{ icon("alert", 22) }}</span>
-        <span>{{ t('capacity.banner.below').format(n=advice.team_size, floor=advice.floor, needed=advice.min_team) }}</span>
-      </div>
-      <div class="action-bar">
-        <button type="submit" class="btn btn-primary" name="target_choice" value="{{ advice.target }}">
-          {{ t('capacity.generate_unavoidable') }}
-        </button>
-      </div>
-    {% else %}
-      <div class="action-bar">
-        <button type="submit" class="btn btn-primary">
-          <span aria-hidden="true">✨</span> {{ t('generate.title') }}
-        </button>
-      </div>
-    {% endif %}
+    <div class="action-bar">
+      <button type="submit" class="btn btn-primary">
+        <span aria-hidden="true">✨</span> {{ t('generate.title') }}
+      </button>
+    </div>
   </form>
 
   <!-- Full-screen "generating…" cover. The generate POST is synchronous and can
@@ -254,8 +227,8 @@
         overlay.hidden = false;
         // The disable must NOT happen while the submit event is dispatching: a
         // submitter disabled at form-data-construction time is dropped from
-        // the POST, so the guided-choice buttons' name/value silently vanished
-        // and the server re-showed the form forever (found live 2026-07-14).
+        // the POST, so a hastily-disabled submit button's value could silently
+        // vanish and the server re-show the form forever (found live 2026-07-14).
         // Deferring one tick lets the browser serialise the form first; the
         // full-screen overlay already blocks any second tap in the meantime.
         setTimeout(function () {
