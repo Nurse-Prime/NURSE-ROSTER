@@ -667,7 +667,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Nurse removed from the team.",
         "af": "Verpleegkundige uit die span verwyder.",
     },
-    "flash.settings_saved": {"en": "Settings saved.", "af": "Instellings gestoor."},
     "flash.carry_saved": {
         "en": "Last week's duty saved.",
         "af": "Verlede week se diens gestoor.",

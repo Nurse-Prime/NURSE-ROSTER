@@ -36,12 +36,12 @@ from web.views import _parse_carry_streak, _parse_off_entries
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
-# Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
+# Seven floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
 # ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
-# >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
-# zero slack. Kept at six (not bumped) so the many "N staff" assertions below
-# stay meaningful; if a chained-week test below turns out to need more
-# headroom under this tighter law, it grows its own team locally instead.
+# >=42 block-presences (3 x 14); six floor nurses supply exactly that — zero
+# slack, which sat CP-SAT right at the feasibility boundary. Bumped to seven
+# (49 block-presences) for headroom; if a chained-week test below turns out to
+# need more, it grows its own team locally instead.
 _TEAM = [
     ("SRN1", "SRN"),
     ("RN1", "RN"),
@@ -50,6 +50,7 @@ _TEAM = [
     ("EN2", "EN"),
     ("EN3", "EN"),
     ("EN4", "EN"),
+    ("EN5", "EN"),
 ]
 
 
@@ -238,7 +239,7 @@ def test_hub_links_to_team_and_weeks(client: FlaskClient) -> None:
     resp = client.get("/facility/Aranos")
     assert resp.status_code == 200
     body = resp.data.decode()
-    assert "7 staff" in body  # the Team tile's count
+    assert "8 staff" in body  # the Team tile's count
     assert "/facility/Aranos/team" in body
     assert "/facility/Aranos/weeks" in body
     # The latest week still links through to its own roster page.
@@ -597,7 +598,7 @@ def test_departments_landing_lists_several_departments(client: FlaskClient) -> N
 
 
 def _make_departmental(client: FlaskClient, facility: str, *departments: str) -> None:
-    """Create a departmental facility and add the named wards (target 3/floor 2)."""
+    """Create a departmental facility and add the named wards."""
     client.post("/facility/new", data={"name": facility, "kind": "departmental"})
     for dept in departments:
         client.post(
@@ -861,7 +862,7 @@ def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     assert resp.status_code == 302
     assert "/facility/Aranos" in resp.headers["Location"]
     # The hub's Team tile reflects the new count; the nurse appears on the Team page.
-    assert "8 staff" in client.get("/facility/Aranos").get_data(as_text=True)
+    assert "9 staff" in client.get("/facility/Aranos").get_data(as_text=True)
     assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
 
 
@@ -942,7 +943,7 @@ def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
     # Gone from the TEAM list (no edit link). The hub's latest-week preview may
     # still show the name — past rosters are a snapshot of who was scheduled (B2).
     assert "/facility/Aranos/team/EN3/edit" not in body
-    assert "6 staff" in body  # seven seeded, one removed
+    assert "7 staff" in body  # eight seeded, one removed
 
 
 def test_remove_nurse_keeps_past_roster_intact(client: FlaskClient) -> None:
