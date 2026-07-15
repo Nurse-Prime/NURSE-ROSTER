@@ -13,6 +13,12 @@ is correct *by its properties*, not by a frozen grid:
 CP-SAT runs in parallel and may return any of several equally-optimal rosters, so an
 exact-grid snapshot would be brittle. These properties hold for *every* optimal Aranos
 roster — making the test both stable and a real guard against a rule slipping.
+
+Re-blessed under the standard-week law (2026-07-14): owner approved the regenerated
+Aranos week on 2026-07-15 (see .superpowers/sdd/golden-candidate.md) — solves in
+~2s with phases A+B both OPTIMAL and zero RN adjacent-full pairs. The S10/S11
+arrangement checks below were re-verified against three fresh sequential solves at
+that approval and their skip markers removed.
 """
 
 import pytest
@@ -128,23 +134,15 @@ def test_s2_weekly_count_is_held_for_every_working_nurse(roster: RosterOutput) -
         assert roster.weekly_hours[name] == 40
 
 
-@pytest.mark.skip(
-    reason="golden re-blessed under the standard-week law in this branch's "
-    "final task — plan 2026-07-14"
-)
 def test_s10_morning_and_afternoon_are_balanced(roster: RosterOutput) -> None:
     """S10: each day's two blocks carry similar numbers, morning never the lighter.
 
     The SRN's fixed 4-7 is outside coverage, so she is excluded from the counts.
 
-    Skipped for this task: S10 is still a genuinely soft, weighted preference
-    (unlike S2/S5/S6, which H10/H8/H9 now guarantee structurally regardless of
-    which specific optimum CP-SAT lands on). Removing S1/S2 from phase B's
-    objective and swapping phase A's warm start (RN pairs, not coverage+counts
-    — see engine/solver.py) can shift which equally-good arrangement the
-    solver converges to. The property itself is still enforced by the same
-    unchanged S10 penalty terms; this is deferred to the golden re-blessing so
-    Primus can eyeball the new law's actual output before it's pinned again.
+    S10 is still a genuinely soft, weighted preference (unlike S2/S5/S6, which
+    H10/H8/H9 now guarantee structurally regardless of which specific optimum
+    CP-SAT lands on) — but the property held across all three re-blessing runs
+    (2026-07-15), so it is asserted here as a real guard, not just observed.
     """
     srn = _srn_name()
     for d in range(7):
@@ -154,17 +152,13 @@ def test_s10_morning_and_afternoon_are_balanced(roster: RosterOutput) -> None:
         assert am - pm <= 2, f"day {d}: blocks too far apart ({am} vs {pm})"
 
 
-@pytest.mark.skip(
-    reason="golden re-blessed under the standard-week law in this branch's "
-    "final task — plan 2026-07-14"
-)
 def test_s11_each_nurse_splits_half_days_across_am_and_pm(
     roster: RosterOutput,
 ) -> None:
     """S11: a working nurse's half-days split across Am/Pm, not all on one side.
 
-    Skipped for this task: see test_s10_morning_and_afternoon_are_balanced's
-    docstring — same reasoning, same re-blessing deferral.
+    See test_s10_morning_and_afternoon_are_balanced's docstring — same
+    reasoning, same 2026-07-15 re-blessing evidence.
     """
     srn = _srn_name()
     for name, sched in roster.grid.items():

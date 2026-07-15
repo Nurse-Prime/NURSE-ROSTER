@@ -1,3 +1,5 @@
+> **Superseded 2026-07-14** by [2026-07-14-standard-week-law-design.md](2026-07-14-standard-week-law-design.md) — the coverage target was removed entirely; the guidance banner and per-week choice shipped here were retired.
+
 # Sustainable-Target Guidance — Design
 
 **Date:** 2026-07-12
