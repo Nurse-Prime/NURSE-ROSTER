@@ -1,11 +1,18 @@
-"""Pre-solve capacity advice: what this team can staff without overtime.
+"""Pre-solve refusal checks, plus advisory team-capacity facts.
 
-The single source of truth for the sustainable-target rule (design doc
-docs/superpowers/specs/2026-07-12-sustainable-target-guidance-design.md).
-Advisory arithmetic only — a deliberately simple upper bound that ignores RN
-mix and day alignment. Feasibility remains the solver's job; this module can
-never make a week legal or infeasible by itself, and the web layer must never
-re-derive these numbers.
+``precheck_week`` is the front door (design §6): necessary-condition arithmetic
+that refuses a provably-impossible week before CP-SAT ever runs, with a plain-
+language, escalation-ready message. It can only ever say "definitely
+impossible" — a week it passes still goes to the solver, which remains the
+only source of a "definitely possible" answer (or the generic diagnosis when
+a subtler arrangement collision makes an arithmetically-fine week infeasible
+anyway).
+
+The rest of the module is the sustainable-target advisory arithmetic (design
+doc docs/superpowers/specs/2026-07-12-sustainable-target-guidance-design.md) —
+a deliberately simple upper bound that ignores RN mix and day alignment.
+Neither this advisory API nor ``precheck_week`` can make a week legal; the
+solver alone proves that. The web layer must never re-derive these numbers.
 """
 
 import datetime
@@ -14,7 +21,7 @@ from dataclasses import dataclass
 from enum import Enum
 
 from engine.config import FacilityConfig
-from engine.model import DayOffRequest, LeaveEntry, Nurse, Rank
+from engine.model import DayOffRequest, InfeasibleResult, LeaveEntry, Nurse, Rank
 
 # Best achievable block-presences on a <=40h, rule-respecting week with w
 # workable days, derived from 11f + 6h <= 40, f + h <= w, and no adjacent
@@ -51,6 +58,75 @@ class CapacityAdvice:
     deficit: int  # presences short of target demand (0 when OK)
     overtime_estimate: int  # ~ deficit x 5 paid hours across the team
     min_team: int  # smallest team sustaining the floor: 2 x floor
+
+
+def precheck_week(
+    nurses: Sequence[Nurse],
+    floor: int,
+    week_start: datetime.date | None = None,
+    requests: Iterable[DayOffRequest] = (),
+    leave: Iterable[LeaveEntry] = (),
+) -> InfeasibleResult | None:
+    """Refuse provably-impossible weeks before the solver runs (design §6).
+
+    Necessary-condition arithmetic only — every message here is a certainty,
+    phrased so the in-charge can forward it to HR/matron. Anything subtler
+    (arrangement collisions) stays the solver's job via its own diagnosis.
+    """
+    off = _off_days_in_week(week_start, requests, leave)
+    floor_nurses = [n for n in nurses if n.rank is not Rank.SRN]
+    min_team = 2 * floor  # 7N >= 14 x floor
+    if len(floor_nurses) < min_team:
+        return InfeasibleResult(
+            reason=(
+                f"A ward legally needs at least {floor} staff on every shift, "
+                f"morning and afternoon — that takes a team of at least "
+                f"{min_team} nurses on standard weeks. This unit has "
+                f"{len(floor_nurses)}. Understaffing is an HR problem the "
+                "roster cannot absorb: escalate to your matron."
+            ),
+            failing_constraint="H4",
+            failing_day=None,
+        )
+
+    def presences(nurse: Nurse) -> int:
+        return _presences(_DAYS_PER_WEEK - len(off.get(nurse.name, set())))
+
+    rns = [n for n in floor_nurses if n.rank is Rank.RN]
+    if len(rns) < 2:
+        return InfeasibleResult(
+            reason=(
+                "Every shift legally needs a Registered Nurse, morning and "
+                "afternoon — covering all 14 shift-blocks takes at least "
+                f"2 RNs. This team has {len(rns)}."
+            ),
+            failing_constraint="H3",
+            failing_day=None,
+        )
+    rn_supply = sum(presences(n) for n in rns)
+    if rn_supply < _BLOCKS_PER_WEEK:
+        return InfeasibleResult(
+            reason=(
+                f"After this week's leave, the RNs can cover only {rn_supply} "
+                "of the 14 shift-blocks that each need a Registered Nurse. "
+                "The week cannot be staffed legally without another RN."
+            ),
+            failing_constraint="H3",
+            failing_day=None,
+        )
+    supply = sum(presences(n) for n in floor_nurses)
+    required = floor * _BLOCKS_PER_WEEK
+    if supply < required:
+        return InfeasibleResult(
+            reason=(
+                f"Too much leave this week: the team can staff {supply} of "
+                f"the {required} shift-slots the legal minimum of {floor} "
+                "per shift requires. Escalate: borrow staff or refer."
+            ),
+            failing_constraint="H4",
+            failing_day=None,
+        )
+    return None
 
 
 def advise_capacity(

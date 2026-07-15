@@ -57,7 +57,15 @@ def test_infeasible_reason_is_human_readable(base_nurses: list[Nurse]) -> None:
 def test_h3_violation_is_identified_with_constraint_id(
     base_nurses: list[Nurse],
 ) -> None:
-    """No RNs available → failing_constraint must be 'H3' with failing_day set."""
+    """No RNs available all week → failing_constraint must be 'H3'.
+
+    Pre-solve refusal (precheck_week, design §6) now catches this: zero RN
+    presence across the whole week is a week-wide certainty, not tied to one
+    day, so failing_day is None here — contrast
+    tests/test_edge_cases.py::test_everyone_off_the_same_day_is_infeasible,
+    where a single-day D(r) pin still reaches the solver's per-day diagnosis
+    and does report a specific day.
+    """
     rn_leave = [
         LeaveEntry(
             nurse_name=n.name,
@@ -73,17 +81,25 @@ def test_h3_violation_is_identified_with_constraint_id(
     assert (
         result.failing_constraint == "H3"
     ), f"Expected H3, got '{result.failing_constraint}'"
-    assert result.failing_day is not None
-    # Sunday (TEST_WEEK_START) is the first day checked; it must be the reported day.
-    assert result.failing_day == TEST_WEEK_START
+    assert result.failing_day is None
 
 
 def test_h4_violation_is_identified_with_constraint_id(
     base_nurses: list[Nurse],
 ) -> None:
-    """1 nurse available, floor=3 → failing_constraint must be 'H4' with day set."""
+    """2 nurses available (both RNs), floor=3 → failing_constraint must be 'H4'.
+
+    Pre-solve refusal (precheck_week, design §6) now catches this before the
+    solver runs. Both remaining nurses must be RNs — leaving only 2 of 3 RNs'
+    worth of full-week presence (14) meets the RN-supply check exactly, so
+    the *general* staffing-floor check is what fires, not the more specific
+    RN check (see test_h3_violation_is_identified_with_constraint_id above
+    for that path). failing_day is None: this is a week-wide supply
+    shortfall, not a specific day.
+    """
     non_srn = [n for n in base_nurses if n.rank != Rank.SRN]
-    # Leave only non_srn[0] (RN_1) available; H3 is satisfied but H4 cannot be.
+    # Leave only non_srn[0] and non_srn[1] (RN_1, RN_2) available; H3's RN
+    # count and RN-supply checks are both satisfied, so only H4 can fire.
     leave = [
         LeaveEntry(
             nurse_name=n.name,
@@ -91,15 +107,14 @@ def test_h4_violation_is_identified_with_constraint_id(
             end=TEST_WEEK_START + datetime.timedelta(days=6),
             leave_type=LeaveType.ANNUAL,
         )
-        for n in non_srn[1:]
+        for n in non_srn[2:]
     ]
     result = solve_week(make_input(base_nurses, leave=leave))
     assert isinstance(result, InfeasibleResult)
     assert (
         result.failing_constraint == "H4"
     ), f"Expected H4, got '{result.failing_constraint}'"
-    assert result.failing_day is not None
-    assert result.failing_day == TEST_WEEK_START
+    assert result.failing_day is None
 
 
 def test_failing_day_is_within_the_roster_week(base_nurses: list[Nurse]) -> None:
@@ -136,3 +151,51 @@ def test_solver_timeout_raises_rather_than_reporting_infeasible(
     )
     with pytest.raises(SolverTimedOut):
         solve_week(valid_input)
+
+
+# ---------------------------------------------------------------------------
+# Pre-solve refusals (design §6) — provably-impossible weeks are refused
+# before CP-SAT ever runs, with a plain-language, escalation-ready message.
+# ---------------------------------------------------------------------------
+
+
+def test_five_nurse_team_is_refused_with_min_team_message() -> None:
+    """Below 2 x floor floor-nurses, no arrangement can ever meet H4 — refused
+    on team size alone, before the solver runs."""
+    team = [Nurse("RNa", Rank.RN), Nurse("RNb", Rank.RN)] + [
+        Nurse(f"EN{i}", Rank.EN) for i in range(3)
+    ]
+    result = solve_week(make_input(team))
+    assert isinstance(result, InfeasibleResult)
+    assert result.failing_constraint == "H4"
+    assert "at least 6" in result.reason
+
+
+def test_single_rn_week_is_refused_with_rn_message() -> None:
+    """Fewer than 2 RNs on the floor can never cover 14 blocks each needing
+    one — refused with the RN count named."""
+    team = [Nurse("RNa", Rank.RN)] + [Nurse(f"EN{i}", Rank.EN) for i in range(5)]
+    result = solve_week(make_input(team))
+    assert isinstance(result, InfeasibleResult)
+    assert result.failing_constraint == "H3"
+    assert "2 RNs" in result.reason
+
+
+def test_leave_crushed_week_is_refused_with_supply_message() -> None:
+    """6 nurses, three on full-week leave: supply 21 < the 42 required slots."""
+    team = [Nurse("RNa", Rank.RN), Nurse("RNb", Rank.RN), Nurse("RNc", Rank.RN)] + [
+        Nurse(f"EN{i}", Rank.EN) for i in range(3)
+    ]
+    leave = [
+        LeaveEntry(
+            nurse_name=f"EN{i}",
+            start=TEST_WEEK_START,
+            end=TEST_WEEK_START + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+        for i in range(3)
+    ]
+    result = solve_week(make_input(team, leave=leave))
+    assert isinstance(result, InfeasibleResult)
+    assert result.failing_constraint == "H4"
+    assert "leave" in result.reason.lower()

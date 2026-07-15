@@ -10,6 +10,7 @@ from ortools.sat.python import cp_model
 from ortools.sat.python.cp_model_helper import CpSolverStatus
 
 from engine import objective
+from engine.capacity import precheck_week
 from engine.config import FacilityConfig, LegalLimits
 from engine.constraints import (
     SCHED_STATES,
@@ -77,6 +78,19 @@ def solve_week(
     overrides exist so tests can starve the solver and prove quality holds.
     """
     validate_input(roster_input)
+
+    # Refuse a provably-impossible week before CP-SAT ever runs (design §6) —
+    # necessary-condition arithmetic that's cheap, instant, and gives the
+    # in-charge an escalation-ready message instead of a wasted solve.
+    refusal = precheck_week(
+        roster_input.nurses,
+        roster_input.config.coverage_floor,
+        roster_input.week_start,
+        roster_input.requests,
+        roster_input.leave,
+    )
+    if refusal is not None:
+        return refusal
 
     # Separate the SRN (pre-set schedule, not a decision variable) from floor nurses
     srn = next((n for n in roster_input.nurses if n.rank == Rank.SRN), None)

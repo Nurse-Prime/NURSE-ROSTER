@@ -17,9 +17,16 @@ up.
 
 from ortools.sat.python import cp_model
 
-from engine.model import InfeasibleResult, Nurse, Rank, RosterOutput, ShiftState
+from engine.model import (
+    DayOffRequest,
+    InfeasibleResult,
+    Nurse,
+    Rank,
+    RosterOutput,
+    ShiftState,
+)
 from engine.solver import _quality_note, solve_week
-from tests.conftest import make_input
+from tests.conftest import TEST_WEEK_START, make_input
 
 # Deliberately starved settings: one worker ≈ the production host's single
 # shared vCPU; a few seconds of single-core search reproduced the live decay
@@ -84,12 +91,26 @@ def test_starved_solver_still_finds_the_minimum_rn_pair_count() -> None:
 def test_starved_solver_still_reports_infeasibility() -> None:
     """Starvation must never turn a provably impossible week into a timeout.
 
-    An all-EN team can never satisfy H3 (an RN in every block); phase A must
-    still surface the infeasibility diagnosis, not a SolverTimedOut.
+    All 3 RNs pinned off (D(r)) the same day makes that day's H3 requirement
+    (an RN in every block) unsatisfiable — a CP-SAT-level infeasibility, not
+    a pre-solve one: aggregate RN presence across the week is ample (21 of
+    the 14 blocks the precheck's necessary-condition arithmetic needs), so
+    precheck_week (design §6) lets this reach the solver. An all-EN team
+    (the original construction) is no longer usable here: it is now always
+    refused outright by the precheck's team-size check before CP-SAT ever
+    runs, so it would no longer exercise phase A's own infeasibility-status
+    handling under a starved budget — which is what this test is for.
     """
-    nurses = [Nurse(f"EN_{i}", Rank.EN) for i in range(1, 6)]
+    nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 5)
+    ]
+    requests = [
+        DayOffRequest(nurse_name=f"RN_{i}", date=TEST_WEEK_START) for i in (1, 2, 3)
+    ]
     result = solve_week(
-        make_input(nurses), time_limit_s=_STARVED_SECONDS, num_workers=_ONE_WORKER
+        make_input(nurses, requests=requests),
+        time_limit_s=_STARVED_SECONDS,
+        num_workers=_ONE_WORKER,
     )
     assert isinstance(result, InfeasibleResult)
     assert result.failing_constraint == "H3"
