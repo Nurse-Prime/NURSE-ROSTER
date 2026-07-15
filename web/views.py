@@ -937,8 +937,12 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
             conn, fac.id, {nurse_name: _parse_carry_streak(carry_streak)}
         )
     _audit("nurse.add", fac.id)
-    flash(i18n.translate("flash.nurse_added", g.lang), "success")
-    return redirect(_unit_url("pages.facility", fac))
+    flash(
+        i18n.translate("flash.nurse_added", g.lang).format(name=nurse_name), "success"
+    )
+    # Save & add another (ruling 2026-07-14): team entry is repeat data entry, so
+    # a save re-offers a fresh form; leaving the loop is the user's explicit Done.
+    return redirect(_unit_url("pages.nurse_add", fac))
 
 
 @bp.route("/facility/<name>/team/<nurse>/edit", methods=["GET", "POST"])

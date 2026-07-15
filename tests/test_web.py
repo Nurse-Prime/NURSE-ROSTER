@@ -679,7 +679,8 @@ def test_every_unit_view_nests_for_a_departmental_ward(
 
     resp = client.post(base + "/team/add", data={"nurse_name": "RN_A", "rank": "RN"})
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/KH/d/ICU")  # nested redirect
+    # nested redirect — back to this ward's own fresh add form (save & add another)
+    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/team/add")
 
     fac = store.load_facility_by_name(conn, OWNER, "KH")
     dept = store.load_department(conn, store.list_departments(conn, fac.id)[0][0])
@@ -910,8 +911,69 @@ def test_add_nurse_shows_success_message(client: FlaskClient) -> None:
     assert "Nurse added" in resp.get_data(as_text=True)
 
 
+# --- Save & add another (ruling 2026-07-14): entering a team is repeat data
+# entry, so a save re-offers a fresh form instead of bouncing to the facility
+# hub — a 17-nurse team costs 17 saves, not 17 round-trips through the hub.
+
+
+def test_add_nurse_returns_to_a_fresh_add_form(client: FlaskClient) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/add", data={"nurse_name": "New Nurse", "rank": "EN"}
+    )
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/facility/Aranos/team/add")
+
+
+def test_add_nurse_confirms_by_name_on_a_blank_form(client: FlaskClient) -> None:
+    # The flash names who was just saved; the re-offered form is blank, not
+    # pre-filled with the saved nurse (that would invite a duplicate submit).
+    resp = client.post(
+        "/facility/Aranos/team/add",
+        data={"nurse_name": "New Nurse", "rank": "EN"},
+        follow_redirects=True,
+    )
+    body = resp.get_data(as_text=True)
+    assert "Nurse added: New Nurse" in body
+    assert 'value="New Nurse"' not in body
+
+
+def test_add_nurse_form_shows_running_team_count(client: FlaskClient) -> None:
+    # The running count is the "where am I?" anchor while entering a whole team.
+    body = client.get("/facility/Aranos/team/add").get_data(as_text=True)
+    assert "Team so far: 7" in body
+
+    # After a save the re-offered form counts the nurse just added.
+    after = client.post(
+        "/facility/Aranos/team/add",
+        data={"nurse_name": "Nurse Eight", "rank": "EN"},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "Team so far: 8" in after
+
+
+def test_add_nurse_form_offers_done_exit(client: FlaskClient) -> None:
+    # Leaving the add-loop is the user's explicit choice: a Done link to the
+    # team page replaces Cancel (the saves already happened — nothing to cancel).
+    body = client.get("/facility/Aranos/team/add").get_data(as_text=True)
+    assert "Done" in body
+    assert "/facility/Aranos/team" in body
+
+
+def test_add_nurse_in_department_returns_to_its_nested_add_form(
+    client: FlaskClient,
+) -> None:
+    # The save-and-add-another loop must stay inside the ward being staffed.
+    _make_departmental(client, "KH", "ICU")
+    resp = client.post(
+        "/facility/KH/d/ICU/team/add", data={"nurse_name": "RN_A", "rank": "RN"}
+    )
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/team/add")
+
+
 def test_forms_offer_an_exit(client: FlaskClient) -> None:
     # User Control: every form has an obvious way out, not just a submit button.
+    # On the add-nurse form the exit is "Done" (saves already happened).
     for path in (
         "/facility/new",
         "/facility/Aranos/team/add",
@@ -919,7 +981,9 @@ def test_forms_offer_an_exit(client: FlaskClient) -> None:
         "/facility/Aranos/settings",
     ):
         body = client.get(path).get_data(as_text=True)
-        assert "Cancel" in body or "back-link" in body, f"no exit on {path}"
+        assert (
+            "Cancel" in body or "Done" in body or "back-link" in body
+        ), f"no exit on {path}"
 
 
 def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
