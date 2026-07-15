@@ -5,6 +5,7 @@
 {% block content %}
   <h1>{{ t('action.add_nurse') }}</h1>
   <p class="muted">{{ unit_name(facility) }}</p>
+  <p class="muted">{{ t('team.running_count').format(n=facility.nurses|length) }}</p>
 
   {% if error %}
     <div class="banner-warn">
@@ -68,7 +69,9 @@
     {% endif %}
 
     <div class="action-bar">
-      <a class="btn btn-secondary" href="{{ url_for('pages.team', **facility.url_kwargs) }}">{{ t('action.cancel') }}</a>
+      {# Done, not Cancel: each nurse was already saved on submit — the link only
+         leaves the add-another loop, it undoes nothing. #}
+      <a class="btn btn-secondary" href="{{ url_for('pages.team', **facility.url_kwargs) }}">{{ t('action.done') }}</a>
       <button type="submit" class="btn btn-primary">{{ t('action.add_nurse') }}</button>
     </div>
   </form>

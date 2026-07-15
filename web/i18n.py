@@ -322,6 +322,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Nog geen verpleegkundiges nie.",
     },
     "action.add_nurse": {"en": "Add nurse", "af": "Voeg verpleegkundige by"},
+    "team.running_count": {
+        "en": "Team so far: {n}",
+        "af": "Span tot dusver: {n}",  # review
+    },
     "saved_weeks.heading": {"en": "Saved weeks", "af": "Gestoorde weke"},
     "saved_weeks.count": {"en": "saved", "af": "gestoor"},
     "saved_weeks.empty": {
@@ -660,8 +664,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "action.back": {"en": "Back", "af": "Terug"},
     "action.cancel": {"en": "Cancel", "af": "Kanselleer"},
+    "action.done": {"en": "Done", "af": "Klaar"},  # review
     # --- success confirmations (shown briefly after an action) ---
-    "flash.nurse_added": {"en": "Nurse added.", "af": "Verpleegkundige bygevoeg."},
+    "flash.nurse_added": {
+        "en": "Nurse added: {name}.",
+        "af": "Verpleegkundige bygevoeg: {name}.",  # review
+    },
     "flash.nurse_updated": {"en": "Changes saved.", "af": "Veranderinge gestoor."},
     "flash.nurse_removed": {
         "en": "Nurse removed from the team.",
