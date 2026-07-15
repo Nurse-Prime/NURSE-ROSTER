@@ -38,45 +38,48 @@ def test_each_warning_is_a_non_empty_string(valid_input: RosterInput) -> None:
 
 
 def test_floor_block_generates_coverage_warning(base_nurses: list[Nurse]) -> None:
-    """3 nurses on Sunday (floor=3) → both blocks at floor → warnings fire."""
-    # RN_2 and EN_1 on leave Sunday → 3 available (RN_1, EN_2, EN_3) = exactly floor
-    leave = [
-        LeaveEntry(
-            nurse_name="RN_2",
-            start=TEST_WEEK_START,
-            end=TEST_WEEK_START,
-            leave_type=LeaveType.ANNUAL,
-        ),
-        LeaveEntry(
-            nurse_name="EN_1",
-            start=TEST_WEEK_START,
-            end=TEST_WEEK_START,
-            leave_type=LeaveType.ANNUAL,
-        ),
+    """3 nurses on Sunday (floor=3) → both blocks at floor → warnings fire.
+
+    base_nurses is 7 floor nurses (3 RN + 4 EN, conftest); pinning 4 of them
+    off BOTH Sunday and Saturday leaves exactly 3 available on Sunday = the
+    legal minimum. The double pin matters under hard H10 + H8: two
+    non-adjacent single-day pins leave 5 workable days (2F+3H, zero engine
+    rest), so the pins don't cascade onto Monday — a Sunday-only pin would
+    glue each nurse's second rest day to it and starve Monday into forcing
+    an illegal EN adjacent-full pair.
+    """
+    weekend_off = ["RN_2", "EN_1", "EN_2", "EN_3"]
+    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
+    requests = [
+        DayOffRequest(nurse_name=name, date=day)
+        for name in weekend_off
+        for day in (TEST_WEEK_START, saturday)
     ]
-    result = solve_week(make_input(base_nurses, leave=leave))
+    result = solve_week(make_input(base_nurses, requests=requests))
     assert isinstance(result, RosterOutput)
-    floor_warnings = [w for w in result.warnings if "floor" in w.lower()]
+    floor_warnings = [w for w in result.warnings if "legal minimum" in w]
     assert len(floor_warnings) >= 1
     assert any("Sun" in w for w in floor_warnings)
 
 
 def test_coverage_warning_invariant(valid_input: RosterInput) -> None:
-    """Every at-floor block (when floor < target) must have a matching warning entry."""
+    """Every at-floor block must have a matching warning entry.
+
+    The old floor-vs-target gate is gone with S1 (2026-07-14): a block at the
+    legal minimum (spec H4) always warns — the wording is "at the legal
+    minimum", never "below target" (there is no target anymore).
+    """
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
-    config = valid_input.config
-    if config.coverage_floor >= config.coverage_target:
-        return
     day_names = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
     for d, (morning, afternoon) in enumerate(result.coverage):
         if morning.at_floor:
             assert any(
-                day_names[d] in w and "floor" in w.lower() for w in result.warnings
+                day_names[d] in w and "legal minimum" in w for w in result.warnings
             ), f"{day_names[d]} morning at floor but no coverage warning"
         if afternoon.at_floor:
             assert any(
-                day_names[d] in w and "floor" in w.lower() for w in result.warnings
+                day_names[d] in w and "legal minimum" in w for w in result.warnings
             ), f"{day_names[d]} afternoon at floor but no coverage warning"
 
 
@@ -103,10 +106,11 @@ def test_sunday_duty_warning_is_present(valid_input: RosterInput) -> None:
 def test_nonstandard_week_warning_invariant(valid_input: RosterInput) -> None:
     """Every worked week off the 2F/3H standard is flagged; standard ones are not.
 
-    With the two-phase solve a deviation is always *forced* (pins, leave, or a
-    coverage shortfall) — never solver laziness — so the flag tells the
-    in-charge something real about her week (spec §7). Zero-work weeks are
-    skipped: an all-leave nurse's row already says why.
+    H10 is hard now (spec H10, 2026-07-14): a deviation can only ever be
+    *forced* by pins or leave shortening a nurse's workable days — never
+    solver laziness or a coverage shortfall — so the flag tells the in-charge
+    something real about her week (spec §7). Zero-work weeks are skipped: an
+    all-leave nurse's row already says why.
     """
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
@@ -116,7 +120,10 @@ def test_nonstandard_week_warning_invariant(valid_input: RosterInput) -> None:
             continue
         fulls = sum(s == ShiftState.FULL for s in schedule)
         halves = sum(s in (ShiftState.AM, ShiftState.PM) for s in schedule)
-        flagged = any(name in w and "2 full + 3 half" in w for w in result.warnings)
+        flagged = any(
+            name in w and "shortened by requested days off or leave" in w
+            for w in result.warnings
+        )
         if (fulls, halves) == (2, 3) or fulls + halves == 0:
             assert not flagged, f"{name} has a standard week but was flagged"
         else:
@@ -126,10 +133,11 @@ def test_nonstandard_week_warning_invariant(valid_input: RosterInput) -> None:
 def test_nonstandard_week_warning_fires_when_pins_force_it(
     base_nurses: list[Nurse],
 ) -> None:
-    """EN_1 pinned off Sun–Tue has at most 4 working days — 2F+3H needs 5.
+    """EN_1 pinned off Sun–Tue has at most 4 working days — H10 owes her 2F+2H.
 
-    Whatever mix the solver chooses for the 4 remaining days, it cannot be the
-    standard week, so EN_1 must appear in a nonstandard-week warning.
+    Her workable days drop to 4, and spec H10's table pro-rates that to
+    2 full + 2 half (34h) — never the free week's 2F+3H — so EN_1 must appear
+    in a nonstandard-week warning.
     """
     requests = [
         DayOffRequest(nurse_name="EN_1", date=TEST_WEEK_START + datetime.timedelta(d))
@@ -137,17 +145,20 @@ def test_nonstandard_week_warning_fires_when_pins_force_it(
     ]
     result = solve_week(make_input(base_nurses, requests=requests))
     assert isinstance(result, RosterOutput)
-    assert any("EN_1" in w and "2 full + 3 half" in w for w in result.warnings)
+    assert any(
+        "EN_1" in w and "shortened by requested days off or leave" in w
+        for w in result.warnings
+    )
 
 
 def test_fairness_warning_fires_for_leave_heavy_nurse(
     base_nurses: list[Nurse],
 ) -> None:
-    """Nurse on leave for 5 of 7 days has far fewer working days → fairness flag."""
-    # A third RN keeps the week feasible under hard H9: with only two RNs, the
-    # one not on leave would need back-to-back 7-7s to hold H3 alone — which the
-    # engine now rightly refuses (see tests/test_h8_h9.py).
-    nurses = [*base_nurses, Nurse(name="RN_3", rank=Rank.RN)]
+    """Nurse on leave for 5 of 7 days has far fewer working days → fairness flag.
+
+    base_nurses already carries 3 RNs (conftest), so RN_1's leave still leaves
+    RN_2 and RN_3 to hold H3 without needing an adjacent-full pair.
+    """
     # RN_1 on leave Tue–Sat → at most 2 working days vs ~5 for the rest of the team.
     leave = [
         LeaveEntry(
@@ -157,7 +168,7 @@ def test_fairness_warning_fires_for_leave_heavy_nurse(
             leave_type=LeaveType.ANNUAL,
         )
     ]
-    result = solve_week(make_input(nurses, leave=leave))
+    result = solve_week(make_input(base_nurses, leave=leave))
     assert isinstance(result, RosterOutput)
     fairness_warnings = [w for w in result.warnings if "RN_1" in w and "below" in w]
     assert len(fairness_warnings) >= 1

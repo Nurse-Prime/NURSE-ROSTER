@@ -7,7 +7,8 @@ from the solved grid, hours, and coverage data — no solver logic here.
 from engine.config import FacilityConfig
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState
 
-# S2 ideal pattern: 2 full (22h) + 3 half (18h) = 40h — see spec §4 S2.
+# H10 standard week (a free week's workable-days row): 2 full (22h) + 3 half
+# (18h) = 40h — see spec H10 (promoted from soft S2 on 2026-07-14).
 _STANDARD_HOURS: int = 40
 _STANDARD_FULLS: int = 2
 _STANDARD_HALVES: int = 3
@@ -76,10 +77,17 @@ def generate_warnings(
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
     config: FacilityConfig,
     srn_name: str,
+    rn_names: set[str] | None = None,
 ) -> list[str]:
-    """Produce human-readable advisory messages from a solved roster. See spec §7."""
+    """Produce human-readable advisory messages from a solved roster. See spec §7.
+
+    ``rn_names`` defaults to None (treated as empty) so existing positional
+    callers keep compiling until they're updated to pass it (Task 3 of the
+    2026-07-14 standard-week-law plan).
+    """
     warnings: list[str] = []
     _warn_floor_blocks(warnings, coverage, config)
+    _warn_full_pairs(warnings, grid, rn_names or set())
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
@@ -92,22 +100,48 @@ def _warn_floor_blocks(
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
     config: FacilityConfig,
 ) -> None:
-    """Flag blocks sitting at the staffing floor rather than the target (spec S1)."""
-    # When floor == target there is nothing to warn — every covered block already meets
-    # the standard.
-    if config.coverage_floor >= config.coverage_target:
-        return
+    """Flag blocks sitting at the legal staffing minimum (spec H4, amended 2026-07-14).
+
+    The coverage TARGET is gone (S1 deleted, design 2026-07-14) — there is no
+    "below target" to report anymore, only the fact that a block is running at
+    the legal floor (config.coverage_floor, still H4) with zero slack.
+    """
     for d, (morning, afternoon) in enumerate(coverage):
         if morning.at_floor:
             warnings.append(
                 f"{_DAY_NAMES[d]} morning: {morning.staff_count} staff"
-                f" (at floor, below target {config.coverage_target})"
+                " (at the legal minimum)"
             )
         if afternoon.at_floor:
             warnings.append(
                 f"{_DAY_NAMES[d]} afternoon: {afternoon.staff_count} staff"
-                f" (at floor, below target {config.coverage_target})"
+                " (at the legal minimum)"
             )
+
+
+def _warn_full_pairs(
+    warnings: list[str],
+    grid: dict[str, list[ShiftState]],
+    rn_names: set[str],
+) -> None:
+    """Name every RN back-to-back full pair (spec H9 amendment, 2026-07-14).
+
+    Pairs exist only when the RN floor forced them (phase A minimises them to
+    the provable minimum), so each one is a fact the in-charge must see: this
+    nurse carries two 11h days in a row because no other legal cover existed.
+    In-week pairs only — a seam pair shows on the week that contains its
+    Sunday, via the previous week's grid at solve time, and is not derivable
+    from this grid alone.
+    """
+    for name in sorted(rn_names & grid.keys()):
+        schedule = grid[name]
+        for d in range(NUM_DAYS - 1):
+            if schedule[d] is ShiftState.FULL and schedule[d + 1] is ShiftState.FULL:
+                warnings.append(
+                    f"{name}: full days {_DAY_NAMES[d]}+{_DAY_NAMES[d + 1]} "
+                    "back-to-back — the only legal arrangement with this "
+                    "week's RN cover"
+                )
 
 
 def _warn_ot(
@@ -130,12 +164,13 @@ def _warn_nonstandard_week(
     grid: dict[str, list[ShiftState]],
     srn_name: str,
 ) -> None:
-    """Flag any worked week that is not the standard 2-full/3-half mix (spec S2/§7).
+    """Flag any worked week that is not the standard 2-full/3-half mix (spec H10/§7).
 
-    With the two-phase solve, counts are optimal at any stopping point — so a
-    deviation here is always *forced* (pins, leave, or a coverage shortfall),
-    never solver laziness, and the in-charge should see it named. Zero-work
-    weeks are skipped: an all-leave row already explains itself.
+    H10 is hard now (design 2026-07-14): the solver can never distort a
+    nurse's count for coverage or laziness, so a deviation here is always
+    *forced* — by D(r) pins or leave shortening her workable days (spec H10's
+    pro-rated table) — never a shortfall being absorbed into her hours. Zero-
+    work weeks are skipped: an all-leave row already explains itself.
     """
     for name, schedule in sorted(grid.items()):
         if name == srn_name:
@@ -149,7 +184,7 @@ def _warn_nonstandard_week(
             continue
         warnings.append(
             f"{name}: {fulls} full + {halves} half shifts this week"
-            f" (standard week is {_STANDARD_FULLS} full + {_STANDARD_HALVES} half)"
+            " — shortened by requested days off or leave"
         )
 
 

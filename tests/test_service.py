@@ -236,11 +236,10 @@ def test_end_to_end_two_weeks_real_engine(
     conn: store.Connection, base_nurses: list[Nurse]
 ) -> None:
     """The real engine generates two consecutive legal weeks, seam intact."""
-    # A sixth floor nurse: under the hard seam rules (H8/H9) a floor-3 ward of
-    # five has no slack, and week 0's Saturday 7-7s can legitimately corner
-    # week 1 into infeasibility. The seam mechanics under test need headroom.
-    nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
-    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), nurses)
+    # base_nurses is 7 floor nurses (conftest, sized for hard H10's fixed
+    # 42-presence demand) — enough headroom that week 0's ending can never
+    # legitimately corner week 1; the seam mechanics are what's under test.
+    facility_id = _save_unit(conn, OWNER, "Aranos", FacilityConfig(), base_nurses)
 
     week0 = service.generate_week(conn, facility_id, _week(0))
     week1 = service.generate_week(conn, facility_id, _week(1))
@@ -265,14 +264,13 @@ def test_removed_nurse_drops_out_of_next_week(
     actually be removed (B2): the next week generates legally without them, while
     the stored earlier week still records them.
     """
-    # Lower floor AND a sixth floor nurse so the point under test is the
-    # *removal/seam*, not coverage stress: under the hard H8/H9 rules, four
-    # nurses at floor 2 supply exactly the demanded presences (zero slack), and
-    # feasibility would hinge on which week-0 ending the solver happened to
-    # pick. Five remaining nurses staff the week comfortably every time.
+    # A lower floor so the point under test is the *removal/seam*, not
+    # coverage stress: base_nurses' 7 floor nurses drop to 6 after the
+    # removal — exactly hard H10's 42-presence supply at floor 3, zero slack,
+    # where feasibility would hinge on which week-0 ending the solver
+    # happened to pick. Floor 2 keeps the removal week comfortable.
     config = FacilityConfig(coverage_floor=2, coverage_target=2)
-    nurses = [*base_nurses, Nurse(name="EN_4", rank=Rank.EN)]
-    facility_id = _save_unit(conn, OWNER, "Aranos", config, nurses)
+    facility_id = _save_unit(conn, OWNER, "Aranos", config, base_nurses)
     week0 = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(week0, RosterOutput)
 
@@ -694,31 +692,29 @@ def test_end_to_end_weekend_off_forms_across_real_weeks(
 def test_target_override_heals_the_small_team_trap(
     dsn: str, conn: store.Connection
 ) -> None:
-    """The 2026-07-12 live find, healed (design doc §7): a 6-nurse ward
-    configured at target 4 generates STANDARD weeks when the per-week
-    override lowers demand to the sustainable 3. 40h is provably the
-    standard mix — 11f + 6h = 40 has exactly one solution (f=2, h=3) —
-    so asserting hours asserts the 2F+3H count too.
+    """The 2026-07-12 live find, re-verified under the standard-week law.
 
-    Team is 3 RN + 3 EN, not the brief's 2 RN + 4 EN (task-2-brief.md):
-    with only 2 RNs, H3 (>=1 RN/block) forces whichever RN is NOT resting to
-    cover both blocks solo on the other's days off — i.e. work FULL on both
-    days of her 2-day rest block (H8) — which collides with H9 (no adjacent
-    FULLs) and forces both RNs to 1 rest day / 51h even at target 3. That is
-    a real, solver-verified structural finding (H3+H8+H9 for a 2-RN team),
-    not a target_override defect, and orthogonal to what this test checks;
-    the design doc explicitly disclaims RN mix from the advisory arithmetic
-    (§3: "ignores RN mix and day alignment... feasibility remains the
-    solver's job"). A 3rd RN removes that RN-scarcity confound while keeping
-    the 6-nurse team size, supply (42), and sustainable target (3) intact."""
+    Originally (pre-2026-07-14) this test needed a 3rd RN as a workaround: with
+    only 2 RNs, H3 forced whichever RN was not resting to cover both blocks
+    solo on the other's days off, which collided with the then-absolute H9 and
+    pushed both RNs to 51h weeks. The 2026-07-14 H9 amendment (spec H9,
+    design doc §3) closes that hole directly instead of dodging it: adjacent
+    full-day pairs are allowed for RNs specifically when the RN floor forces
+    them, so a 2-RN ward now generates a fully legal, standard 40h week WITH
+    a pair rather than an oversized one — matching
+    tests/test_forced_pairs.py::test_two_rn_ward_generates_at_standard_hours_with_pair_warnings,
+    exercised here through the real store/service/CLI path. H10 makes the
+    coverage target moot (40h is hard now, not a soft target to approach), but
+    target_override is still accepted mechanically by the service layer, so
+    this keeps proving the override plumbing doesn't disturb the outcome."""
     assert cli.main(["--db", dsn, "add-facility", "Trap"]) == 0  # default 4/3
     for name, rank in [
         ("RN1", "RN"),
         ("RN2", "RN"),
-        ("RN3", "RN"),
         ("EN1", "EN"),
         ("EN2", "EN"),
         ("EN3", "EN"),
+        ("EN4", "EN"),
     ]:
         assert cli.main(["--db", dsn, "add-nurse", "Trap", name, "--rank", rank]) == 0
 
@@ -729,8 +725,11 @@ def test_target_override_heals_the_small_team_trap(
     )
 
     assert isinstance(result, RosterOutput)
-    assert set(result.weekly_hours.values()) == {40}  # everyone standard
+    assert set(result.weekly_hours.values()) == {40}  # everyone standard, H10 hard
     assert not any("above 40h" in w for w in result.warnings)
+    # The 2-RN floor forces at least one adjacent-full pair (spec H9 amendment);
+    # each realized pair carries its own warning naming the nurse and days.
+    assert sum("back-to-back" in w for w in result.warnings) >= 1
 
 
 # ---------------------------------------------------------------------------

@@ -14,7 +14,10 @@ from engine import SolverTimedOut
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
 
-# A feasible team: 1 SRN, 2 RN, 3 EN (the engine's known-good baseline).
+# A feasible team: 1 SRN, 2 RN, 4 EN. Six floor nurses is the minimum under
+# hard H10 (spec H10, 2026-07-14): every nurse's week is a fixed 2F+3H = 7
+# block-presences and a floor-3 week demands 42 = 6 x 7 — the old 5-floor
+# team supplies only 35 and is now structurally infeasible.
 _TEAM = [
     ("SRN1", "SRN"),
     ("RN1", "RN"),
@@ -22,6 +25,7 @@ _TEAM = [
     ("EN1", "EN"),
     ("EN2", "EN"),
     ("EN3", "EN"),
+    ("EN4", "EN"),
 ]
 
 
@@ -54,8 +58,8 @@ def test_team_lists_added_nurses(db: str, capsys: pytest.CaptureFixture[str]) ->
     capsys.readouterr()  # discard setup output
     assert _run(db, "team", "Aranos") == 0
     out = capsys.readouterr().out
-    assert "6 staff" in out
-    assert "SRN1" in out and "EN3" in out
+    assert "7 staff" in out
+    assert "SRN1" in out and "EN4" in out
 
 
 def test_generate_then_show(db: str, capsys: pytest.CaptureFixture[str]) -> None:
@@ -145,7 +149,7 @@ def test_remove_nurse_drops_team_count(
     capsys.readouterr()  # discard the "Removed EN3..." confirmation
     assert _run(db, "team", "Aranos") == 0
     out = capsys.readouterr().out
-    assert "5 staff" in out
+    assert "6 staff" in out
     assert "EN3" not in out
 
 

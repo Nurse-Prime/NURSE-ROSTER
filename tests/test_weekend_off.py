@@ -70,19 +70,33 @@ def test_tee_up_steers_a_due_nurse_to_rest_fri_sat() -> None:
 def test_completion_collapses_gracefully_when_sunday_needs_her() -> None:
     """S17 is soft: coverage wins and the week still solves (spec S17 collapse).
 
-    Five floor nurses, two pinned off on Sunday — the remaining three must all
-    work Sunday to hold the floor of 3, so EN_1's teed-up block cannot be
-    completed. The engine must staff Sunday with her rather than refuse or
-    short the floor; her turn simply stands for a later week.
+    Eight floor nurses (2 RN + 6 EN), not the original five: under hard H10
+    (2026-07-14) a 5-nurse team supplies only 35 of the 42 block-presences a
+    floor-3 week needs — infeasible on team size alone. EN_3..EN_6 are pinned
+    off BOTH Sunday and Saturday: two non-adjacent single-day pins leave each
+    5 workable days, so H10 owes 2F+3H with zero engine rest and the pins
+    never cascade onto Monday (pinning Sunday alone would — H8 glues the
+    engine's second rest day to the pinned Sunday, starving Monday too).
+    Sunday then has 4 available (2 RN + EN_1 + EN_2) against 6 needed
+    presence-slots; with 2 RNs, H3 pins their combined 14 weekly presence-
+    slots to the 14 blocks exactly (zero overlap), so the RNs contribute
+    exactly 2 of Sunday's 6 — EN_1 and EN_2 must both work 7-7. EN_1's
+    teed-up block therefore cannot be completed; the engine must staff Sunday
+    with her rather than refuse or short the floor, and her turn simply
+    stands for a later week.
     """
+
+    import datetime
 
     from engine.model import DayOffRequest
     from tests.conftest import TEST_WEEK_START
 
-    nurses = _team(2, 3)
+    nurses = _team(2, 6)
+    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
     requests = [
-        DayOffRequest(nurse_name="EN_2", date=TEST_WEEK_START),
-        DayOffRequest(nurse_name="EN_3", date=TEST_WEEK_START),
+        DayOffRequest(nurse_name=f"EN_{i}", date=day)
+        for i in range(3, 7)
+        for day in (TEST_WEEK_START, saturday)
     ]
     result = solve_week(
         make_input(nurses, requests=requests, prev_weekend_rest={"EN_1": True}),

@@ -23,6 +23,7 @@ from engine.constraints import (
     add_h7,
     add_h8,
     add_h9,
+    add_h10,
 )
 from engine.model import (
     NUM_DAYS,
@@ -41,7 +42,7 @@ from engine.warnings import coverage_summary, generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
 
-# Phase A (counts only) gets this share of the budget — measured ~0.1s
+# Phase A (RN pair count only) gets this share of the budget — measured ~0.1s
 # single-worker at real ward size, so half is generous headroom; phase B
 # (full objective) gets whatever phase A left unused.
 _PHASE_A_FRACTION = 0.5
@@ -106,14 +107,21 @@ def solve_week(
         roster_input.leave,
         roster_input.week_start,
     )
-    add_h9(model, shift_vars, nurses, roster_input.prev_saturday_full)
+    rn_pairs = add_h9(model, shift_vars, nurses, roster_input.prev_saturday_full)
+    add_h10(
+        model,
+        shift_vars,
+        nurses,
+        roster_input.requests,
+        roster_input.leave,
+        roster_input.week_start,
+    )
 
-    # Two-phase lexicographic solve (spec §5): phase A optimises coverage +
-    # weekly counts alone, phase B locks that in and polishes everything else.
-    # A weighted sum only honours "≫" when the search runs to completion; on a
-    # slow host the time limit was observed returning rosters with the S2 layer
-    # unoptimised (hours 17–51 where the healthy solve gives everyone 40h).
-    counts = objective.count_terms(model, shift_vars, nurses, roster_input.config)
+    # Two-phase lexicographic solve (spec §5): phase A minimises forced RN
+    # adjacent-full pairs alone (provably 0 on any ward with RN slack), phase B
+    # locks that in and polishes the arrangement. Structural, not weighted, so
+    # "only when forced" holds no matter when a slow host stops the search —
+    # the same decay-proofing that hardened H8/H9 and split S1+S2 before it.
     arrangement = objective.arrangement_terms(
         model,
         shift_vars,
@@ -122,11 +130,11 @@ def solve_week(
         roster_input.prev_weekend_rest,
         roster_input.weekend_off_history,
     )
-    counts_expr = cp_model.LinearExpr.sum(counts)
+    pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
 
-    # --- Phase A: counts only. Measured ~0.1s single-worker at real ward size,
-    # so half the budget is generous; the remainder goes to phase B polish.
-    model.minimize(counts_expr)
+    # --- Phase A: RN pair count only. Measured ~0.1s single-worker at real
+    # ward size, so half the budget is generous; the remainder goes to phase B.
+    model.minimize(pairs_expr)
     solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
     status_a = solver_a.solve(model)
 
@@ -155,15 +163,18 @@ def solve_week(
             f"Solver returned an unexpected status: {solver_a.status_name(status_a)}"
         )
 
-    # --- Phase B: full objective, with the counts tier locked so it can improve
-    # but never regress, warm-started from phase A's roster so the first
-    # incumbent already has optimal counts. Stopping early costs polish only.
-    model.add(counts_expr <= round(solver_a.objective_value))
+    # --- Phase B: full objective, with the RN-pair count locked so it can
+    # improve but never regress, warm-started from phase A's roster so the
+    # first incumbent already has the fewest possible pairs. Stopping early
+    # costs polish only.
+    model.add(pairs_expr <= round(solver_a.objective_value))
     for n_idx in range(len(nurses)):
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():
                 model.add_hint(var, solver_a.value(var))
-    model.minimize(counts_expr + cp_model.LinearExpr.sum(arrangement))
+    model.minimize(
+        pairs_expr * objective.FORCED_PAIR_WEIGHT + cp_model.LinearExpr.sum(arrangement)
+    )
 
     remaining = max(time_limit_s - solver_a.wall_time, _PHASE_B_MIN_SECONDS)
     solver_b = _make_solver(remaining, num_workers)
@@ -176,8 +187,9 @@ def solve_week(
 
     if status_b == cp_model.UNKNOWN:
         # Phase B ran out of time before even accepting its warm start — fall
-        # back to phase A's roster: provably legal, counts optimal, arrangement
-        # unpolished. Never discard a legal roster for lack of polish.
+        # back to phase A's roster: provably legal, RN pair count optimal,
+        # arrangement unpolished. Never discard a legal roster for lack of
+        # polish.
         return _extract_solution(
             solver_a, shift_vars, nurses, srn, roster_input, status_a, status_b
         )
@@ -327,22 +339,24 @@ def _quality_note(status_a: CpSolverStatus, status_b: CpSolverStatus) -> str | N
     The phase statuses are the sharp signal the two-phase design buys — the old
     objective-gap heuristic fired even on healthy solves, because CP-SAT's bound
     stays loose long after the incumbent is optimal. Phase A OPTIMAL means the
-    coverage + counts tier is *proven* best, so a phase B that merely ran out of
+    RN-pair-count tier is *proven* best, so a phase B that merely ran out of
     proving time (FEASIBLE) is polish, not substance: stay silent rather than
-    cry wolf on every week. Every roster this note rides on is already legal.
+    cry wolf on every week. Every roster this note rides on is already legal —
+    H10 is hard, so unlike the old S1+S2 tier, weekly counts can never decay
+    regardless of what this note says (spec H10; design doc 2026-07-14).
     """
     if status_a == cp_model.FEASIBLE:
         return (
-            "The solver ran out of time improving this week's coverage and "
-            "weekly counts. The roster is legal and every hard rule holds; "
-            "generating again may find fairer counts."
+            "The solver ran out of time proving the fewest possible "
+            "back-to-back full days. The roster is legal and every hard rule "
+            "holds; generating again may remove a back-to-back pair."
         )
     if status_b == cp_model.UNKNOWN:
         return (
             "The solver ran out of time arranging this week's shifts. The "
-            "roster is legal, every hard rule holds, and coverage and weekly "
-            "counts are already as good as they can be; generating again may "
-            "improve the arrangement."
+            "roster is legal, every hard rule holds, and back-to-back full "
+            "days are already at their minimum; generating again may improve "
+            "the arrangement."
         )
     return None
 
@@ -420,7 +434,9 @@ def _extract_solution(
     srn_name = srn.name if srn is not None else ""
     coverage = coverage_summary(grid, rn_names, srn_name, config)
 
-    warnings = generate_warnings(grid, weekly_hours, coverage, config, srn_name)
+    warnings = generate_warnings(
+        grid, weekly_hours, coverage, config, srn_name, rn_names
+    )
 
     return RosterOutput(
         week_start=week_start,

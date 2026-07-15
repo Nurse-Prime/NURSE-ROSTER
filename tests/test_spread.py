@@ -142,9 +142,17 @@ def test_s14_a_thin_rn_pool_is_still_feasible() -> None:
     fulls, which H9 bans), so the depth target is unreachable — the rule must
     settle, never harden into infeasibility. (A 1-RN ward is genuinely
     infeasible under H3+H9 regardless of S14, so 2 is the guard case.)
+
+    6 nurses (2 RN + 4 EN), not 5: under hard H10 (2026-07-14) every nurse's
+    week is a fixed 2F+3H, so 5 nurses supply only 35 of the 42 block-presences
+    a floor-3 week needs — infeasible on team size alone, before S14 even
+    enters it. 6 is the minimum viable team (see spec H10 design doc §6); it
+    is legal only via the H9 amendment's forced RN pairs (see
+    tests/test_forced_pairs.py::test_two_rn_ward_generates_at_standard_hours_with_pair_warnings),
+    which is exactly what this test is now really proving.
     """
     nurses = [Nurse("RN_1", Rank.RN), Nurse("RN_2", Rank.RN)] + [
-        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 4)
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 5)
     ]
     result = solve_week(make_input(nurses))
     assert isinstance(result, RosterOutput)
