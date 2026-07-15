@@ -43,6 +43,7 @@ from engine import (
     Nurse,
     Rank,
     RosterOutput,
+    ShiftState,
     SolverTimedOut,
     coverage_summary,
     generate_warnings,
@@ -347,9 +348,33 @@ def roster(name: str, week: str, department: str | None = None) -> str:
         presence=day_presence(stored.grid),
         floor=STATUTORY_LIMITS.coverage_floor,
         warnings=generate_warnings(
-            stored.grid, stored.weekly_hours, coverage, srn_name, rn_names
+            stored.grid,
+            stored.weekly_hours,
+            coverage,
+            srn_name,
+            rn_names,
+            prev_saturday_full=_prev_saturday_full_for(conn, fac.id, week_start),
         ),
     )
+
+
+def _prev_saturday_full_for(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> dict[str, bool]:
+    """The H9 seam flag for view-time warnings (spec H9 amendment): was each
+    nurse's Saturday a 7-7 in the immediately-prior stored week (grid index 6
+    = Saturday). Mirrors ``app.service._seam_inputs_for``'s prev_saturday_full
+    derivation, but read-only and tolerant of a missing prior week (a gap, or
+    the department's first stored week) — the seam warning simply doesn't
+    fire rather than raising.
+    """
+    try:
+        prev = store.load_roster(
+            conn, department_id, week_start - datetime.timedelta(days=7)
+        )
+    except KeyError:
+        return {}
+    return {name: sched[6] is ShiftState.FULL for name, sched in prev.grid.items()}
 
 
 @bp.route("/facility/<name>/week/<week>/delete", methods=["GET", "POST"])

@@ -447,7 +447,14 @@ def _extract_solution(
         grid, rn_names, srn_name, roster_input.limits.coverage_floor
     )
 
-    warnings = generate_warnings(grid, weekly_hours, coverage, srn_name, rn_names)
+    warnings = generate_warnings(
+        grid,
+        weekly_hours,
+        coverage,
+        srn_name,
+        rn_names,
+        prev_saturday_full=roster_input.prev_saturday_full,
+    )
 
     return RosterOutput(
         week_start=week_start,

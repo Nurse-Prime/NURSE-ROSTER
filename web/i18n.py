@@ -683,7 +683,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
-    "settings.tile_meta": {"en": "Coverage", "af": "Dekking"},
+    "settings.tile_meta": {"en": "Team facts", "af": "Spanfeite"},  # review
     # The team-facts card (design §6, 2026-07-14 standard-week ruling): read-only
     # since the coverage target was removed and the floor became fixed law.
     "settings.team_fact": {

@@ -187,7 +187,7 @@ def test_h5_no_nurse_exceeds_weekly_hours_cap(valid_input: RosterInput) -> None:
         assert hours <= cap, f"{nurse_name} has {hours}h, cap is {cap}h"
 
 
-def test_h5_infeasible_when_coverage_forces_hours_over_cap(
+def test_h5_infeasible_when_h10_forces_hours_over_cap(
     base_nurses: list[Nurse],
 ) -> None:
     """2 RNs, floor=1, cap=10: H10 fixes both at the standard 40h week — over cap.
@@ -302,7 +302,7 @@ def test_h7_infeasible_when_carry_over_forces_rest_but_no_coverage(
     ]
     carry_over = {**{n.name: 0 for n in base_nurses}, "RN_1": 6}
     # floor=1 is the documented test-only LegalLimits override (2026-07-14
-    # ruling); see the note on test_h5_infeasible_when_coverage_forces_hours...
+    # ruling); see the note on test_h5_infeasible_when_h10_forces_hours_over_cap.
     limits = LegalLimits(coverage_floor=1)
     roster_input = make_input(
         base_nurses, carry_over=carry_over, leave=leave_all_week, limits=limits

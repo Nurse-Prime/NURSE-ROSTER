@@ -5,9 +5,9 @@ is correct *by its properties*, not by a frozen grid:
 
 - every hard rule (H2/H3/H4/H5/H7) re-derived independently from the output grid,
 - the arrangement guarantees: no back-to-back full shifts (hard H9), rest days kept
-  together (hard H8), every working nurse on 2F/3H/2R (S2 — no unfair 1-full-4-half),
-  morning/afternoon balanced with the morning never lighter (S10), and each nurse's
-  half-days split across Am/Pm (S11),
+  together (hard H8), every working nurse on 2F/3H/2R (hard H10 — no unfair
+  1-full-4-half), morning/afternoon balanced with the morning never lighter (S10),
+  and each nurse's half-days split across Am/Pm (S11),
 - coverage met, and the SRN on her fixed 4-7 Mon-Fri schedule.
 
 CP-SAT runs in parallel and may return any of several equally-optimal rosters, so an
@@ -15,10 +15,9 @@ exact-grid snapshot would be brittle. These properties hold for *every* optimal 
 roster — making the test both stable and a real guard against a rule slipping.
 
 Re-blessed under the standard-week law (2026-07-14): owner approved the regenerated
-Aranos week on 2026-07-15 (see .superpowers/sdd/golden-candidate.md) — solves in
-~2s with phases A+B both OPTIMAL and zero RN adjacent-full pairs. The S10/S11
-arrangement checks below were re-verified against three fresh sequential solves at
-that approval and their skip markers removed.
+Aranos week on 2026-07-15 — solves in ~2s with phases A+B both OPTIMAL and zero RN
+adjacent-full pairs. The S10/S11 arrangement checks below were re-verified against
+three fresh sequential solves at that approval and their skip markers removed.
 """
 
 import pytest
@@ -119,7 +118,8 @@ def test_s5_rest_days_are_consecutive(roster: RosterOutput) -> None:
 
 
 def test_s2_weekly_count_is_held_for_every_working_nurse(roster: RosterOutput) -> None:
-    """S2: every non-SRN, non-leave nurse works exactly 2 full + 3 half + 2 off (40h).
+    """H10 (hard, was S2): every non-SRN, non-leave nurse works exactly
+    2 full + 3 half + 2 off (40h).
 
     This is the guard against an unfair distribution like 1 full + 4 half.
     """

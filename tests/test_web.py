@@ -31,7 +31,7 @@ from engine import (
 )
 from tests.conftest import OWNER
 from web import auth, create_app
-from web.views import _parse_carry_streak, _parse_off_entries
+from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_full_for
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
@@ -368,6 +368,34 @@ def test_roster_page_shows_engine_warnings(client: FlaskClient) -> None:
     resp = client.get(f"/facility/Aranos/week/{_SUNDAY}")
     assert resp.status_code == 200
     assert b"Sunday duty" in resp.data
+
+
+def test_prev_saturday_full_for_reads_prior_week(db: str) -> None:
+    """The view-time H9 seam flag (spec H9 amendment): mirrors
+    app.service._seam_inputs_for's prev_saturday_full derivation, but
+    read-only, and tolerant of a missing prior week rather than raising.
+
+    Engineering a real chained seam *pair* through this fixture is
+    impractical at zero slack (see _TEAM's docstring above), so this tests
+    the helper's derivation directly; the seam warning path itself is
+    asserted against a real solved grid in
+    tests/test_forced_pairs.py::test_seam_pair_is_warned_by_name.
+    """
+    conn = store.connect(db)
+    dept_id = _department_id(conn, "Aranos")
+    sunday = datetime.date.fromisoformat(_SUNDAY)
+
+    # No week stored before _SUNDAY (the fixture's only saved week) -> the
+    # flag reads empty rather than raising (cold start / a gap).
+    assert _prev_saturday_full_for(conn, dept_id, sunday) == {}
+
+    # _SUNDAY is the immediately-prior week for the following Sunday -> its
+    # Saturday column (grid index 6) becomes the seam flag.
+    prior = store.load_roster(conn, dept_id, sunday)
+    expected = {name: sched[6] is ShiftState.FULL for name, sched in prior.grid.items()}
+    next_week = sunday + datetime.timedelta(days=7)
+    assert _prev_saturday_full_for(conn, dept_id, next_week) == expected
+    assert expected  # sanity: the fixture's team actually produced grid data
 
 
 def test_generate_flashes_the_quality_note(

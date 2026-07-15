@@ -78,6 +78,8 @@ def generate_warnings(
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
     srn_name: str,
     rn_names: set[str],
+    *,
+    prev_saturday_full: dict[str, bool] | None = None,
 ) -> list[str]:
     """Produce human-readable advisory messages from a solved roster. See spec §7.
 
@@ -85,10 +87,16 @@ def generate_warnings(
     and a silently-empty set would suppress the H9 pair warnings without
     saying so (Task 3 of the 2026-07-14 standard-week-law plan dropped the
     old ``config`` param and the previous ``None`` default with it).
+
+    ``prev_saturday_full`` is the H9 seam input (spec H9 amendment): True per
+    RN when the *previous* week's Saturday was a 7-7, needed to warn a seam
+    pair (previous Saturday full + this Sunday full) since that pairing is
+    not visible in this grid alone. Trailing and defaulted so existing
+    callers that have no prior week (or don't track it) need no change.
     """
     warnings: list[str] = []
     _warn_floor_blocks(warnings, coverage)
-    _warn_full_pairs(warnings, grid, rn_names)
+    _warn_full_pairs(warnings, grid, rn_names, prev_saturday_full or {})
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
@@ -125,18 +133,27 @@ def _warn_full_pairs(
     warnings: list[str],
     grid: dict[str, list[ShiftState]],
     rn_names: set[str],
+    prev_saturday_full: dict[str, bool],
 ) -> None:
-    """Name every RN back-to-back full pair (spec H9 amendment, 2026-07-14).
+    """Name every RN back-to-back full pair, in-week and across the seam
+    (spec H9 amendment, 2026-07-14).
 
     Pairs exist only when the RN floor forced them (phase A minimises them to
     the provable minimum), so each one is a fact the in-charge must see: this
     nurse carries two 11h days in a row because no other legal cover existed.
-    In-week pairs only — a seam pair shows on the week that contains its
-    Sunday, via the previous week's grid at solve time, and is not derivable
-    from this grid alone.
+    A seam pair — the previous week's Saturday 7-7 followed by this week's
+    Sunday 7-7 (the case ``add_h9`` already counts, see engine/constraints.py)
+    — is invisible in this grid alone, so ``prev_saturday_full`` carries it in;
+    an RN flagged True there whose Sunday (index 0) is FULL gets the seam
+    wording instead of silence.
     """
     for name in sorted(rn_names & grid.keys()):
         schedule = grid[name]
+        if prev_saturday_full.get(name, False) and schedule[0] is ShiftState.FULL:
+            warnings.append(
+                f"{name}: full days last Sat+Sun back-to-back — the only "
+                "legal arrangement with this week's RN cover"
+            )
         for d in range(NUM_DAYS - 1):
             if schedule[d] is ShiftState.FULL and schedule[d + 1] is ShiftState.FULL:
                 warnings.append(

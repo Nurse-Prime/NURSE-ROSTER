@@ -103,3 +103,53 @@ def test_one_workable_day_is_a_single_full() -> None:
     out = _solve(leave=leave)
     assert _counts(out.grid["Frieda"]) == (1, 0)
     assert out.weekly_hours["Frieda"] == 11
+
+
+def test_three_workable_days_is_two_full_one_half() -> None:
+    # Leave Mon–Thu leaves Gisela Sun+Fri+Sat -> 3 workable -> 2F+1H = 28h
+    # (spec H10 table).
+    leave = [
+        LeaveEntry(
+            "Gisela",
+            WEEK + datetime.timedelta(days=1),
+            WEEK + datetime.timedelta(days=4),
+            LeaveType.ANNUAL,
+        )
+    ]
+    out = _solve(leave=leave)
+    assert _counts(out.grid["Gisela"]) == (2, 1)
+    assert out.weekly_hours["Gisela"] == 28
+
+
+def test_two_workable_days_is_one_full_one_half() -> None:
+    # Leave Mon–Fri leaves Hilma only Sun+Sat -> 2 workable -> 1F+1H = 17h
+    # (spec H10 table).
+    leave = [
+        LeaveEntry(
+            "Hilma",
+            WEEK + datetime.timedelta(days=1),
+            WEEK + datetime.timedelta(days=5),
+            LeaveType.ANNUAL,
+        )
+    ]
+    out = _solve(leave=leave)
+    assert _counts(out.grid["Hilma"]) == (1, 1)
+    assert out.weekly_hours["Hilma"] == 17
+
+
+def test_zero_workable_days_is_an_all_leave_row() -> None:
+    # Leave the whole week -> 0 workable -> 0F+0H = 0h, every cell LEAVE
+    # (spec H10 table's w=0 row — a nurse contributes nothing, not a forced
+    # single shift squeezed in around her own leave).
+    leave = [
+        LeaveEntry(
+            "Dora",
+            WEEK,
+            WEEK + datetime.timedelta(days=6),
+            LeaveType.ANNUAL,
+        )
+    ]
+    out = _solve(leave=leave)
+    assert _counts(out.grid["Dora"]) == (0, 0)
+    assert out.weekly_hours["Dora"] == 0
+    assert all(s == ShiftState.LEAVE for s in out.grid["Dora"])
