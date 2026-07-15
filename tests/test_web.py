@@ -36,12 +36,17 @@ from web.views import _parse_carry_streak, _parse_off_entries
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
-# Seven floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
+# Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
 # ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
-# >=42 block-presences (3 x 14); six floor nurses supply exactly that — zero
-# slack, which sat CP-SAT right at the feasibility boundary. Bumped to seven
-# (49 block-presences) for headroom; if a chained-week test below turns out to
-# need more, it grows its own team locally instead.
+# >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
+# zero slack. This is a DELIBERATE trade (measured 2026-07-14): at zero slack
+# H10 leaves CP-SAT no placement freedom and each seeded solve finishes in
+# ~1.4s; any surplus nurse triggers a 15–30s phase-B polish per solve and
+# multiplies this file's wall-clock several-fold (~8 min → ~46 min measured
+# with one extra EN). The boundary is not a decay risk — the hard rules
+# (H10/H8/H9) cannot bend under time pressure. If a boundary flake ever
+# appears, the fix is a test-scoped solver-budget knob, not fixture growth;
+# a test needing headroom grows its own team locally instead.
 _TEAM = [
     ("SRN1", "SRN"),
     ("RN1", "RN"),
@@ -50,7 +55,6 @@ _TEAM = [
     ("EN2", "EN"),
     ("EN3", "EN"),
     ("EN4", "EN"),
-    ("EN5", "EN"),
 ]
 
 
@@ -239,7 +243,7 @@ def test_hub_links_to_team_and_weeks(client: FlaskClient) -> None:
     resp = client.get("/facility/Aranos")
     assert resp.status_code == 200
     body = resp.data.decode()
-    assert "8 staff" in body  # the Team tile's count
+    assert "7 staff" in body  # the Team tile's count
     assert "/facility/Aranos/team" in body
     assert "/facility/Aranos/weeks" in body
     # The latest week still links through to its own roster page.
@@ -862,7 +866,7 @@ def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
     assert resp.status_code == 302
     assert "/facility/Aranos" in resp.headers["Location"]
     # The hub's Team tile reflects the new count; the nurse appears on the Team page.
-    assert "9 staff" in client.get("/facility/Aranos").get_data(as_text=True)
+    assert "8 staff" in client.get("/facility/Aranos").get_data(as_text=True)
     assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
 
 
@@ -943,7 +947,7 @@ def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
     # Gone from the TEAM list (no edit link). The hub's latest-week preview may
     # still show the name — past rosters are a snapshot of who was scheduled (B2).
     assert "/facility/Aranos/team/EN3/edit" not in body
-    assert "7 staff" in body  # eight seeded, one removed
+    assert "6 staff" in body  # seven seeded, one removed
 
 
 def test_remove_nurse_keeps_past_roster_intact(client: FlaskClient) -> None:
