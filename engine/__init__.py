@@ -8,12 +8,12 @@ breaking anything outside this package.
 from engine.capacity import TeamSummary, team_summary
 from engine.config import STATUTORY_LIMITS, LegalLimits
 from engine.model import (
+    REASON_KEYS,
     BlockCoverage,
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
-    REASON_KEYS,
     Nurse,
     Rank,
     RosterInput,
