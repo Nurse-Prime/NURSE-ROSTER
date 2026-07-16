@@ -68,7 +68,7 @@ def test_cold_start_passes_empty_carry_over(
     """With no prior week, the engine is handed an empty carry_over."""
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output(ri.week_start, {"A": 1})
 
@@ -85,7 +85,7 @@ def test_cold_start_uses_onboarding_carry_over(
     store.set_carry_over_streaks(conn, solo_facility, {"A": 4})
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output(ri.week_start, {"A": 5})
 
@@ -104,7 +104,7 @@ def test_prior_week_supersedes_onboarding_carry_over(
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2}))
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output(ri.week_start, {"A": 1})
 
@@ -140,7 +140,7 @@ def test_uses_prior_week_ending_streak_as_carry_over(
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 3}))
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output(ri.week_start, {"A": 5})
 
@@ -160,7 +160,7 @@ def test_carry_over_drops_departed_nurses(
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}))
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output(ri.week_start, {"A": 1})
 
@@ -175,7 +175,7 @@ def test_successful_roster_is_persisted(
 ) -> None:
     """A RosterOutput is stored so the next week can read it back."""
     monkeypatch.setattr(
-        service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
+        service, "solve_week", lambda ri, **_kw: _output(ri.week_start, {"A": 4})
     )
     service.generate_week(conn, solo_facility, _week(0))
 
@@ -189,7 +189,7 @@ def test_infeasible_is_returned_but_not_persisted(
     infeasible = InfeasibleResult(
         reason="too few RNs", failing_constraint="H3", failing_day=None
     )
-    monkeypatch.setattr(service, "solve_week", lambda ri: infeasible)
+    monkeypatch.setattr(service, "solve_week", lambda ri, **_kw: infeasible)
 
     result = service.generate_week(conn, solo_facility, _week(0))
 
@@ -211,7 +211,7 @@ def test_existing_week_rejected_before_solving(
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
     calls: list[RosterInput] = []
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         calls.append(ri)
         return _output(ri.week_start, {"A": 1})
 
@@ -340,7 +340,7 @@ def test_gap_week_must_not_silently_reuse_a_stale_streak(
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 6}))
     calls: list[RosterInput] = []
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         calls.append(ri)
         return _output(ri.week_start, {"A": 1})
 
@@ -437,7 +437,7 @@ def test_sunday_history_derived_from_stored_weeks(
     )
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output_with_sundays(
             ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
@@ -467,7 +467,7 @@ def test_sunday_history_window_is_four_weeks(
         store.save_roster(conn, trio_facility, _output_with_sundays(_week(n), quiet))
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output_with_sundays(ri.week_start, quiet)
 
@@ -491,7 +491,7 @@ def test_sunday_history_drops_departed_nurses(
     )
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output_with_sundays(ri.week_start, {"A": ShiftState.REST})
 
@@ -560,7 +560,7 @@ def test_weekend_seam_derived_from_stored_weeks(
     )
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output_with_grid(ri.week_start, {n: [_R] * 7 for n in ("A", "B", "C")})
 
@@ -608,7 +608,7 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
     )
     seen: dict[str, RosterInput] = {}
 
-    def fake_solve(ri: RosterInput) -> RosterOutput:
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
         seen["ri"] = ri
         return _output_with_grid(ri.week_start, {n: [_R] * 7 for n in ("A", "B", "C")})
 
@@ -706,9 +706,32 @@ def test_generate_week_persists_the_fixed_planned_target(
 ) -> None:
     """A freshly saved roster row reads back planned_target == 3 (the floor)."""
     monkeypatch.setattr(
-        service, "solve_week", lambda ri: _output(ri.week_start, {"A": 4})
+        service, "solve_week", lambda ri, **_kw: _output(ri.week_start, {"A": 4})
     )
     result = service.generate_week(conn, solo_facility, _week(0))
 
     assert isinstance(result, RosterOutput)
     assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 3
+
+
+# ---------------------------------------------------------------------------
+# Worker cap (2026-07-16 production finding): CP-SAT's many-worker default
+# thrashes a ~1-CPU host and the search decays. The web layer owns the knob
+# (SOLVER_WORKERS); the service must hand it through to the engine untouched.
+# ---------------------------------------------------------------------------
+
+
+def test_generate_week_forwards_num_workers(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The caller's worker cap reaches solve_week as num_workers."""
+    seen: dict[str, int | None] = {"num_workers": None}
+
+    def fake_solve(ri: RosterInput, *, num_workers: int | None = None) -> RosterOutput:
+        seen["num_workers"] = num_workers
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, solo_facility, _week(0), num_workers=2)
+
+    assert seen["num_workers"] == 2

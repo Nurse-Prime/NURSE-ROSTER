@@ -46,16 +46,22 @@ logger = logging.getLogger(LOGGER_NAME)
 # a field here only after confirming it carries an identifier, not identity.
 _ALLOWED_EXTRA_FIELDS = frozenset(
     {
-        "event",  # "request" | "audit" — what kind of line this is
+        "event",  # "request" | "audit" | "solve" — what kind of line this is
         "request_id",  # correlates a request line with its error traceback
         "owner_id",  # the account UUID (an identifier, never a name/email)
         "method",  # HTTP method
         "path",  # URL path (no query string — it can carry input)
         "status",  # HTTP status code
         "duration_ms",  # request latency, milliseconds
-        "facility_id",  # audit: which facility (an integer id, not its name)
-        "week",  # audit: which week (ISO date string)
+        "facility_id",  # audit/solve: which facility (an integer id, not its name)
+        "week",  # audit/solve: which week (ISO date string)
         "action",  # audit: what changed (e.g. "roster.generate")
+        "phase_a_status",  # solve: CP-SAT status of the RN-pair phase
+        "phase_b_status",  # solve: CP-SAT status of the arrangement phase
+        "objective",  # solve: phase-B score of the returned roster
+        "best_bound",  # solve: phase-B proven lower bound (gap = search health)
+        "solve_ms",  # solve: total search wall-clock, milliseconds
+        "team_size",  # solve: how many nurses were rostered (a count, no names)
     }
 )
 
@@ -170,5 +176,41 @@ def log_audit(
             "owner_id": str(owner_id) if owner_id is not None else None,
             "facility_id": facility_id,
             "week": week,
+        },
+    )
+
+
+def log_solve(
+    *,
+    facility_id: int,
+    week: str,
+    phase_a_status: str,
+    phase_b_status: str,
+    objective: int | None,
+    best_bound: int | None,
+    wall_time_s: float,
+    team_size: int,
+) -> None:
+    """Emit one structured line per successful solve (§8; 2026-07-16 finding).
+
+    The permanent record of search health: the phase statuses and the
+    objective-vs-proven-bound gap show whether the production host runs the
+    search to (near-)optimal or decays under its time limit — the transient
+    quality-note flash cannot be queried after the fact. Numbers, statuses and
+    identifiers only; never a nurse's name (the formatter's allow-list would
+    drop one anyway).
+    """
+    logger.info(
+        "solve",
+        extra={
+            "event": "solve",
+            "facility_id": facility_id,
+            "week": week,
+            "phase_a_status": phase_a_status,
+            "phase_b_status": phase_b_status,
+            "objective": objective,
+            "best_bound": best_bound,
+            "solve_ms": round(wall_time_s * 1000),
+            "team_size": team_size,
         },
     )

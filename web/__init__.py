@@ -122,6 +122,32 @@ def _require_production_config() -> None:
         )
 
 
+def _solver_workers_from_env() -> int | None:
+    """Parse SOLVER_WORKERS: a cap on CP-SAT's parallel search workers.
+
+    Unset or blank means None — the library default, right for a dev machine
+    with real cores. Production sets a small cap (e.g. 2): on a ~1-CPU host
+    the many-worker default thrashes the core and the search visibly decays
+    (measured 2026-07-16: a live roster ≥29% above the best a healthy search
+    reaches). A malformed value is ignored with a warning rather than taking
+    the app down — but never silently (§7).
+    """
+    raw = os.environ.get("SOLVER_WORKERS", "").strip()
+    if not raw:
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        value = 0
+    if value < 1:
+        logging_config.logger.warning(
+            "SOLVER_WORKERS=%r is not a positive integer; using the library default",
+            raw,
+        )
+        return None
+    return value
+
+
 def create_app(dsn: str | None = None) -> Flask:
     """Build the Flask app, wired to a Postgres database (build-plan P2).
 
@@ -150,6 +176,8 @@ def create_app(dsn: str | None = None) -> Flask:
     app.config["DATABASE_URL"] = (
         dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
     )
+    # Solver parallelism cap (2026-07-16 decay finding) — see the parser's why.
+    app.config["SOLVER_WORKERS"] = _solver_workers_from_env()
     # Supabase Auth (P3). The session cookie is signed with SECRET_KEY — the dev
     # default is fine locally; production MUST set it from the host's secrets (P4).
     app.config["SUPABASE_URL"] = os.environ.get("SUPABASE_URL", _LOCAL_SUPABASE_URL)
