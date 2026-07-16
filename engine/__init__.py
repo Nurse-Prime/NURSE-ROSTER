@@ -18,6 +18,7 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    SolveStats,
     SundayHistory,
 )
 from engine.render import render_roster
@@ -39,6 +40,7 @@ __all__ = [
     "RosterInput",
     "RosterOutput",
     "ShiftState",
+    "SolveStats",
     "SolverTimedOut",
     "SundayHistory",
     "TeamSummary",

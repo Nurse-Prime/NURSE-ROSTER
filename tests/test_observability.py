@@ -198,3 +198,62 @@ def test_sentry_inert_without_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no SENTRY_DSN, init_sentry does nothing and reports it stayed inert."""
     monkeypatch.delenv("SENTRY_DSN", raising=False)
     assert observability.init_sentry() is False
+
+
+# ---------------------------------------------------------------------------
+# Solver observability (2026-07-16 production finding): the SOLVER_WORKERS
+# knob and the per-solve stats line — how we see decay instead of guessing.
+# ---------------------------------------------------------------------------
+
+
+def test_solver_workers_env_is_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SOLVER_WORKERS=2 in the host environment caps CP-SAT's parallelism."""
+    monkeypatch.setenv("SOLVER_WORKERS", "2")
+    app = create_app(_OFFLINE_DSN)
+    assert app.config["SOLVER_WORKERS"] == 2
+
+
+def test_solver_workers_absent_means_library_default(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Unset locally: a fast dev machine keeps CP-SAT's own default."""
+    monkeypatch.delenv("SOLVER_WORKERS", raising=False)
+    app = create_app(_OFFLINE_DSN)
+    assert app.config["SOLVER_WORKERS"] is None
+
+
+def test_solver_workers_garbage_is_ignored_not_fatal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A malformed value must not take the app down; it falls back loudly."""
+    monkeypatch.setenv("SOLVER_WORKERS", "many")
+    app = create_app(_OFFLINE_DSN)
+    assert app.config["SOLVER_WORKERS"] is None
+
+
+def test_log_solve_emits_stats_and_identifiers_only(
+    captured_logs: list[logging.LogRecord],
+) -> None:
+    """One JSON line per solve: statuses, objective, proven bound, wall time,
+    team size — identifiers and numbers only, never a nurse's name (§8)."""
+    logging_config.log_solve(
+        facility_id=7,
+        week="2026-07-26",
+        phase_a_status="OPTIMAL",
+        phase_b_status="FEASIBLE",
+        objective=1936,
+        best_bound=1395,
+        wall_time_s=29.716,
+        team_size=17,
+    )
+    [record] = [r for r in captured_logs if r.getMessage() == "solve"]
+    line = json.loads(logging_config.JsonFormatter().format(record))
+    assert line["event"] == "solve"
+    assert line["facility_id"] == 7
+    assert line["week"] == "2026-07-26"
+    assert line["phase_a_status"] == "OPTIMAL"
+    assert line["phase_b_status"] == "FEASIBLE"
+    assert line["objective"] == 1936
+    assert line["best_bound"] == 1395
+    assert line["solve_ms"] == 29716
+    assert line["team_size"] == 17

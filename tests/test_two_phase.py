@@ -153,3 +153,56 @@ def test_quality_note_is_none_on_a_healthy_solve() -> None:
     result = solve_week(make_input(_two_rn_team()))
     assert isinstance(result, RosterOutput)
     assert result.quality_note is None
+
+
+# ---------------------------------------------------------------------------
+# Solve statistics + the gap-aware note (2026-07-16 production finding): a
+# phase B stopped at FEASIBLE on the slow host returned a roster measured 28%
+# above the proven-reachable optimum — Sunday-rotation repeats and dropped
+# weekend-offs, invisible because FEASIBLE was treated as "polish, not
+# substance". The stats make every solve measurable; the note speaks up when
+# the proven gap says the miss was substance after all.
+# ---------------------------------------------------------------------------
+
+
+def test_solve_stats_reported_on_success() -> None:
+    """Every successful solve carries phase statuses, objective, proven bound,
+    and wall time — the numbers that turn "is production decaying?" from a
+    screenshot argument into a log query (checklist §8)."""
+    result = solve_week(make_input(_two_rn_team()))
+    assert isinstance(result, RosterOutput)
+    stats = result.solve_stats
+    assert stats is not None
+    assert stats.phase_a_status == "OPTIMAL"
+    assert stats.phase_b_status in ("OPTIMAL", "FEASIBLE")
+    assert stats.wall_time_s > 0
+    assert stats.objective is not None
+    assert stats.best_bound is not None
+    assert 0 <= stats.best_bound <= stats.objective
+
+
+def test_quality_note_silent_on_a_small_phase_b_gap() -> None:
+    """FEASIBLE with a nearly-closed gap is the healthy fast-host case: the
+    roster is (near-)optimal and only the proof is missing. Stay silent —
+    noting every FEASIBLE week would cry wolf, the old heuristic's failure."""
+    note = _quality_note(
+        cp_model.OPTIMAL, cp_model.FEASIBLE, objective=1000, best_bound=950
+    )
+    assert note is None
+
+
+def test_quality_note_flags_a_wide_phase_b_gap() -> None:
+    """The measured production case (2026-07-16): objective 1936 returned
+    while 1395 was proven reachable. That miss was rotation fairness, not
+    cosmetics — the nurse must hear about it."""
+    note = _quality_note(
+        cp_model.OPTIMAL, cp_model.FEASIBLE, objective=1936, best_bound=1395
+    )
+    assert note is not None
+    assert "legal" in note  # reassures the nurse the roster still holds
+
+
+def test_quality_note_silent_on_a_perfect_week() -> None:
+    """Objective 0 leaves nothing to improve — FEASIBLE-not-OPTIMAL is noise."""
+    note = _quality_note(cp_model.OPTIMAL, cp_model.FEASIBLE, objective=0, best_bound=0)
+    assert note is None

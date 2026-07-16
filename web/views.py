@@ -52,7 +52,7 @@ from engine import (
 from web import auth, directory, i18n
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, roster_rows
-from web.logging_config import log_audit
+from web.logging_config import log_audit, log_solve
 
 bp = Blueprint("pages", __name__)
 
@@ -434,7 +434,16 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
         off_values = request.form.getlist("off")
 
         try:
-            result = service.generate_week(conn, fac.id, week, requests, leave)
+            result = service.generate_week(
+                conn,
+                fac.id,
+                week,
+                requests,
+                leave,
+                # The host's CP-SAT worker cap (SOLVER_WORKERS): on ~1 CPU the
+                # library's many-worker default thrashes and quality decays.
+                num_workers=current_app.config.get("SOLVER_WORKERS"),
+            )
         except store.RosterExistsError:  # this week is already generated
             return render_template(
                 "generate.html",
@@ -473,6 +482,20 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
             # Audit only the path that actually persisted a roster (§8 [T2]); an
             # infeasible week or an already-generated one saved nothing.
             _audit("roster.generate", fac.id, week)
+            if result.solve_stats is not None:
+                # One line per solve: whether THIS host searches to optimal is
+                # only knowable from production, so it must be queryable there
+                # (§8; the 2026-07-16 decay was invisible without it).
+                log_solve(
+                    facility_id=fac.id,
+                    week=week.isoformat(),
+                    phase_a_status=result.solve_stats.phase_a_status,
+                    phase_b_status=result.solve_stats.phase_b_status,
+                    objective=result.solve_stats.objective,
+                    best_bound=result.solve_stats.best_bound,
+                    wall_time_s=result.solve_stats.wall_time_s,
+                    team_size=len(result.grid),
+                )
             if result.quality_note:
                 # About the solve run, not the roster — not derivable from the
                 # stored grid, so it must ride the redirect or be lost (spec §7).

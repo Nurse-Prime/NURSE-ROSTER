@@ -64,6 +64,7 @@ def generate_week(
     week_start: datetime.date,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
+    num_workers: int | None = None,
 ) -> RosterOutput | InfeasibleResult:
     """Generate, persist, and return one week's roster for a department.
 
@@ -98,7 +99,10 @@ def generate_week(
         weekend_off_history=seam.weekend_off_history,
     )
 
-    result = solve_week(roster_input)
+    # num_workers caps CP-SAT's parallelism; None keeps the library default.
+    # The web layer owns the value (SOLVER_WORKERS): on a ~1-CPU production
+    # host the many-worker default thrashes and the search decays (2026-07-16).
+    result = solve_week(roster_input, num_workers=num_workers)
     if isinstance(result, RosterOutput):
         store.save_roster(conn, department_id, result)
     return result

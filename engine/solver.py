@@ -36,6 +36,7 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    SolveStats,
 )
 from engine.pins import pinned_cells
 from engine.validation import validate_input
@@ -195,17 +196,31 @@ def solve_week(
     status_b = solver_b.solve(model)
 
     if status_b in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        stats = SolveStats(
+            phase_a_status=solver_a.status_name(status_a),
+            phase_b_status=solver_b.status_name(status_b),
+            wall_time_s=solver_a.wall_time + solver_b.wall_time,
+            objective=round(solver_b.objective_value),
+            best_bound=round(solver_b.best_objective_bound),
+        )
         return _extract_solution(
-            solver_b, shift_vars, nurses, srn, roster_input, status_a, status_b
+            solver_b, shift_vars, nurses, srn, roster_input, status_a, status_b, stats
         )
 
     if status_b == cp_model.UNKNOWN:
         # Phase B ran out of time before even accepting its warm start — fall
         # back to phase A's roster: provably legal, RN pair count optimal,
         # arrangement unpolished. Never discard a legal roster for lack of
-        # polish.
+        # polish. Phase B produced no solution, so it has no objective/bound.
+        stats = SolveStats(
+            phase_a_status=solver_a.status_name(status_a),
+            phase_b_status=solver_b.status_name(status_b),
+            wall_time_s=solver_a.wall_time + solver_b.wall_time,
+            objective=None,
+            best_bound=None,
+        )
         return _extract_solution(
-            solver_a, shift_vars, nurses, srn, roster_input, status_a, status_b
+            solver_a, shift_vars, nurses, srn, roster_input, status_a, status_b, stats
         )
 
     # Phase A's own roster satisfies every phase-B constraint by construction,
@@ -523,17 +538,32 @@ def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
     return streak
 
 
-def _quality_note(status_a: CpSolverStatus, status_b: CpSolverStatus) -> str | None:
+# A phase-B FEASIBLE whose PROVEN gap exceeds this fraction gets a note. The
+# 2026-07-16 production finding measured a ≥29% proven gap on the live host
+# that cost rotation fairness (repeated Sunday 7-7s, dropped weekend-offs) —
+# substance, not polish. Below the threshold, FEASIBLE usually just means
+# "optimal but unproven" (CP-SAT's bound stays loose long after the incumbent
+# is best; healthy 30s solves at real ward size measured 4–10%), and noting
+# every such week would cry wolf — the old gap heuristic's failure.
+_QUALITY_GAP_THRESHOLD = 0.15
+
+
+def _quality_note(
+    status_a: CpSolverStatus,
+    status_b: CpSolverStatus,
+    *,
+    objective: int | None = None,
+    best_bound: int | None = None,
+) -> str | None:
     """A transient note when the search was cut short in a way that matters.
 
-    The phase statuses are the sharp signal the two-phase design buys — the old
-    objective-gap heuristic fired even on healthy solves, because CP-SAT's bound
-    stays loose long after the incumbent is optimal. Phase A OPTIMAL means the
-    RN-pair-count tier is *proven* best, so a phase B that merely ran out of
-    proving time (FEASIBLE) is polish, not substance: stay silent rather than
-    cry wolf on every week. Every roster this note rides on is already legal —
-    H10 is hard, so unlike the old S1+S2 tier, weekly counts can never decay
-    regardless of what this note says (spec H10; design doc 2026-07-14).
+    The phase statuses are the sharp signal the two-phase design buys. Phase A
+    OPTIMAL means the RN-pair-count tier is *proven* best. A phase B that
+    stopped at FEASIBLE is silent only while its proven gap (objective vs
+    ``best_bound``) stays small — a wide gap is measured lost fairness, not
+    missing proof, and is said out loud (2026-07-16 finding; threshold above).
+    Every roster this note rides on is already legal — H10 is hard, so weekly
+    counts can never decay regardless of what this note says (spec H10).
     """
     if status_a == cp_model.FEASIBLE:
         return (
@@ -548,6 +578,19 @@ def _quality_note(status_a: CpSolverStatus, status_b: CpSolverStatus) -> str | N
             "days are already at their minimum; generating again may improve "
             "the arrangement."
         )
+    if (
+        status_b == cp_model.FEASIBLE
+        and objective is not None
+        and best_bound is not None
+        and objective > 0
+        and (objective - best_bound) / objective > _QUALITY_GAP_THRESHOLD
+    ):
+        return (
+            "The solver ran out of time polishing this week's arrangement. "
+            "The roster is legal and every hard rule holds, but the fairness "
+            "rotations (Sunday duty, weekends off) may be less even than "
+            "possible — generating again may improve them."
+        )
     return None
 
 
@@ -559,6 +602,7 @@ def _extract_solution(
     roster_input: RosterInput,
     status_a: CpSolverStatus,
     status_b: CpSolverStatus,
+    stats: SolveStats,
 ) -> RosterOutput:
     """Build a RosterOutput from the solved CP-SAT model."""
     week_start = roster_input.week_start
@@ -641,5 +685,11 @@ def _extract_solution(
         ending_streak=ending_streak,
         coverage=coverage,
         warnings=warnings,
-        quality_note=_quality_note(status_a, status_b),
+        quality_note=_quality_note(
+            status_a,
+            status_b,
+            objective=stats.objective,
+            best_bound=stats.best_bound,
+        ),
+        solve_stats=stats,
     )

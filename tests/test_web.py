@@ -9,6 +9,7 @@ malformed date) is a clean 404 rather than a stack trace.
 
 import datetime
 import json
+import logging
 import re
 import time
 import uuid
@@ -28,9 +29,10 @@ from engine import (
     Rank,
     RosterOutput,
     ShiftState,
+    SolveStats,
 )
 from tests.conftest import OWNER
-from web import auth, create_app
+from web import auth, create_app, logging_config
 from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_full_for
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
@@ -1913,3 +1915,45 @@ def test_generate_page_has_a_plain_submit_no_banner(client: FlaskClient) -> None
     page = client.get("/facility/Aranos/generate").get_data(as_text=True)
     assert "capacityBanner" not in page
     assert "target_choice" not in page
+
+
+def test_generate_logs_the_solve_stats(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A persisted roster leaves one structured "solve" line (§8): phase
+    statuses, objective and proven bound — the permanent record that shows
+    whether production searches actually run to optimal, which the transient
+    quality-note flash cannot (2026-07-16 decay finding)."""
+    canned = RosterOutput(
+        week_start=datetime.date.fromisoformat(_SUNDAY),
+        grid={"RN1": [ShiftState.REST] * 7},
+        weekly_hours={"RN1": 0},
+        ending_streak={"RN1": 0},
+        coverage=[],
+        warnings=[],
+        solve_stats=SolveStats(
+            phase_a_status="OPTIMAL",
+            phase_b_status="FEASIBLE",
+            wall_time_s=12.3,
+            objective=1936,
+            best_bound=1395,
+        ),
+    )
+    monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
+
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    logging_config.logger.addHandler(handler)
+    try:
+        client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+    finally:
+        logging_config.logger.removeHandler(handler)
+
+    [solve] = [r for r in records if r.getMessage() == "solve"]
+    line = json.loads(logging_config.JsonFormatter().format(solve))
+    assert line["phase_b_status"] == "FEASIBLE"
+    assert line["objective"] == 1936
+    assert line["best_bound"] == 1395
+    assert line["team_size"] == 1
+    assert line["week"] == _SUNDAY
