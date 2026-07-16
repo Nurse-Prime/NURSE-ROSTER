@@ -844,6 +844,18 @@ def test_ward_settings_offers_department_delete_and_landing_offers_facility_dele
     assert 'href="/facility/Aranos/delete"' in combined  # unchanged for combined
 
 
+def test_settings_legal_note_says_fixed_by_law(client: FlaskClient) -> None:
+    """The legal-limits note names the law, not "most hours" (critique P3).
+
+    "most hours and most days in a row" read as odd English and hid the *why*;
+    the note now says the maximums are fixed by law — matching the Afrikaans,
+    which already said "maksimum".
+    """
+    body = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert "fixed by law" in body
+    assert "most hours" not in body
+
+
 # --- Phase 4: unit header — facility/department breadcrumb ---------------------
 
 # Every roster-unit page (hub, team, weeks, settings, generate, carry-over,
