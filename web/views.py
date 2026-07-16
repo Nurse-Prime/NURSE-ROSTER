@@ -308,11 +308,22 @@ def team(name: str, department: str | None = None) -> str:
 @bp.route("/facility/<name>/weeks")
 @bp.route("/facility/<name>/d/<department>/weeks")
 def weeks(name: str, department: str | None = None) -> str:
-    """Every saved week for a facility, on its own page (lifted off the hub)."""
+    """Every saved week for a facility, on its own page (lifted off the hub).
+
+    ``?select=1`` re-renders the same list in selection mode — checkboxes in a
+    form targeting the bulk delete — and ``&all=1`` renders every box
+    pre-checked. Selection is server-rendered state, not JavaScript, so the
+    flow works on any phone (checklist §11; spec 2026-07-16).
+    """
     conn = get_connection()
     fac = _resolve_department_or_404(name, department)
+    preselect_all = request.args.get("all") == "1"
     return render_template(
-        "weeks.html", facility=fac, weeks=store.list_roster_weeks(conn, fac.id)
+        "weeks.html",
+        facility=fac,
+        weeks=store.list_roster_weeks(conn, fac.id),
+        select_mode=request.args.get("select") == "1" or preselect_all,
+        preselect_all=preselect_all,
     )
 
 
@@ -408,6 +419,65 @@ def roster_delete(
     _audit("roster.delete", fac.id, week_start)
     flash(i18n.translate("flash.week_deleted", g.lang), "success")
     return redirect(_unit_url("pages.facility", fac))
+
+
+@bp.route("/facility/<name>/weeks/delete", methods=["GET", "POST"])
+@bp.route("/facility/<name>/d/<department>/weeks/delete", methods=["GET", "POST"])
+def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValue:
+    """Delete several saved weeks at once, after one confirm page (spec
+    2026-07-16).
+
+    The selection form on the weeks page submits via GET, so the selection
+    arrives as repeated ``weeks`` query params — the same GET-confirm shape as
+    the single-week delete; the confirm page re-carries the set as hidden
+    fields for the POST. Malformed dates 404 (the `_parse_week_or_404`
+    posture); weeks that don't exist are dropped rather than erroring (they
+    may have been deleted in another tab); an empty surviving selection
+    bounces back with a flash, never an empty confirm or an error page. The
+    POST deletes in one transaction and audits/flash-counts what the database
+    reports deleted, not what the form claimed.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(name, department)
+    raw = (
+        request.form.getlist("weeks")
+        if request.method == "POST"
+        else request.args.getlist("weeks")
+    )
+    # Newest-first: mirrors the order of the list the nurse selected from
+    # (list_roster_weeks is ORDER BY week_start DESC).
+    selected = sorted({_parse_week_or_404(v) for v in raw}, reverse=True)
+    saved = set(store.list_roster_weeks(conn, fac.id))
+    existing = [w for w in selected if w in saved]
+
+    if request.method != "POST":
+        if not existing:
+            flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
+            return redirect(_unit_url("pages.weeks", fac, select="1"))
+        return render_template(
+            "weeks_delete.html",
+            facility=fac,
+            week_starts=existing,
+            confirm_label=_bulk_confirm_label(len(existing)),
+        )
+
+    deleted = store.delete_rosters(conn, fac.id, existing)
+    if not deleted:
+        flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
+        return redirect(_unit_url("pages.weeks", fac))
+    for week_start in deleted:
+        _audit("roster.delete", fac.id, week_start)
+    key = "flash.weeks_deleted_one" if len(deleted) == 1 else "flash.weeks_deleted"
+    flash(i18n.translate(key, g.lang).format(n=len(deleted)), "success")
+    return redirect(_unit_url("pages.weeks", fac))
+
+
+def _bulk_confirm_label(n: int) -> str:
+    """The confirm button copy — the catalog has no plural machinery, so the
+    singular is its own key (a "(s)" suffix fails the plain-language bar)."""
+    if n == 1:
+        return i18n.translate("weeks_delete.confirm_button_one", g.lang)
+    return i18n.translate("weeks_delete.confirm_button", g.lang).format(n=n)
 
 
 @bp.route("/facility/<name>/generate", methods=["GET", "POST"])

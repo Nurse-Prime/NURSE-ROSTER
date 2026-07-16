@@ -200,6 +200,12 @@ def test_one_owner_cannot_see_anothers_facility(app: Flask, dsn: str) -> None:
     assert "Aranos HC" not in client_b.get("/").get_data(as_text=True)
     assert client_b.get("/facility/Aranos%20HC").status_code == 404
 
+    # The bulk-delete route resolves through the same owner scoping.
+    assert (
+        client_b.get("/facility/Aranos%20HC/weeks/delete?weeks=2026-05-31").status_code
+        == 404
+    )
+
 
 def test_cli_seeded_data_appears_for_that_owner_only(app: Flask, dsn: str) -> None:
     """Seeding under a real user's id (--owner) shows up for them after login."""

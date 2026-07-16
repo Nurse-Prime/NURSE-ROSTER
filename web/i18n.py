@@ -332,6 +332,13 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "No rosters saved yet.",
         "af": "Nog geen roosters gestoor nie.",
     },
+    "saved_weeks.select": {"en": "Select", "af": "Kies"},  # review
+    "saved_weeks.select_all": {"en": "Select all", "af": "Kies almal"},  # review
+    "saved_weeks.clear_all": {"en": "Clear all", "af": "Ontkies almal"},  # review
+    "saved_weeks.delete_selected": {
+        "en": "Delete selected…",
+        "af": "Skrap gekose…",  # review
+    },
     "week.of": {"en": "Week of", "af": "Week van"},
     # --- new facility form ---
     "new_facility.title": {"en": "New facility", "af": "Nuwe fasiliteit"},
@@ -1011,6 +1018,57 @@ _CATALOG: dict[str, dict[str, str]] = {
     "flash.week_deleted": {
         "en": "Week deleted. You can generate it again whenever you're ready.",
         "af": "Week geskrap. Jy kan dit weer skep wanneer jy gereed is.",
+    },
+    # --- bulk-delete saved weeks (selection mode on the weeks list) ---
+    "weeks_delete.title": {
+        "en": "Delete selected weeks",
+        "af": "Skrap gekose weke",  # review
+    },
+    "weeks_delete.warning": {
+        "en": (
+            "This removes the saved rosters for the weeks below so you can "
+            "generate them again. This cannot be undone."
+        ),
+        "af": (
+            "Dit verwyder die gestoorde roosters vir die weke hieronder sodat "
+            "jy hulle weer kan skep. Dit kan nie ontdoen word nie."
+        ),  # review
+    },
+    "weeks_delete.seam_note": {
+        "en": (
+            "When you regenerate, each week uses the week before it for "
+            "carry-over. Deleting older weeks leaves gaps, and generating past "
+            "a gap will ask you to enter carry-over afresh."
+        ),
+        "af": (
+            "Wanneer jy weer skep, gebruik elke week die week daarvoor vir "
+            "oordrag. Om ouer weke te skrap laat gapings, en om verby 'n "
+            "gaping te skep sal vra dat jy oordrag opnuut invoer."
+        ),  # review
+    },
+    "weeks_delete.confirm_button_one": {
+        "en": "Delete 1 week",
+        "af": "Skrap 1 week",  # review
+    },
+    "weeks_delete.confirm_button": {
+        "en": "Delete {n} weeks",
+        "af": "Skrap {n} weke",  # review
+    },
+    "flash.weeks_deleted_one": {
+        "en": "1 week deleted. You can generate it again whenever you're ready.",
+        "af": "1 week geskrap. Jy kan dit weer skep wanneer jy gereed is.",  # review
+    },
+    "flash.weeks_deleted": {
+        "en": (
+            "{n} weeks deleted. You can generate them again whenever " "you're ready."
+        ),
+        "af": (
+            "{n} weke geskrap. Jy kan hulle weer skep wanneer jy gereed is."
+        ),  # review
+    },
+    "flash.no_weeks_selected": {
+        "en": "No weeks selected.",
+        "af": "Geen weke gekies nie.",  # review
     },
     "delete.title": {"en": "Delete your account", "af": "Skrap jou rekening"},
     "delete.warning": {

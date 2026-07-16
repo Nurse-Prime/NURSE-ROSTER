@@ -38,6 +38,8 @@ from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_fu
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
+_SUNDAY2 = "2026-06-07"  # the Sundays after _SUNDAY, for multi-week tests
+_SUNDAY3 = "2026-06-14"
 # Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
 # ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
 # >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
@@ -87,6 +89,29 @@ def client(db: str) -> FlaskClient:
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True  # the login wall has dedicated tests
     return app.test_client()
+
+
+def _save_extra_week(db: str, week: str) -> None:
+    """Store another week directly — no solve, so multi-week tests stay fast.
+
+    Roster rows are snapshots with no FK to the team (see
+    test_removing_a_nurse_leaves_past_rosters_intact in test_roster_store), so
+    a minimal one-nurse grid is enough for list/delete flows.
+    """
+    conn = store.connect(db)
+    store.save_roster(
+        conn,
+        1,  # the seeded facility's department id (TRUNCATE ... RESTART IDENTITY)
+        RosterOutput(
+            week_start=datetime.date.fromisoformat(week),
+            grid={"RN1": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+            weekly_hours={"RN1": 55},
+            ending_streak={"RN1": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+    conn.close()
 
 
 def test_canonical_host_redirect(db: str) -> None:
@@ -1900,6 +1925,230 @@ def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
 def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
     body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
     assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+
+
+# --- bulk-deleting saved weeks (selection mode, spec 2026-07-16) ------------
+
+
+def test_weeks_delete_confirm_lists_only_existing_selected_weeks(
+    client: FlaskClient, db: str
+) -> None:
+    """The confirm page shows exactly the selected weeks that exist; a week
+    never saved is dropped, not an error (it may have raced away)."""
+    _save_extra_week(db, _SUNDAY2)
+    resp = client.get(
+        "/facility/Aranos/weeks/delete"
+        f"?weeks={_SUNDAY}&weeks={_SUNDAY2}&weeks=2030-01-05"
+    )
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sun 31 May 2026" in body
+    assert "Sun 07 Jun 2026" in body
+    assert "2030" not in body
+    # The POST form re-carries exactly the confirmed set as hidden inputs.
+    assert body.count('name="weeks"') == 2
+    assert "Delete 2 weeks" in body
+    # The warning and the seam consequence are on the page.
+    assert "cannot be undone" in body
+    assert "carry-over" in body
+
+
+def test_weeks_delete_confirm_lists_newest_first(client: FlaskClient, db: str) -> None:
+    """The confirm page must agree with the selection page it was reached
+    from: ``list_roster_weeks`` (and so the weeks-list page) orders newest
+    first, so the confirm page's order must match, not the ascending order
+    ``delete_rosters`` happens to return."""
+    _save_extra_week(db, _SUNDAY2)
+    body = client.get(
+        f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}&weeks={_SUNDAY2}"
+    ).get_data(as_text=True)
+    assert body.index("Sun 07 Jun 2026") < body.index("Sun 31 May 2026")
+
+
+def test_weeks_delete_confirm_single_week_uses_singular_copy(
+    client: FlaskClient,
+) -> None:
+    body = client.get(f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}").get_data(
+        as_text=True
+    )
+    assert "Delete 1 week" in body
+    assert "Delete 1 weeks" not in body
+
+
+def test_weeks_delete_confirm_malformed_date_is_404(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/weeks/delete?weeks=not-a-date")
+    assert resp.status_code == 404
+
+
+def test_weeks_delete_confirm_empty_selection_bounces_back(
+    client: FlaskClient,
+) -> None:
+    """Nothing selected (or everything already gone) returns to selection
+    mode with a flash — never an error page or an empty confirm."""
+    resp = client.get("/facility/Aranos/weeks/delete")
+    assert resp.status_code == 302
+    assert "/facility/Aranos/weeks?select=1" in resp.headers["Location"]
+
+
+def test_weeks_delete_unknown_facility_is_404(client: FlaskClient) -> None:
+    resp = client.get(f"/facility/Nope/weeks/delete?weeks={_SUNDAY}")
+    assert resp.status_code == 404
+
+
+def test_weeks_bulk_delete_post_deletes_selected_and_flashes_count(
+    client: FlaskClient, db: str
+) -> None:
+    """The full bulk round trip: two of three weeks go, the third survives."""
+    _save_extra_week(db, _SUNDAY2)
+    _save_extra_week(db, _SUNDAY3)
+
+    resp = client.post(
+        "/facility/Aranos/weeks/delete",
+        data={"weeks": [_SUNDAY, _SUNDAY3]},
+        follow_redirects=True,
+    )
+
+    assert resp.status_code == 200
+    assert "2 weeks deleted" in resp.get_data(as_text=True)
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 404
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY3}").status_code == 404
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY2}").status_code == 200
+
+
+def test_weeks_bulk_delete_post_single_week_uses_singular_flash(
+    client: FlaskClient,
+) -> None:
+    resp = client.post(
+        "/facility/Aranos/weeks/delete",
+        data={"weeks": [_SUNDAY]},
+        follow_redirects=True,
+    )
+    assert "1 week deleted" in resp.get_data(as_text=True)
+
+
+def test_weeks_bulk_delete_post_stale_selection_is_graceful(
+    client: FlaskClient,
+) -> None:
+    """A double submit (weeks already gone) flashes, never errors (spec)."""
+    first = client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]})
+    assert first.status_code == 302
+
+    resp = client.post(
+        "/facility/Aranos/weeks/delete",
+        data={"weeks": [_SUNDAY]},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "No weeks selected" in resp.get_data(as_text=True)
+
+
+def test_weeks_bulk_delete_audits_each_deleted_week(client: FlaskClient) -> None:
+    """One audit event per deleted week — same verb as the single delete, so
+    the trail stays uniformly per-week (checklist §8)."""
+    records: list[logging.LogRecord] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _Capture()
+    logging_config.logger.addHandler(handler)
+    try:
+        resp = client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]})
+    finally:
+        logging_config.logger.removeHandler(handler)
+
+    assert resp.status_code == 302
+    audits = [r for r in records if getattr(r, "action", None) == "roster.delete"]
+    assert [getattr(r, "week", None) for r in audits] == [_SUNDAY]
+
+
+def test_weeks_bulk_delete_requires_a_csrf_token(db: str) -> None:
+    """The app-wide CSRF guard covers the new POST (it is not exempt)."""
+    app = create_app(db)
+    app.config["LOGIN_DISABLED"] = True  # wall off; CSRF stays ON
+    resp = app.test_client().post(
+        "/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]}
+    )
+    assert resp.status_code == 403
+
+
+def test_weeks_page_offers_select_and_keeps_links_in_normal_mode(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/weeks").get_data(as_text=True)
+    assert "weeks?select=1" in body  # the Select toggle
+    assert f'href="/facility/Aranos/week/{_SUNDAY}"' in body  # cards still links
+    assert 'type="checkbox"' not in body
+
+
+def test_weeks_selection_mode_swaps_links_for_checkboxes(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/weeks?select=1").get_data(as_text=True)
+    assert f'value="{_SUNDAY}"' in body
+    assert 'type="checkbox"' in body
+    assert "checked" not in body  # nothing preselected without &all=1
+    assert f'href="/facility/Aranos/week/{_SUNDAY}"' not in body  # not links now
+    assert "/facility/Aranos/weeks/delete" in body  # the form target
+    assert "Select all" in body
+    assert "Cancel" in body
+
+
+def test_weeks_select_all_prechecks_every_box_and_offers_clear(
+    client: FlaskClient, db: str
+) -> None:
+    _save_extra_week(db, _SUNDAY2)
+    body = client.get("/facility/Aranos/weeks?select=1&all=1").get_data(as_text=True)
+    assert body.count("checked") == 2
+    assert "Clear all" in body
+    assert "Select all" not in body
+
+
+def test_weeks_page_without_weeks_offers_no_select(client: FlaskClient) -> None:
+    """An empty list has nothing to select — the toggle would be noise."""
+    assert (
+        cli.main(
+            ["--db", client.application.config["DATABASE_URL"], "add-facility", "Empty"]
+        )
+        == 0
+    )
+    body = client.get("/facility/Empty/weeks").get_data(as_text=True)
+    assert "select=1" not in body
+
+
+def test_weeks_page_select_mode_with_zero_weeks_shows_empty_state(
+    client: FlaskClient,
+) -> None:
+    """``?select=1`` forced on a facility with nothing saved still renders the
+    empty state, not a selection form with nothing to select."""
+    assert (
+        cli.main(
+            ["--db", client.application.config["DATABASE_URL"], "add-facility", "Empty"]
+        )
+        == 0
+    )
+    body = client.get("/facility/Empty/weeks?select=1").get_data(as_text=True)
+    assert 'type="checkbox"' not in body
+    assert "<form" not in body
+    assert "No rosters saved yet." in body  # saved_weeks.empty copy
+
+
+def test_weeks_delete_confirm_nested_departmental_route_responds(
+    client: FlaskClient,
+) -> None:
+    """The department-nested variant of the confirm route resolves and
+    behaves the same as the flat facility route (spec 2026-07-16)."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for nurse_name, rank in _TEAM:
+        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+    gen = client.post(base + "/generate", data={"week": _SUNDAY})
+    assert gen.status_code == 302
+
+    resp = client.get(f"{base}/weeks/delete?weeks={_SUNDAY}")
+    assert resp.status_code == 200
+    assert "Sun 31 May 2026" in resp.get_data(as_text=True)
 
 
 def test_home_lists_facilities_flat(client: FlaskClient) -> None:

@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('weeks_delete.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <a
+    class="back-link"
+    href="{{ url_for('pages.weeks', select=1, **facility.url_kwargs) }}"
+  >
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <h1>{{ t('weeks_delete.title') }}</h1>
+  <p class="muted">{{ unit_name(facility) }}</p>
+
+  <div class="banner-warn">
+    <span class="ico">{{ icon("alert", 22) }}</span>
+    <span>{{ t('weeks_delete.warning') }}</span>
+  </div>
+
+  <p class="muted">{{ t('weeks_delete.seam_note') }}</p>
+
+  <ul class="cards">
+    {% for week_start in week_starts %}
+      <li class="card">
+        <span class="card-static">
+          {{ icon('calendar', 18) }}
+          {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+
+  {# A week is regenerable in one tap, so a confirm page + CSRF is enough —
+     the same reasoning as the single-week delete. #}
+  <form
+    class="form"
+    method="post"
+    action="{{ url_for('pages.weeks_delete', **facility.url_kwargs) }}"
+  >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% for week_start in week_starts %}
+      <input type="hidden" name="weeks" value="{{ week_start.isoformat() }}" />
+    {% endfor %}
+    <div class="action-bar">
+      <button type="submit" class="btn danger">{{ confirm_label }}</button>
+      <a
+        class="btn btn-secondary"
+        href="{{ url_for('pages.weeks', **facility.url_kwargs) }}"
+      >
+        {{ t('action.cancel') }}
+      </a>
+    </div>
+  </form>
+{% endblock %}
