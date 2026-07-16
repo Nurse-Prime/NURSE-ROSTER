@@ -177,6 +177,27 @@ class RosterInput:
 
 
 @dataclass(frozen=True)
+class SolveStats:
+    """How the two-phase search actually ran — facts about the solve run,
+    not the roster (spec §7; added 2026-07-16 after measured production decay).
+
+    Statuses are CP-SAT status names ("OPTIMAL", "FEASIBLE", "UNKNOWN").
+    ``objective`` is phase B's returned score and ``best_bound`` its proven
+    lower bound — equal once optimality is proven; their gap is how far the
+    returned roster *provably* might sit from the best arrangement. Both are
+    None when phase B produced no solution of its own (the phase-A fallback).
+    Transient like ``quality_note``: never persisted, because a stored week's
+    durable facts are all derivable from the grid — these describe one run.
+    """
+
+    phase_a_status: str
+    phase_b_status: str
+    wall_time_s: float
+    objective: int | None
+    best_bound: int | None
+
+
+@dataclass(frozen=True)
 class BlockCoverage:
     """Coverage summary for one half-day block (morning or afternoon)."""
 
@@ -210,6 +231,10 @@ class RosterOutput:
     # Unlike warnings it is not derivable from the grid, so it is shown once
     # at generation time and never persisted (spec §7).
     quality_note: str | None = None
+    # How the search ran (phase statuses, objective vs proven bound, wall time).
+    # Transient for the same reason as quality_note; the web layer logs it so
+    # production search health is queryable after the fact (checklist §8).
+    solve_stats: SolveStats | None = None
 
     @property
     def ending_saturday_full(self) -> dict[str, bool]:
