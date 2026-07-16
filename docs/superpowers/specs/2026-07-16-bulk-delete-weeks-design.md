@@ -103,8 +103,10 @@ New EN/AF keys, AF marked `# review` for Primus as with previous batches:
 - `saved_weeks.select`, `saved_weeks.select_all`, `saved_weeks.clear_all`,
   `saved_weeks.delete_selected`
 - `weeks_delete.title`, `weeks_delete.warning`, `weeks_delete.seam_note`,
-  `weeks_delete.confirm_button` (takes `{n}`)
-- `flash.weeks_deleted` (takes `{n}`), `flash.no_weeks_selected`
+  `weeks_delete.confirm_button` (takes `{n}`), `weeks_delete.confirm_button_one`
+  (singular copy — no plural machinery in the catalog)
+- `flash.weeks_deleted` (takes `{n}`), `flash.weeks_deleted_one` (singular
+  copy — no plural machinery in the catalog), `flash.no_weeks_selected`
 
 ## Security
 

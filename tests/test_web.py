@@ -1953,6 +1953,18 @@ def test_weeks_delete_confirm_lists_only_existing_selected_weeks(
     assert "carry-over" in body
 
 
+def test_weeks_delete_confirm_lists_newest_first(client: FlaskClient, db: str) -> None:
+    """The confirm page must agree with the selection page it was reached
+    from: ``list_roster_weeks`` (and so the weeks-list page) orders newest
+    first, so the confirm page's order must match, not the ascending order
+    ``delete_rosters`` happens to return."""
+    _save_extra_week(db, _SUNDAY2)
+    body = client.get(
+        f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}&weeks={_SUNDAY2}"
+    ).get_data(as_text=True)
+    assert body.index("Sun 07 Jun 2026") < body.index("Sun 31 May 2026")
+
+
 def test_weeks_delete_confirm_single_week_uses_singular_copy(
     client: FlaskClient,
 ) -> None:
@@ -2103,6 +2115,40 @@ def test_weeks_page_without_weeks_offers_no_select(client: FlaskClient) -> None:
     )
     body = client.get("/facility/Empty/weeks").get_data(as_text=True)
     assert "select=1" not in body
+
+
+def test_weeks_page_select_mode_with_zero_weeks_shows_empty_state(
+    client: FlaskClient,
+) -> None:
+    """``?select=1`` forced on a facility with nothing saved still renders the
+    empty state, not a selection form with nothing to select."""
+    assert (
+        cli.main(
+            ["--db", client.application.config["DATABASE_URL"], "add-facility", "Empty"]
+        )
+        == 0
+    )
+    body = client.get("/facility/Empty/weeks?select=1").get_data(as_text=True)
+    assert 'type="checkbox"' not in body
+    assert "<form" not in body
+    assert "No rosters saved yet." in body  # saved_weeks.empty copy
+
+
+def test_weeks_delete_confirm_nested_departmental_route_responds(
+    client: FlaskClient,
+) -> None:
+    """The department-nested variant of the confirm route resolves and
+    behaves the same as the flat facility route (spec 2026-07-16)."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for nurse_name, rank in _TEAM:
+        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+    gen = client.post(base + "/generate", data={"week": _SUNDAY})
+    assert gen.status_code == 302
+
+    resp = client.get(f"{base}/weeks/delete?weeks={_SUNDAY}")
+    assert resp.status_code == 200
+    assert "Sun 31 May 2026" in resp.get_data(as_text=True)
 
 
 def test_home_lists_facilities_flat(client: FlaskClient) -> None:

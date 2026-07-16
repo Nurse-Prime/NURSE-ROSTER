@@ -444,7 +444,9 @@ def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValu
         if request.method == "POST"
         else request.args.getlist("weeks")
     )
-    selected = sorted({_parse_week_or_404(v) for v in raw})
+    # Newest-first: mirrors the order of the list the nurse selected from
+    # (list_roster_weeks is ORDER BY week_start DESC).
+    selected = sorted({_parse_week_or_404(v) for v in raw}, reverse=True)
     saved = set(store.list_roster_weeks(conn, fac.id))
     existing = [w for w in selected if w in saved]
 
