@@ -13,6 +13,7 @@ from engine.model import (
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
+    REASON_KEYS,
     Nurse,
     Rank,
     RosterInput,
@@ -27,6 +28,7 @@ from engine.validation import InvalidRosterInput, validate_input
 from engine.warnings import coverage_summary, generate_warnings
 
 __all__ = [
+    "REASON_KEYS",
     "STATUTORY_LIMITS",
     "BlockCoverage",
     "DayOffRequest",

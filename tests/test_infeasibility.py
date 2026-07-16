@@ -260,6 +260,30 @@ def test_streak_alone_is_never_reported_as_a_collision(
     assert not isinstance(result, InfeasibleResult)
 
 
+# ---------------------------------------------------------------------------
+# Structured refusals: every InfeasibleResult carries a machine-readable
+# reason_key the web layer can translate, alongside the English reason.
+# ---------------------------------------------------------------------------
+
+
+def test_infeasible_result_defaults_to_generic_key() -> None:
+    """Existing constructors (and hand-built test fixtures) stay valid."""
+    result = InfeasibleResult(reason="x", failing_constraint="H3", failing_day=None)
+    assert result.reason_key == "generic"
+    assert result.reason_params == {}
+
+
+def test_infeasible_result_rejects_unknown_reason_key() -> None:
+    """reason_key is machine-read by the web layer — typos must fail loudly."""
+    with pytest.raises(ValueError):
+        InfeasibleResult(
+            reason="x",
+            failing_constraint="H3",
+            failing_day=None,
+            reason_key="not_a_real_key",
+        )
+
+
 def test_leave_crushed_week_is_refused_with_supply_message() -> None:
     """6 nurses, three on full-week leave: supply 21 < the 42 required slots."""
     team = [Nurse("RNa", Rank.RN), Nurse("RNb", Rank.RN), Nurse("RNc", Rank.RN)] + [
