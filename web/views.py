@@ -410,6 +410,42 @@ def roster_delete(
     return redirect(_unit_url("pages.facility", fac))
 
 
+@bp.route("/facility/<name>/weeks/delete")
+@bp.route("/facility/<name>/d/<department>/weeks/delete")
+def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValue:
+    """Confirm deleting several saved weeks at once (spec 2026-07-16).
+
+    The selection form on the weeks page submits via GET, so the selection
+    arrives as repeated ``weeks`` query params — the same GET-confirm shape as
+    the single-week delete. Malformed dates 404 (the `_parse_week_or_404`
+    posture); weeks that don't exist are dropped rather than erroring (they
+    may have been deleted in another tab); an empty surviving selection
+    bounces back to selection mode with a flash, never an empty confirm page.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(name, department)
+    selected = sorted({_parse_week_or_404(v) for v in request.args.getlist("weeks")})
+    saved = set(store.list_roster_weeks(conn, fac.id))
+    existing = [w for w in selected if w in saved]
+    if not existing:
+        flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
+        return redirect(_unit_url("pages.weeks", fac, select="1"))
+    return render_template(
+        "weeks_delete.html",
+        facility=fac,
+        week_starts=existing,
+        confirm_label=_bulk_confirm_label(len(existing)),
+    )
+
+
+def _bulk_confirm_label(n: int) -> str:
+    """The confirm button copy — the catalog has no plural machinery, so the
+    singular is its own key (a "(s)" suffix fails the plain-language bar)."""
+    if n == 1:
+        return i18n.translate("weeks_delete.confirm_button_one", g.lang)
+    return i18n.translate("weeks_delete.confirm_button", g.lang).format(n=n)
+
+
 @bp.route("/facility/<name>/generate", methods=["GET", "POST"])
 @bp.route("/facility/<name>/d/<department>/generate", methods=["GET", "POST"])
 def generate(name: str, department: str | None = None) -> ResponseReturnValue:

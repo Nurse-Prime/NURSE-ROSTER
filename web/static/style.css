@@ -530,6 +530,31 @@ p { text-wrap: pretty; }
 .card a:active { background: var(--surface-hover); }
 .card a .icon { color: var(--color-primary); }
 
+/* Selection mode / confirm list (bulk delete): the same tappable row shape,
+   as a checkbox label (.card-select) or a non-interactive row (.card-static). */
+.card .card-select,
+.card .card-static {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-min);
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.card .card-select { cursor: pointer; }
+.card .card-select:active { background: var(--surface-hover); }
+.card .card-select input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: var(--color-primary);
+}
+.card .card-select .icon,
+.card .card-static .icon { color: var(--color-primary); }
+
 .chev {
   margin-left: auto;
   color: var(--color-ink-faint);

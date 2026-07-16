@@ -38,6 +38,8 @@ from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_fu
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
+_SUNDAY2 = "2026-06-07"  # the Sundays after _SUNDAY, for multi-week tests
+_SUNDAY3 = "2026-06-14"
 # Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
 # ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
 # >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
@@ -87,6 +89,29 @@ def client(db: str) -> FlaskClient:
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True  # the login wall has dedicated tests
     return app.test_client()
+
+
+def _save_extra_week(db: str, week: str) -> None:
+    """Store another week directly — no solve, so multi-week tests stay fast.
+
+    Roster rows are snapshots with no FK to the team (see
+    test_removing_a_nurse_leaves_past_rosters_intact in test_roster_store), so
+    a minimal one-nurse grid is enough for list/delete flows.
+    """
+    conn = store.connect(db)
+    store.save_roster(
+        conn,
+        1,  # the seeded facility's department id (TRUNCATE ... RESTART IDENTITY)
+        RosterOutput(
+            week_start=datetime.date.fromisoformat(week),
+            grid={"RN1": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+            weekly_hours={"RN1": 55},
+            ending_streak={"RN1": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+    conn.close()
 
 
 def test_canonical_host_redirect(db: str) -> None:
@@ -1900,6 +1925,62 @@ def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
 def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
     body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
     assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+
+
+# --- bulk-deleting saved weeks (selection mode, spec 2026-07-16) ------------
+
+
+def test_weeks_delete_confirm_lists_only_existing_selected_weeks(
+    client: FlaskClient, db: str
+) -> None:
+    """The confirm page shows exactly the selected weeks that exist; a week
+    never saved is dropped, not an error (it may have raced away)."""
+    _save_extra_week(db, _SUNDAY2)
+    resp = client.get(
+        "/facility/Aranos/weeks/delete"
+        f"?weeks={_SUNDAY}&weeks={_SUNDAY2}&weeks=2030-01-05"
+    )
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sun 31 May 2026" in body
+    assert "Sun 07 Jun 2026" in body
+    assert "2030" not in body
+    # The POST form re-carries exactly the confirmed set as hidden inputs.
+    assert body.count('name="weeks"') == 2
+    assert "Delete 2 weeks" in body
+    # The warning and the seam consequence are on the page.
+    assert "cannot be undone" in body
+    assert "carry-over" in body
+
+
+def test_weeks_delete_confirm_single_week_uses_singular_copy(
+    client: FlaskClient,
+) -> None:
+    body = client.get(f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}").get_data(
+        as_text=True
+    )
+    assert "Delete 1 week" in body
+    assert "Delete 1 weeks" not in body
+
+
+def test_weeks_delete_confirm_malformed_date_is_404(client: FlaskClient) -> None:
+    resp = client.get("/facility/Aranos/weeks/delete?weeks=not-a-date")
+    assert resp.status_code == 404
+
+
+def test_weeks_delete_confirm_empty_selection_bounces_back(
+    client: FlaskClient,
+) -> None:
+    """Nothing selected (or everything already gone) returns to selection
+    mode with a flash — never an error page or an empty confirm."""
+    resp = client.get("/facility/Aranos/weeks/delete")
+    assert resp.status_code == 302
+    assert "/facility/Aranos/weeks?select=1" in resp.headers["Location"]
+
+
+def test_weeks_delete_unknown_facility_is_404(client: FlaskClient) -> None:
+    resp = client.get(f"/facility/Nope/weeks/delete?weeks={_SUNDAY}")
+    assert resp.status_code == 404
 
 
 def test_home_lists_facilities_flat(client: FlaskClient) -> None:
