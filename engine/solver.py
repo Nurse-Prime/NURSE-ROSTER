@@ -158,6 +158,7 @@ def solve_week(
             roster_input.requests,
             roster_input.leave,
             roster_input.carry_over,
+            roster_input.prev_saturday_full,
             roster_input.limits,
             roster_input.week_start,
         )
@@ -238,14 +239,16 @@ def _diagnose_infeasibility(
     requests: list[DayOffRequest],
     leave: list[LeaveEntry],
     carry_over: dict[str, int],
+    prev_saturday_full: dict[str, bool],
     limits: LegalLimits,
     week_start: datetime.date,
 ) -> InfeasibleResult:
-    """Scan each day for the first diagnosable hard-constraint violation.
+    """Identify WHY a week CP-SAT proved infeasible, as sharply as possible.
 
-    CP-SAT only reports "no solution" — this function identifies WHY by checking
-    necessary conditions per day. Reports the first day where coverage or RN
-    presence is provably impossible.
+    CP-SAT only reports "no solution". Three layers, sharpest certainty first:
+    a per-day scan for a date where coverage or RN presence is provably
+    impossible; then a per-nurse probe for a nurse whose own rules collide
+    (see _solo_collision_refusal); then the honest generic fallback.
     """
     pinned = pinned_cells(requests, leave, nurses, week_start).all
 
@@ -282,8 +285,14 @@ def _diagnose_infeasibility(
                 failing_day=date,
             )
 
-    # Hours cap (H5) and the interaction of H7 carry-over, H8 consecutive-rest
-    # and H9 fulls-apart are hard to diagnose upfront.
+    solo = _solo_collision_refusal(
+        nurses, requests, leave, carry_over, prev_saturday_full, limits, week_start
+    )
+    if solo is not None:
+        return solo
+
+    # Whatever remains is a genuine team-level arrangement collision the
+    # layers above cannot pin down — stay honest rather than guess a culprit.
     return InfeasibleResult(
         reason=(
             "No schedule satisfies all hard constraints for this week. "
@@ -294,6 +303,175 @@ def _diagnose_infeasibility(
         ),
         failing_constraint="unknown",
         failing_day=None,
+    )
+
+
+# One relaxation probe per personal rule that can join a solo collision: zero
+# the H7 carry-over seam, skip H8 (rests together), or skip H9 (fulls apart).
+_SOLO_RELAXATIONS = ("H7", "H8", "H9")
+
+# A 1-nurse model solves in milliseconds; bound each probe anyway so the
+# diagnosis path can never hang (production checklist §7).
+_SOLO_PROBE_SECONDS = 2.0
+
+
+def _solo_collision_refusal(
+    nurses: list[Nurse],
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    carry_over: dict[str, int],
+    prev_saturday_full: dict[str, bool],
+    limits: LegalLimits,
+    week_start: datetime.date,
+) -> InfeasibleResult | None:
+    """Name the nurse(s) whose own week admits no legal arrangement at all.
+
+    A nurse's personal rules — pins (H2), hours cap (H5), carry-over streak
+    (H7), rests-together (H8), fulls-apart (H9), the standard count (H10) —
+    do not involve her teammates, so if they alone are unsatisfiable the whole
+    week is infeasible no matter how the team is arranged, and the refusal can
+    say exactly who and why (the sharpest cold-start edge: a hand-typed
+    carry-over streak colliding with a request, standard-week follow-up #1).
+    Each rule keeps its single implementation: the probe reuses the solver's
+    own constraint builders on a one-nurse model, then relaxes one rule at a
+    time to name the collision. Diagnosis only — the week is already proven
+    infeasible, so a probe can sharpen the reason but never create a refusal.
+    """
+    stuck: list[tuple[Nurse, list[str]]] = []
+    for nurse in nurses:
+        if _solo_feasible(
+            nurse, requests, leave, carry_over, prev_saturday_full, limits, week_start
+        ):
+            continue
+        involved = [
+            rule
+            for rule in _SOLO_RELAXATIONS
+            if _solo_feasible(
+                nurse,
+                requests,
+                leave,
+                carry_over,
+                prev_saturday_full,
+                limits,
+                week_start,
+                drop=rule,
+            )
+        ]
+        stuck.append((nurse, involved))
+    if not stuck:
+        return None
+
+    first_nurse, involved = stuck[0]
+    reason = _solo_collision_reason(
+        first_nurse, involved, requests, leave, carry_over, week_start
+    )
+    if len(stuck) > 1:
+        others = ", ".join(nurse.name for nurse, _ in stuck[1:])
+        reason += f" The same problem blocks: {others}."
+    return InfeasibleResult(
+        # "H10" when no single relaxation frees her: the fixed weekly count is
+        # what makes a nurse's week rigid enough to be unsatisfiable at all.
+        failing_constraint="+".join(involved) if involved else "H10",
+        failing_day=None,
+        reason=reason,
+    )
+
+
+def _solo_feasible(
+    nurse: Nurse,
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    carry_over: dict[str, int],
+    prev_saturday_full: dict[str, bool],
+    limits: LegalLimits,
+    week_start: datetime.date,
+    drop: str | None = None,
+) -> bool:
+    """Can this nurse's own week be arranged at all, teammates aside?
+
+    A one-nurse model built from the same constraint builders the real solve
+    uses; coverage (H3/H4) is excluded because it needs the team. ``drop``
+    relaxes one rule ("H7" zeroes the carry-over seam, "H8"/"H9" skip the
+    builder) so a collision can be attributed. Conservative: only a proven
+    INFEASIBLE counts as False — the trust guarantee never rests on a probe.
+    """
+    model = cp_model.CpModel()
+    shift_vars = _make_vars(model, [nurse])
+    add_h1(model, shift_vars, 1)
+    add_h2(model, shift_vars, [nurse], requests, leave, week_start)
+    add_h5(model, shift_vars, [nurse], limits)
+    add_h7(model, shift_vars, [nurse], {} if drop == "H7" else carry_over, limits)
+    if drop != "H8":
+        add_h8(model, shift_vars, [nurse], requests, leave, week_start)
+    if drop != "H9":
+        # For an RN this permits adjacent-full pairs, exactly as the full
+        # model's H9 exemption does; for an EN the ban stays absolute.
+        add_h9(model, shift_vars, [nurse], prev_saturday_full)
+    add_h10(model, shift_vars, [nurse], requests, leave, week_start)
+    solver = _make_solver(_SOLO_PROBE_SECONDS, 1)
+    return solver.solve(model) != cp_model.INFEASIBLE
+
+
+def _solo_collision_reason(
+    nurse: Nurse,
+    involved: list[str],
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+    carry_over: dict[str, int],
+    week_start: datetime.date,
+) -> str:
+    """Compose the plain-language story of one nurse's collision.
+
+    Facts first (the inputs the in-charge can act on: the streak, the pinned
+    dates), then the rule the arrangement breaks, then what to do — phrased
+    for the person who will fix the week, not for a developer.
+    """
+    facts: list[str] = []
+    streak = carry_over.get(nurse.name, 0)
+    if "H7" in involved and streak:
+        facts.append(
+            f"her {streak}-day work streak carried in from last week forces "
+            "rest at the start of the week"
+        )
+    # pinned_cells filters to the nurses given, so this is her pins only.
+    pinned_dates = sorted(
+        day for _, day in pinned_cells(requests, leave, [nurse], week_start).all
+    )
+    if pinned_dates:
+        dates = ", ".join(
+            (week_start + datetime.timedelta(days=d)).strftime("%A %d %b")
+            for d in pinned_dates
+        )
+        facts.append(f"her fixed day(s) off ({dates}) cannot be moved")
+
+    mechanisms: list[str] = []
+    if "H8" in involved:
+        mechanisms.append(
+            "her days off would end up split into separate blocks, and rest "
+            "days must stay together"
+        )
+    if "H9" in involved:
+        mechanisms.append(
+            "her full days would have to fall back-to-back, which is not allowed"
+        )
+
+    story = (
+        "; ".join(facts + mechanisms)
+        if (facts or mechanisms)
+        else (
+            "her fixed days off, weekly shift counts, and rest rules leave no "
+            "legal arrangement"
+        )
+    )
+    advice = (
+        "If the carry-over streak is wrong, correct it; otherwise move a "
+        "requested day off next to her rest, or escalate."
+        if streak
+        else "Review her requested days off and leave for this week, or escalate."
+    )
+    return (
+        f"{nurse.name} cannot be scheduled legally this week, no matter how "
+        f"the rest of the team is arranged: {story}. {advice}"
     )
 
 

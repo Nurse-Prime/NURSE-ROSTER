@@ -10,6 +10,7 @@ import datetime
 import pytest
 
 from engine.model import (
+    DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
@@ -179,6 +180,84 @@ def test_single_rn_week_is_refused_with_rn_message() -> None:
     assert isinstance(result, InfeasibleResult)
     assert result.failing_constraint == "H3"
     assert "2 RNs" in result.reason
+
+
+def test_carry_streak_plus_midweek_pin_names_the_nurse(
+    base_nurses: list[Nurse],
+) -> None:
+    """The sharpest cold-start edge (standard-week follow-up #1): a 6-day
+    carry-over forces Sunday rest (H7), a midweek D(r) pins a second, separate
+    off day, and H10 leaves exactly one engine rest to give — so her off days
+    can never form one block (H8). No arrangement of the *team* fixes this; the
+    refusal must name her, cite the streak, and reference the colliding rules
+    instead of the old generic 'unknown' paragraph that named nobody."""
+    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    result = solve_week(
+        make_input(
+            base_nurses,
+            carry_over={"EN_4": 6},
+            requests=[DayOffRequest(nurse_name="EN_4", date=wednesday)],
+        )
+    )
+    assert isinstance(result, InfeasibleResult)
+    assert "EN_4" in result.reason
+    lowered = result.reason.lower()
+    assert "carry" in lowered or "streak" in lowered
+    assert "H7" in result.failing_constraint
+    assert "H8" in result.failing_constraint
+    assert result.failing_day is None
+
+
+def test_solo_collision_via_leave_names_the_nurse(base_nurses: list[Nurse]) -> None:
+    """The same collision through a single midweek leave day (leave pins are
+    off days too, spec H2/H8) must also be diagnosed per nurse, not generically."""
+    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    result = solve_week(
+        make_input(
+            base_nurses,
+            carry_over={"EN_4": 6},
+            leave=[
+                LeaveEntry(
+                    nurse_name="EN_4",
+                    start=wednesday,
+                    end=wednesday,
+                    leave_type=LeaveType.ANNUAL,
+                )
+            ],
+        )
+    )
+    assert isinstance(result, InfeasibleResult)
+    assert "EN_4" in result.reason
+    assert "H7" in result.failing_constraint
+    assert "H8" in result.failing_constraint
+
+
+def test_every_solo_stuck_nurse_is_named(base_nurses: list[Nurse]) -> None:
+    """Two nurses with the same personal collision: the refusal names both, so
+    the in-charge fixes the week in one pass instead of one regenerate per nurse."""
+    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    result = solve_week(
+        make_input(
+            base_nurses,
+            carry_over={"EN_3": 6, "EN_4": 6},
+            requests=[
+                DayOffRequest(nurse_name="EN_3", date=wednesday),
+                DayOffRequest(nurse_name="EN_4", date=wednesday),
+            ],
+        )
+    )
+    assert isinstance(result, InfeasibleResult)
+    assert "EN_3" in result.reason
+    assert "EN_4" in result.reason
+
+
+def test_streak_alone_is_never_reported_as_a_collision(
+    base_nurses: list[Nurse],
+) -> None:
+    """A 6-day streak with no pins is a normal week (rest Sun+Mon) — the
+    diagnosis must never turn a solvable input into a refusal."""
+    result = solve_week(make_input(base_nurses, carry_over={"EN_4": 6}))
+    assert not isinstance(result, InfeasibleResult)
 
 
 def test_leave_crushed_week_is_refused_with_supply_message() -> None:
