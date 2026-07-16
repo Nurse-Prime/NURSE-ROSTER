@@ -185,3 +185,54 @@ def test_delete_roster_leaves_cold_start_streaks(conn: store.Connection) -> None
     store.delete_roster(conn, 1, _SUN)
 
     assert store.load_carry_over_streaks(conn, 1) == {"A. Martin": 4}
+
+
+# --- deleting several weeks at once (bulk delete, spec 2026-07-16) ----------
+
+
+def test_delete_rosters_removes_exactly_the_given_weeks(
+    conn: store.Connection,
+) -> None:
+    """Only the listed weeks go; the rest — and their grid rows — survive."""
+    week2 = _SUN + datetime.timedelta(days=7)
+    week3 = _SUN + datetime.timedelta(days=14)
+    for week in (_SUN, week2, week3):
+        store.save_roster(conn, 1, _output(week, streak=0))
+
+    deleted = store.delete_rosters(conn, 1, [week3, _SUN])
+
+    assert deleted == [_SUN, week3]  # ascending, regardless of input order
+    assert store.list_roster_weeks(conn, 1) == [week2]
+    # The two weeks' grid rows cascaded away; one week x 7 days remains.
+    cells = conn.execute("SELECT count(*) FROM roster_cell").fetchone()
+    assert cells is not None and int(cells[0]) == 7
+
+
+def test_delete_rosters_ignores_unknown_weeks(conn: store.Connection) -> None:
+    """A week already gone (double submit) shrinks the result, never errors."""
+    store.save_roster(conn, 1, _output(_SUN, streak=0))
+
+    deleted = store.delete_rosters(conn, 1, [_SUN, _SUN + datetime.timedelta(days=7)])
+
+    assert deleted == [_SUN]
+    assert store.list_roster_weeks(conn, 1) == []
+
+
+def test_delete_rosters_empty_input_is_a_noop(conn: store.Connection) -> None:
+    store.save_roster(conn, 1, _output(_SUN, streak=0))
+    assert store.delete_rosters(conn, 1, []) == []
+    assert store.list_roster_weeks(conn, 1) == [_SUN]
+
+
+def test_delete_rosters_is_department_scoped(conn: store.Connection) -> None:
+    """The same week in another department is untouched (tenant safety)."""
+    store.save_combined_facility(
+        conn, OWNER, "Other HC", [Nurse("B. Naris", Rank.RN)]
+    )  # facility/department id 2
+    store.save_roster(conn, 1, _output(_SUN, streak=0))
+    store.save_roster(conn, 2, _output(_SUN, streak=0))
+
+    assert store.delete_rosters(conn, 1, [_SUN]) == [_SUN]
+
+    assert store.list_roster_weeks(conn, 1) == []
+    assert store.list_roster_weeks(conn, 2) == [_SUN]
