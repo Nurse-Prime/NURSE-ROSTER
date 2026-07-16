@@ -452,6 +452,92 @@ def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -
     assert b"staffed legally" in resp.data
 
 
+# --- W2c: the off-grid marks survive every non-success outcome -------------
+# The marks live only in the page's DOM until submit, so any server-rendered
+# re-show starts blank unless the view stamps them back (data-state/data-leave
+# rehydration, originally PR #48, removed with the target machinery in PR #52
+# and reinstated here). A nurse who marked a full grid and hit a refusal or an
+# error must never have to re-enter it (found live verifying PR #55).
+
+
+def test_infeasible_go_back_carries_the_off_entries(
+    db: str, client: FlaskClient
+) -> None:
+    # One EN cannot satisfy the RN floor, so this POST lands on the refusal
+    # page. Its "Go back and adjust" link must carry the submitted off values
+    # as query parameters (pipe URL-encodes to %7C) so the form can repaint.
+    assert _run(db, "add-facility", "Tiny") == 0
+    assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
+    resp = client.post(
+        "/facility/Tiny/generate",
+        data={"week": _SUNDAY, "off": ["Solo|2026-06-01|requested"]},
+    )
+    assert resp.status_code == 200
+    assert b"staffed legally" in resp.data  # sanity: this IS the refusal page
+    assert b"off=Solo%7C2026-06-01%7Crequested" in resp.data
+
+
+def test_generate_get_rehydrates_off_marks_from_query(client: FlaskClient) -> None:
+    # The refusal page's go-back link is a plain GET; the form must repaint
+    # the marks it carries — a requested day and a typed leave day alike.
+    resp = client.get(
+        "/facility/Aranos/generate?week=2026-06-07"
+        "&off=RN1|2026-06-08|requested&off=EN2|2026-06-09|leave:sick"
+    )
+    assert resp.status_code == 200
+    page = resp.data.decode()
+    assert re.search(
+        r'data-nurse="RN1"\s+data-date="2026-06-08"[^>]*data-state="requested"', page
+    )
+    assert re.search(
+        r'data-nurse="EN2"\s+data-date="2026-06-09"[^>]*'
+        r'data-state="leave" data-leave="sick"',
+        page,
+    )
+
+
+def test_generate_get_rejects_malformed_off_param(client: FlaskClient) -> None:
+    # Off values only ever come from links this app built itself, so a
+    # malformed one is tampering — the same clean 400 as the POST parser.
+    resp = client.get("/facility/Aranos/generate?week=2026-06-07&off=garbage")
+    assert resp.status_code == 400
+
+
+def test_generate_error_reshow_keeps_the_off_marks(client: FlaskClient) -> None:
+    # A request naming an unknown nurse is a real InvalidRosterInput: the view
+    # re-shows the form with the error banner — and every valid mark intact.
+    resp = client.post(
+        "/facility/Aranos/generate",
+        data={
+            "week": "2026-06-07",
+            "off": ["Ghost|2026-06-08|requested", "RN1|2026-06-08|requested"],
+        },
+    )
+    assert resp.status_code == 200
+    assert b"Ghost" in resp.data  # the validation error is shown
+    assert re.search(
+        r'data-nurse="RN1"\s+data-date="2026-06-08"[^>]*data-state="requested"',
+        resp.data.decode(),
+    )
+
+
+def test_generate_already_done_reshow_keeps_the_off_marks(
+    client: FlaskClient,
+) -> None:
+    # The fixture already stored _SUNDAY, so this POST re-shows the form with
+    # the "already generated" note — the marks must survive that path too.
+    resp = client.post(
+        "/facility/Aranos/generate",
+        data={"week": _SUNDAY, "off": ["EN1|2026-06-02|leave:annual"]},
+    )
+    assert resp.status_code == 200
+    assert re.search(
+        r'data-nurse="EN1"\s+data-date="2026-06-02"[^>]*'
+        r'data-state="leave" data-leave="annual"',
+        resp.data.decode(),
+    )
+
+
 def test_generate_across_a_gap_explains_instead_of_crashing(
     client: FlaskClient,
 ) -> None:
