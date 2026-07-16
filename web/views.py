@@ -428,11 +428,19 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
         week = _parse_week_or_404(request.form.get("week", ""))
         requests, leave = _parse_off_entries(request.form.getlist("off"))
 
+        # Every non-success outcome below re-shows a form the nurse already
+        # filled in — the marks live only in the page until submit, so each
+        # render must stamp them back (off_map) or she re-enters the grid.
+        off_values = request.form.getlist("off")
+
         try:
             result = service.generate_week(conn, fac.id, week, requests, leave)
         except store.RosterExistsError:  # this week is already generated
             return render_template(
-                "generate.html", **_generate_context(fac, week, already_exists=True)
+                "generate.html",
+                **_generate_context(
+                    fac, week, already_exists=True, off_map=_off_map(off_values)
+                ),
             )
         except service.CarryOverGapError as exc:
             # Weeks must be rostered in order so each carries the last week's duty
@@ -443,15 +451,23 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
             message = i18n.translate("error.carry_over_gap", g.lang).format(
                 week=contiguous.strftime("%a %d %b")
             )
+            # off_map is keyed by date, so marks made for the requested week
+            # simply won't match the moved week's cells — correctly so.
             return render_template(
-                "generate.html", **_generate_context(fac, contiguous, error=message)
+                "generate.html",
+                **_generate_context(
+                    fac, contiguous, error=message, off_map=_off_map(off_values)
+                ),
             )
         except (InvalidRosterInput, SolverTimedOut) as exc:
             # InvalidRosterInput is a ValueError too, so it MUST be caught here and
             # not above — otherwise a real validation error (e.g. a bad input) is
             # mis-shown to the nurse as "this week is already done".
             return render_template(
-                "generate.html", **_generate_context(fac, week, error=str(exc))
+                "generate.html",
+                **_generate_context(
+                    fac, week, error=str(exc), off_map=_off_map(off_values)
+                ),
             )
         if isinstance(result, RosterOutput):
             # Audit only the path that actually persisted a roster (§8 [T2]); an
@@ -462,12 +478,22 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                 # stored grid, so it must ride the redirect or be lost (spec §7).
                 flash(result.quality_note, "warning")
             return redirect(_unit_url("pages.roster", fac, week=week.isoformat()))
+        # The refusal page's "Go back and adjust" is a plain GET, so the off
+        # values ride its link as query params and the GET branch below
+        # repaints them — adjusting one mark must never mean re-entering all.
         return render_template(
-            "infeasible.html", facility=fac, week=week, result=result
+            "infeasible.html",
+            facility=fac,
+            week=week,
+            result=result,
+            off_values=off_values,
         )
 
     week = _selected_week(conn, fac.id)
-    return render_template("generate.html", **_generate_context(fac, week))
+    return render_template(
+        "generate.html",
+        **_generate_context(fac, week, off_map=_off_map(request.args.getlist("off"))),
+    )
 
 
 # --- P3: sign in / sign up / sign out ---------------------------------------
@@ -1169,6 +1195,29 @@ def _parse_off_entries(
         else:
             abort(400, "unknown day-off kind")
     return requests, leave
+
+
+def _off_map(values: list[str]) -> dict[str, tuple[str, str]]:
+    """The submitted ``off`` values keyed for template rehydration:
+    ``"name|iso" -> (state, leave_type)`` — so a re-shown form (an error,
+    an already-generated week, or the refusal page's go-back link) repaints
+    exactly what the nurse had marked. Values only ever come from pages this
+    app rendered itself, so a malformed one is tampering → a clean 400,
+    matching :func:`_parse_off_entries`.
+    """
+    off_map: dict[str, tuple[str, str]] = {}
+    for value in values:
+        parts = value.split("|")
+        if len(parts) != 3:
+            abort(400, "malformed day-off selection")
+        name, iso, kind = parts
+        if kind == "requested":
+            off_map[f"{name}|{iso}"] = ("requested", "")
+        elif kind.startswith("leave:"):
+            off_map[f"{name}|{iso}"] = ("leave", kind.split(":", 1)[1])
+        else:
+            abort(400, "unknown day-off kind")
+    return off_map
 
 
 def _owner() -> uuid.UUID:

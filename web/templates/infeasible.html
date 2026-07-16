@@ -21,9 +21,10 @@
   <p class="muted">{{ t('infeasible.nothing_saved') }}</p>
 
   <div class="action-bar">
+    {# off carries the marked grid back so "adjust" never means "re-enter" #}
     <a
       class="btn btn-primary"
-      href="{{ url_for('pages.generate', week=week.isoformat(), **facility.url_kwargs) }}"
+      href="{{ url_for('pages.generate', week=week.isoformat(), off=off_values, **facility.url_kwargs) }}"
     >
       <span aria-hidden="true">←</span> {{ t('action.go_back') }}
     </a>
