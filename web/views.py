@@ -308,11 +308,22 @@ def team(name: str, department: str | None = None) -> str:
 @bp.route("/facility/<name>/weeks")
 @bp.route("/facility/<name>/d/<department>/weeks")
 def weeks(name: str, department: str | None = None) -> str:
-    """Every saved week for a facility, on its own page (lifted off the hub)."""
+    """Every saved week for a facility, on its own page (lifted off the hub).
+
+    ``?select=1`` re-renders the same list in selection mode — checkboxes in a
+    form targeting the bulk delete — and ``&all=1`` renders every box
+    pre-checked. Selection is server-rendered state, not JavaScript, so the
+    flow works on any phone (checklist §11; spec 2026-07-16).
+    """
     conn = get_connection()
     fac = _resolve_department_or_404(name, department)
+    preselect_all = request.args.get("all") == "1"
     return render_template(
-        "weeks.html", facility=fac, weeks=store.list_roster_weeks(conn, fac.id)
+        "weeks.html",
+        facility=fac,
+        weeks=store.list_roster_weeks(conn, fac.id),
+        select_mode=request.args.get("select") == "1" or preselect_all,
+        preselect_all=preselect_all,
     )
 
 

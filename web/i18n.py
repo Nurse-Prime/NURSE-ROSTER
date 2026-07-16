@@ -332,6 +332,13 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "No rosters saved yet.",
         "af": "Nog geen roosters gestoor nie.",
     },
+    "saved_weeks.select": {"en": "Select", "af": "Kies"},  # review
+    "saved_weeks.select_all": {"en": "Select all", "af": "Kies almal"},  # review
+    "saved_weeks.clear_all": {"en": "Clear all", "af": "Ontkies almal"},  # review
+    "saved_weeks.delete_selected": {
+        "en": "Delete selected…",
+        "af": "Skrap gekose…",  # review
+    },
     "week.of": {"en": "Week of", "af": "Week van"},
     # --- new facility form ---
     "new_facility.title": {"en": "New facility", "af": "Nuwe fasiliteit"},

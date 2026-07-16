@@ -2061,6 +2061,50 @@ def test_weeks_bulk_delete_requires_a_csrf_token(db: str) -> None:
     assert resp.status_code == 403
 
 
+def test_weeks_page_offers_select_and_keeps_links_in_normal_mode(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/weeks").get_data(as_text=True)
+    assert "weeks?select=1" in body  # the Select toggle
+    assert f'href="/facility/Aranos/week/{_SUNDAY}"' in body  # cards still links
+    assert 'type="checkbox"' not in body
+
+
+def test_weeks_selection_mode_swaps_links_for_checkboxes(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/weeks?select=1").get_data(as_text=True)
+    assert f'value="{_SUNDAY}"' in body
+    assert 'type="checkbox"' in body
+    assert "checked" not in body  # nothing preselected without &all=1
+    assert f'href="/facility/Aranos/week/{_SUNDAY}"' not in body  # not links now
+    assert "/facility/Aranos/weeks/delete" in body  # the form target
+    assert "Select all" in body
+    assert "Cancel" in body
+
+
+def test_weeks_select_all_prechecks_every_box_and_offers_clear(
+    client: FlaskClient, db: str
+) -> None:
+    _save_extra_week(db, _SUNDAY2)
+    body = client.get("/facility/Aranos/weeks?select=1&all=1").get_data(as_text=True)
+    assert body.count("checked") == 2
+    assert "Clear all" in body
+    assert "Select all" not in body
+
+
+def test_weeks_page_without_weeks_offers_no_select(client: FlaskClient) -> None:
+    """An empty list has nothing to select — the toggle would be noise."""
+    assert (
+        cli.main(
+            ["--db", client.application.config["DATABASE_URL"], "add-facility", "Empty"]
+        )
+        == 0
+    )
+    body = client.get("/facility/Empty/weeks").get_data(as_text=True)
+    assert "select=1" not in body
+
+
 def test_home_lists_facilities_flat(client: FlaskClient) -> None:
     # The facilities list renders each facility as a flat card (Phase 1: no
     # grouping — that returns with the departments UI in a later phase).

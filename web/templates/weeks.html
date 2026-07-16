@@ -10,7 +10,66 @@
   <h1>{{ t('saved_weeks.heading') }}</h1>
   <p class="muted">{{ unit_name(facility) }}</p>
 
-  {% if weeks %}
+  {% if select_mode and weeks %}
+    {# Selection is server-rendered state (?select=1 / &all=1), not JavaScript,
+       so bulk delete works on any phone (checklist §11; spec 2026-07-16). #}
+    <div class="section-row">
+      {% if preselect_all %}
+        <a
+          class="quiet-link"
+          href="{{ url_for('pages.weeks', select=1, **facility.url_kwargs) }}"
+        >
+          {{ t('saved_weeks.clear_all') }}
+        </a>
+      {% else %}
+        <a
+          class="quiet-link"
+          href="{{ url_for('pages.weeks', select=1, all=1, **facility.url_kwargs) }}"
+        >
+          {{ t('saved_weeks.select_all') }}
+        </a>
+      {% endif %}
+      <a
+        class="quiet-link"
+        href="{{ url_for('pages.weeks', **facility.url_kwargs) }}"
+      >
+        {{ t('action.cancel') }}
+      </a>
+    </div>
+
+    <form method="get" action="{{ url_for('pages.weeks_delete', **facility.url_kwargs) }}">
+      <ul class="cards">
+        {% for week in weeks %}
+          <li class="card">
+            <label class="card-select">
+              <input
+                type="checkbox"
+                name="weeks"
+                value="{{ week.isoformat() }}"
+                {% if preselect_all %}checked{% endif %}
+              />
+              {{ icon('calendar', 18) }}
+              {{ t('week.of') }} {{ week.strftime('%a %d %b %Y') }}
+            </label>
+          </li>
+        {% endfor %}
+      </ul>
+      <div class="action-bar">
+        <button type="submit" class="btn danger">
+          {{ t('saved_weeks.delete_selected') }}
+        </button>
+      </div>
+    </form>
+  {% elif weeks %}
+    <div class="section-row">
+      <span></span>
+      <a
+        class="quiet-link"
+        href="{{ url_for('pages.weeks', select=1, **facility.url_kwargs) }}"
+      >
+        {{ t('saved_weeks.select') }}
+      </a>
+    </div>
     <ul class="cards">
       {% for week in weeks %}
         <li class="card">
