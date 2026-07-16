@@ -46,3 +46,6 @@ design/previews/
 .claude/
 .vercel
 .playwright-mcp/
+
+# Local UX-audit reports (impeccable critique runs) — findings live in PRs/issues
+.impeccable/

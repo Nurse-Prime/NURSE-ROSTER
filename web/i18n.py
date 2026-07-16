@@ -394,12 +394,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "new_facility.legal_note": {
         "en": (
-            "The legal limits (most hours and most days in a row) are fixed and "
-            "can't be changed here."
+            "The legal limits (maximum hours and maximum days in a row) are "
+            "fixed by law and can't be changed here."
         ),
         "af": (
-            "Die wetlike perke (maksimum ure en maksimum dae agtereenvolgens) is "
-            "vas en kan nie hier verander word nie."
+            "Die wetlike perke (maksimum ure en maksimum dae agtereenvolgens) "
+            "word deur die wet bepaal en kan nie hier verander word nie."  # review
         ),
     },
     "action.create_facility": {"en": "Create facility", "af": "Skep fasiliteit"},

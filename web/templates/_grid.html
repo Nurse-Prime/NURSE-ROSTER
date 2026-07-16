@@ -14,7 +14,10 @@
       <tbody>
         {% set span = 1 + days|length + (0 if compact else 1) %}
         {% for row in rows %}
-          {% if row.group_start and not loop.first %}
+          {# Every named band gets its label — including the first (the top rank
+             sat unlabeled; 2026-07-14 critique). A rank-less band (departed
+             nurses) keeps its plain gap row, but never opens the table. #}
+          {% if row.group_start and (row.rank or not loop.first) %}
             <tr class="rank-sep"><td colspan="{{ span }}">{{ row.rank }}</td></tr>
           {% endif %}
           <tr>
