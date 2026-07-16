@@ -410,32 +410,53 @@ def roster_delete(
     return redirect(_unit_url("pages.facility", fac))
 
 
-@bp.route("/facility/<name>/weeks/delete")
-@bp.route("/facility/<name>/d/<department>/weeks/delete")
+@bp.route("/facility/<name>/weeks/delete", methods=["GET", "POST"])
+@bp.route("/facility/<name>/d/<department>/weeks/delete", methods=["GET", "POST"])
 def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValue:
-    """Confirm deleting several saved weeks at once (spec 2026-07-16).
+    """Delete several saved weeks at once, after one confirm page (spec
+    2026-07-16).
 
     The selection form on the weeks page submits via GET, so the selection
     arrives as repeated ``weeks`` query params — the same GET-confirm shape as
-    the single-week delete. Malformed dates 404 (the `_parse_week_or_404`
+    the single-week delete; the confirm page re-carries the set as hidden
+    fields for the POST. Malformed dates 404 (the `_parse_week_or_404`
     posture); weeks that don't exist are dropped rather than erroring (they
     may have been deleted in another tab); an empty surviving selection
-    bounces back to selection mode with a flash, never an empty confirm page.
+    bounces back with a flash, never an empty confirm or an error page. The
+    POST deletes in one transaction and audits/flash-counts what the database
+    reports deleted, not what the form claimed.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(name, department)
-    selected = sorted({_parse_week_or_404(v) for v in request.args.getlist("weeks")})
+    raw = (
+        request.form.getlist("weeks")
+        if request.method == "POST"
+        else request.args.getlist("weeks")
+    )
+    selected = sorted({_parse_week_or_404(v) for v in raw})
     saved = set(store.list_roster_weeks(conn, fac.id))
     existing = [w for w in selected if w in saved]
-    if not existing:
+
+    if request.method != "POST":
+        if not existing:
+            flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
+            return redirect(_unit_url("pages.weeks", fac, select="1"))
+        return render_template(
+            "weeks_delete.html",
+            facility=fac,
+            week_starts=existing,
+            confirm_label=_bulk_confirm_label(len(existing)),
+        )
+
+    deleted = store.delete_rosters(conn, fac.id, existing)
+    if not deleted:
         flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
-        return redirect(_unit_url("pages.weeks", fac, select="1"))
-    return render_template(
-        "weeks_delete.html",
-        facility=fac,
-        week_starts=existing,
-        confirm_label=_bulk_confirm_label(len(existing)),
-    )
+        return redirect(_unit_url("pages.weeks", fac))
+    for week_start in deleted:
+        _audit("roster.delete", fac.id, week_start)
+    key = "flash.weeks_deleted_one" if len(deleted) == 1 else "flash.weeks_deleted"
+    flash(i18n.translate(key, g.lang).format(n=len(deleted)), "success")
+    return redirect(_unit_url("pages.weeks", fac))
 
 
 def _bulk_confirm_label(n: int) -> str:

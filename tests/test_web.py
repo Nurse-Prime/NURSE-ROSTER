@@ -1983,6 +1983,84 @@ def test_weeks_delete_unknown_facility_is_404(client: FlaskClient) -> None:
     assert resp.status_code == 404
 
 
+def test_weeks_bulk_delete_post_deletes_selected_and_flashes_count(
+    client: FlaskClient, db: str
+) -> None:
+    """The full bulk round trip: two of three weeks go, the third survives."""
+    _save_extra_week(db, _SUNDAY2)
+    _save_extra_week(db, _SUNDAY3)
+
+    resp = client.post(
+        "/facility/Aranos/weeks/delete",
+        data={"weeks": [_SUNDAY, _SUNDAY3]},
+        follow_redirects=True,
+    )
+
+    assert resp.status_code == 200
+    assert "2 weeks deleted" in resp.get_data(as_text=True)
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 404
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY3}").status_code == 404
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY2}").status_code == 200
+
+
+def test_weeks_bulk_delete_post_single_week_uses_singular_flash(
+    client: FlaskClient,
+) -> None:
+    resp = client.post(
+        "/facility/Aranos/weeks/delete",
+        data={"weeks": [_SUNDAY]},
+        follow_redirects=True,
+    )
+    assert "1 week deleted" in resp.get_data(as_text=True)
+
+
+def test_weeks_bulk_delete_post_stale_selection_is_graceful(
+    client: FlaskClient,
+) -> None:
+    """A double submit (weeks already gone) flashes, never errors (spec)."""
+    first = client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]})
+    assert first.status_code == 302
+
+    resp = client.post(
+        "/facility/Aranos/weeks/delete",
+        data={"weeks": [_SUNDAY]},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "No weeks selected" in resp.get_data(as_text=True)
+
+
+def test_weeks_bulk_delete_audits_each_deleted_week(client: FlaskClient) -> None:
+    """One audit event per deleted week — same verb as the single delete, so
+    the trail stays uniformly per-week (checklist §8)."""
+    records: list[logging.LogRecord] = []
+
+    class _Capture(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            records.append(record)
+
+    handler = _Capture()
+    logging_config.logger.addHandler(handler)
+    try:
+        resp = client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]})
+    finally:
+        logging_config.logger.removeHandler(handler)
+
+    assert resp.status_code == 302
+    audits = [r for r in records if getattr(r, "action", None) == "roster.delete"]
+    assert [getattr(r, "week", None) for r in audits] == [_SUNDAY]
+
+
+def test_weeks_bulk_delete_requires_a_csrf_token(db: str) -> None:
+    """The app-wide CSRF guard covers the new POST (it is not exempt)."""
+    app = create_app(db)
+    app.config["LOGIN_DISABLED"] = True  # wall off; CSRF stays ON
+    resp = app.test_client().post(
+        "/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]}
+    )
+    assert resp.status_code == 403
+
+
 def test_home_lists_facilities_flat(client: FlaskClient) -> None:
     # The facilities list renders each facility as a flat card (Phase 1: no
     # grouping — that returns with the departments UI in a later phase).
