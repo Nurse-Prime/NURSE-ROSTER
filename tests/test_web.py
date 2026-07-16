@@ -274,6 +274,18 @@ def test_roster_page_renders_visual_grid(client: FlaskClient) -> None:
     assert "Key" in body  # the legend is present
 
 
+def test_roster_grid_labels_every_rank_band(client: FlaskClient) -> None:
+    """Each rank band is named — including the first (topmost) one.
+
+    The separator row used to skip the first group, so the highest rank sat
+    unlabeled while the bands below were named (2026-07-14 onboarding
+    critique, P2).
+    """
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").data.decode()
+    assert body.count('class="rank-sep"') == 3  # one label per band: SRN, RN, EN
+    assert ">SRN</td>" in body  # the top band, previously the unlabeled one
+
+
 def test_unknown_facility_is_404(client: FlaskClient) -> None:
     assert client.get("/facility/Nope").status_code == 404
 
