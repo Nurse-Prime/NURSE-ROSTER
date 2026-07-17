@@ -278,7 +278,6 @@ def _diagnose_infeasibility(
     (see _solo_collision_refusal); then the honest generic fallback.
     """
     pinned = pinned_cells(requests, leave, nurses, week_start).all
-    pinned_names = {name for name, _ in pinned}
 
     for d in range(NUM_DAYS):
         date = week_start + datetime.timedelta(days=d)
@@ -287,9 +286,7 @@ def _diagnose_infeasibility(
             n.name
             for n in nurses
             if (n.name, d) not in pinned
-            and _carry_forces_rest(
-                n.name, d, carry_over, limits, has_pins=n.name in pinned_names
-            )
+            and _carry_forces_rest(n.name, d, carry_over, limits)
         }
         available = [
             n
@@ -333,12 +330,12 @@ def _no_rn_refusal(date: datetime.date, blocked_rns: list[str]) -> InfeasibleRes
         return InfeasibleResult(
             reason=(
                 f"No Registered Nurse can work on {day}: {names} came into "
-                "this week on a run of 5 or more days in a row, so the rest "
-                "rules (at most 6 days in a row, and rest days together) "
-                "force them to rest at the start of the week. If those "
-                "last-week duty numbers are wrong, correct them on the team "
-                "page; if they are right, this day needs a Registered Nurse "
-                "from elsewhere."
+                "this week having already worked 6 days in a row, and the "
+                "law (at most 6 days in a row — everyone is owed 36 unbroken "
+                "hours of rest each week) forces them to rest first. If "
+                "those last-week duty numbers are wrong, correct them on the "
+                "team page; if they are right, this day needs a Registered "
+                "Nurse from elsewhere."
             ),
             failing_constraint="H3",
             failing_day=date,
@@ -370,9 +367,9 @@ def _floor_refusal(
             reason=(
                 f"Only {available} nurse(s) can work on {day}, but every "
                 f"shift legally needs at least {floor}: {names} came into "
-                "this week on a run of 5 or more days in a row and must "
-                "rest at the start of the week. If those last-week duty "
-                "numbers are wrong, correct them on the team page."
+                "this week having already worked 6 days in a row and must "
+                "legally rest first. If those last-week duty numbers are "
+                "wrong, correct them on the team page."
             ),
             failing_constraint="H4",
             failing_day=date,
@@ -439,8 +436,9 @@ def _solo_collision_refusal(
     """Name the nurse(s) whose own week admits no legal arrangement at all.
 
     A nurse's personal rules — pins (H2), hours cap (H5), carry-over streak
-    (H7), rests-together (H8), fulls-apart (H9), the standard count (H10) —
-    do not involve her teammates, so if they alone are unsatisfiable the whole
+    (H7), fulls-apart (H9), the standard count (H10) — do not involve her
+    teammates (rests-together left this list with the forced-split exemption,
+    design 2026-07-17), so if they alone are unsatisfiable the whole
     week is infeasible no matter how the team is arranged, and the refusal can
     say exactly who and why (the sharpest cold-start edge: a hand-typed
     carry-over streak colliding with a request, standard-week follow-up #1).
@@ -596,26 +594,18 @@ def _carry_forces_rest(
     day_idx: int,
     carry_over: dict[str, int],
     limits: LegalLimits,
-    has_pins: bool,
 ) -> bool:
     """True when carry-over provably forces this nurse to rest on day_idx.
 
-    Two provable claims only (the trust guarantee never rests on a heuristic):
-
-    * Day 0 when streak >= 6: a full streak entering the week cannot legally
-      work Sunday (spec H7). Pin-independent.
-    * Day 1 when streak >= 5 AND she has no pinned day this week — the
-      "Monday trap" (first external refusal, 2026-07-16): with no pins she
-      has exactly two rest days (H10) forming one block (H8). Working Sunday
-      makes 6 straight, so H7 forces Monday rest; resting Sunday pins the
-      block to Sun+Mon (Sunday is the week edge). Either way Monday is rest.
-      Any pin changes her count and block structure, so nothing is claimed
-      then — a pinned collision is the solo probe's job, not the scan's.
+    One provable claim only: day 0 when streak >= 6 — a full streak entering
+    the week cannot legally work Sunday (spec H7, pure law). The short-lived
+    day-1 "Monday trap" claim (PR #59) was rolled back with the H8
+    forced-split exemption (design 2026-07-17): resting Sunday ALONE now
+    resets a streak, so a 5-day streak no longer pins Monday — those weeks
+    generate with a split warning instead of refusing.
     """
     streak = carry_over.get(nurse_name, 0)
-    if day_idx == 0 and streak >= limits.max_consecutive_days:
-        return True
-    return day_idx == 1 and not has_pins and streak >= limits.max_consecutive_days - 1
+    return day_idx == 0 and streak >= limits.max_consecutive_days
 
 
 # ---------------------------------------------------------------------------

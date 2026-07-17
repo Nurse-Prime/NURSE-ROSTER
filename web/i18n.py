@@ -842,19 +842,19 @@ _CATALOG: dict[str, dict[str, str]] = {
     "infeasible.reason.no_rn_on_day_carry": {
         "en": (
             "No Registered Nurse can work on {day}: {nurses} came into this "
-            "week on a run of 5 or more days in a row, so the rest rules (at "
-            "most 6 days in a row, and rest days together) force them to rest "
-            "at the start of the week. If those last-week duty numbers are "
-            "wrong, correct them on the team page; if they are right, this "
-            "day needs a Registered Nurse from elsewhere."
+            "week having already worked 6 days in a row, and the law (at "
+            "most 6 days in a row — everyone is owed 36 unbroken hours of "
+            "rest each week) forces them to rest first. If those last-week "
+            "duty numbers are wrong, correct them on the team page; if they "
+            "are right, this day needs a Registered Nurse from elsewhere."
         ),
         "af": (  # review
             "Geen Geregistreerde Verpleegkundige kan op {day} werk nie: "
-            "{nurses} het hierdie week begin met 'n reeks van 5 of meer dae "
-            "aaneen, en die rusreëls (hoogstens 6 dae aaneen, en rusdae "
-            "bymekaar) dwing hulle om aan die begin van die week te rus. As "
-            "daardie verlede-week-diensgetalle verkeerd is, stel dit reg op "
-            "die spanblad; as hulle reg is, benodig hierdie dag 'n "
+            "{nurses} het hierdie week begin nadat hulle reeds 6 dae aaneen "
+            "gewerk het, en die wet (hoogstens 6 dae aaneen — elkeen kom 36 "
+            "aaneenlopende uur rus per week toe) dwing hulle om eers te rus. "
+            "As daardie verlede-week-diensgetalle verkeerd is, stel dit reg "
+            "op die spanblad; as hulle reg is, benodig hierdie dag 'n "
             "Geregistreerde Verpleegkundige van elders."
         ),
     },
@@ -873,17 +873,17 @@ _CATALOG: dict[str, dict[str, str]] = {
     "infeasible.reason.floor_short_on_day_carry": {
         "en": (
             "Only {available} nurse(s) can work on {day}, but every shift "
-            "legally needs at least {floor}: {nurses} came into this week on "
-            "a run of 5 or more days in a row and must rest at the start of "
-            "the week. If those last-week duty numbers are wrong, correct "
-            "them on the team page."
+            "legally needs at least {floor}: {nurses} came into this week "
+            "having already worked 6 days in a row and must legally rest "
+            "first. If those last-week duty numbers are wrong, correct them "
+            "on the team page."
         ),
         "af": (  # review
             "Slegs {available} verpleegkundige(s) kan op {day} werk, maar "
             "elke skof benodig regtens minstens {floor}: {nurses} het hierdie "
-            "week begin met 'n reeks van 5 of meer dae aaneen en moet aan die "
-            "begin van die week rus. As daardie verlede-week-diensgetalle "
-            "verkeerd is, stel dit reg op die spanblad."
+            "week begin nadat hulle reeds 6 dae aaneen gewerk het en moet "
+            "regtens eers rus. As daardie verlede-week-diensgetalle verkeerd "
+            "is, stel dit reg op die spanblad."
         ),
     },
     "infeasible.reason.generic": {
