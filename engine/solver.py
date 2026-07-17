@@ -53,6 +53,11 @@ _PHASE_A_FRACTION = 0.5
 # whole budget still leaves the warm start a chance to be accepted.
 _PHASE_B_MIN_SECONDS = 1.0
 
+# Phase A0 (split count alone) budget share. Proves 0 almost instantly on any
+# week staffable without splits — the slice exists only so a pathological
+# model can never eat phase A/B's time.
+_PHASE_A0_FRACTION = 0.25
+
 
 class SolverTimedOut(RuntimeError):
     """Raised when the solver hits its time limit with no roster and no proof of none.
@@ -114,7 +119,7 @@ def solve_week(
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
     add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
-    add_h8(
+    splits = add_h8(
         model,
         shift_vars,
         nurses,
@@ -132,11 +137,12 @@ def solve_week(
         roster_input.week_start,
     )
 
-    # Two-phase lexicographic solve (spec §5): phase A minimises forced RN
-    # adjacent-full pairs alone (provably 0 on any ward with RN slack), phase B
-    # locks that in and polishes the arrangement. Structural, not weighted, so
-    # "only when forced" holds no matter when a slow host stops the search —
-    # the same decay-proofing that hardened H8/H9 and split S1+S2 before it.
+    # Two-phase lexicographic solve (spec §5): phase A minimises the
+    # structural exemptions alone — forced rest splits above forced RN
+    # adjacent-full pairs (design 2026-07-17, F1) — phase B locks both in and
+    # polishes the arrangement. Structural, not weighted, so "only when
+    # forced" holds no matter when a slow host stops the search — the same
+    # decay-proofing that hardened H8/H9 and split S1+S2 before it.
     arrangement = objective.arrangement_terms(
         model,
         shift_vars,
@@ -145,15 +151,20 @@ def solve_week(
         roster_input.prev_weekend_rest,
         roster_input.weekend_off_history,
     )
+    splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
 
-    # --- Phase A: RN pair count only. Measured ~0.1s single-worker at real
-    # ward size, so half the budget is generous; the remainder goes to phase B.
-    model.minimize(pairs_expr)
-    solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
-    status_a = solver_a.solve(model)
+    # --- Phase A0: minimal split count alone (design 2026-07-17). On any week
+    # staffable without splits this proves 0 in well under a second and pins
+    # the split vars away, so phase A below then searches with EXACTLY the
+    # pre-exemption objective — the exemption costs normal weeks nothing, in
+    # result or in search trajectory. Only a genuinely-forced week carries a
+    # nonzero bound forward. A true lexicographic tier, no big-M weights.
+    model.minimize(splits_expr)
+    solver_a0 = _make_solver(time_limit_s * _PHASE_A0_FRACTION, num_workers)
+    status_a0 = solver_a0.solve(model)
 
-    if status_a == cp_model.INFEASIBLE:
+    if status_a0 == cp_model.INFEASIBLE:
         return _diagnose_infeasibility(
             nurses,
             roster_input.requests,
@@ -166,6 +177,29 @@ def solve_week(
 
     # UNKNOWN: the time limit hit before the week was proven solvable or impossible.
     # Never report "infeasible" here — we have not shown the week is impossible.
+    if status_a0 == cp_model.UNKNOWN:
+        raise SolverTimedOut(
+            f"No roster found within {time_limit_s:.0f}s, and the week "
+            "was not proven impossible — it may be solvable. Try again or simplify."
+        )
+
+    if status_a0 not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+        raise RuntimeError(
+            f"Solver returned an unexpected status: {solver_a0.status_name(status_a0)}"
+        )
+
+    # Lock the proven split minimum (FEASIBLE locks the incumbent — phase B
+    # may still reduce it, and the quality note says the proof was cut short).
+    model.add(splits_expr <= round(solver_a0.objective_value))
+
+    # --- Phase A: RN pair count only — the pre-exemption objective, verbatim.
+    # Measured ~0.1s single-worker at real ward size, so half the budget is
+    # generous; the remainder goes to phase B.
+    model.minimize(pairs_expr)
+    solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
+    status_a = solver_a.solve(model)
+
     if status_a == cp_model.UNKNOWN:
         raise SolverTimedOut(
             f"No roster found within {time_limit_s:.0f}s, and the week "
@@ -173,54 +207,82 @@ def solve_week(
         )
 
     if status_a not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+        # Phase A0 already produced a roster satisfying every constraint here
+        # (its own solution respects the split bound it set), so INFEASIBLE —
+        # or anything else — is a model-building bug, never user error.
         raise RuntimeError(
             f"Solver returned an unexpected status: {solver_a.status_name(status_a)}"
         )
 
-    # --- Phase B: full objective, with the RN-pair count locked so it can
-    # improve but never regress, warm-started from phase A's roster so the
-    # first incumbent already has the fewest possible pairs. Stopping early
-    # costs polish only.
+    # --- Phase B: full objective, with the split count (locked after phase
+    # A0) and the RN-pair count locked so each can improve but never regress,
+    # warm-started from phase A's roster so the first incumbent already has
+    # the fewest possible of both. Stopping early costs polish only.
     model.add(pairs_expr <= round(solver_a.objective_value))
     for n_idx in range(len(nurses)):
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():
                 model.add_hint(var, solver_a.value(var))
     model.minimize(
-        pairs_expr * objective.FORCED_PAIR_WEIGHT + cp_model.LinearExpr.sum(arrangement)
+        splits_expr * objective.FORCED_SPLIT_WEIGHT
+        + pairs_expr * objective.FORCED_PAIR_WEIGHT
+        + cp_model.LinearExpr.sum(arrangement)
     )
 
-    remaining = max(time_limit_s - solver_a.wall_time, _PHASE_B_MIN_SECONDS)
+    remaining = max(
+        time_limit_s - solver_a0.wall_time - solver_a.wall_time,
+        _PHASE_B_MIN_SECONDS,
+    )
     solver_b = _make_solver(remaining, num_workers)
     status_b = solver_b.solve(model)
+
+    # The quality note treats a cut-short structural proof the same whichever
+    # tier it happened in (splits at A0, pairs at A) — the stats keep phase
+    # A's true status for the log line.
+    note_status_a = status_a if status_a0 == cp_model.OPTIMAL else cp_model.FEASIBLE
+    wall_time = solver_a0.wall_time + solver_a.wall_time + solver_b.wall_time
 
     if status_b in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         stats = SolveStats(
             phase_a_status=solver_a.status_name(status_a),
             phase_b_status=solver_b.status_name(status_b),
-            wall_time_s=solver_a.wall_time + solver_b.wall_time,
+            wall_time_s=wall_time,
             objective=round(solver_b.objective_value),
             best_bound=round(solver_b.best_objective_bound),
         )
         return _extract_solution(
-            solver_b, shift_vars, nurses, srn, roster_input, status_a, status_b, stats
+            solver_b,
+            shift_vars,
+            nurses,
+            srn,
+            roster_input,
+            note_status_a,
+            status_b,
+            stats,
         )
 
     if status_b == cp_model.UNKNOWN:
         # Phase B ran out of time before even accepting its warm start — fall
-        # back to phase A's roster: provably legal, RN pair count optimal,
-        # arrangement unpolished. Never discard a legal roster for lack of
-        # polish. Phase B produced no solution, so it has no objective/bound.
+        # back to phase A's roster: provably legal, split and RN pair counts
+        # at their locked minima, arrangement unpolished. Never discard a
+        # legal roster for lack of polish. Phase B produced no solution, so
+        # it has no objective/bound.
         stats = SolveStats(
             phase_a_status=solver_a.status_name(status_a),
             phase_b_status=solver_b.status_name(status_b),
-            wall_time_s=solver_a.wall_time + solver_b.wall_time,
+            wall_time_s=wall_time,
             objective=None,
             best_bound=None,
         )
         return _extract_solution(
-            solver_a, shift_vars, nurses, srn, roster_input, status_a, status_b, stats
+            solver_a,
+            shift_vars,
+            nurses,
+            srn,
+            roster_input,
+            note_status_a,
+            status_b,
+            stats,
         )
 
     # Phase A's own roster satisfies every phase-B constraint by construction,
@@ -266,7 +328,6 @@ def _diagnose_infeasibility(
     (see _solo_collision_refusal); then the honest generic fallback.
     """
     pinned = pinned_cells(requests, leave, nurses, week_start).all
-    pinned_names = {name for name, _ in pinned}
 
     for d in range(NUM_DAYS):
         date = week_start + datetime.timedelta(days=d)
@@ -275,9 +336,7 @@ def _diagnose_infeasibility(
             n.name
             for n in nurses
             if (n.name, d) not in pinned
-            and _carry_forces_rest(
-                n.name, d, carry_over, limits, has_pins=n.name in pinned_names
-            )
+            and _carry_forces_rest(n.name, d, carry_over, limits)
         }
         available = [
             n
@@ -321,12 +380,12 @@ def _no_rn_refusal(date: datetime.date, blocked_rns: list[str]) -> InfeasibleRes
         return InfeasibleResult(
             reason=(
                 f"No Registered Nurse can work on {day}: {names} came into "
-                "this week on a run of 5 or more days in a row, so the rest "
-                "rules (at most 6 days in a row, and rest days together) "
-                "force them to rest at the start of the week. If those "
-                "last-week duty numbers are wrong, correct them on the team "
-                "page; if they are right, this day needs a Registered Nurse "
-                "from elsewhere."
+                "this week having already worked 6 days in a row, and the "
+                "law (at most 6 days in a row — everyone is owed 36 unbroken "
+                "hours of rest each week) forces them to rest first. If "
+                "those last-week duty numbers are wrong, correct them on the "
+                "team page; if they are right, this day needs a Registered "
+                "Nurse from elsewhere."
             ),
             failing_constraint="H3",
             failing_day=date,
@@ -358,9 +417,9 @@ def _floor_refusal(
             reason=(
                 f"Only {available} nurse(s) can work on {day}, but every "
                 f"shift legally needs at least {floor}: {names} came into "
-                "this week on a run of 5 or more days in a row and must "
-                "rest at the start of the week. If those last-week duty "
-                "numbers are wrong, correct them on the team page."
+                "this week having already worked 6 days in a row and must "
+                "legally rest first. If those last-week duty numbers are "
+                "wrong, correct them on the team page."
             ),
             failing_constraint="H4",
             failing_day=date,
@@ -405,8 +464,10 @@ def _generic_refusal() -> InfeasibleResult:
 
 
 # One relaxation probe per personal rule that can join a solo collision: zero
-# the H7 carry-over seam, skip H8 (rests together), or skip H9 (fulls apart).
-_SOLO_RELAXATIONS = ("H7", "H8", "H9")
+# the H7 carry-over seam, or skip H9 (fulls apart). H8 left this list with the
+# forced-split exemption (design 2026-07-17): splits are available whenever
+# forced, so rests-together can no longer make a nurse's week unsatisfiable.
+_SOLO_RELAXATIONS = ("H7", "H9")
 
 # A 1-nurse model solves in milliseconds; bound each probe anyway so the
 # diagnosis path can never hang (production checklist §7).
@@ -425,8 +486,9 @@ def _solo_collision_refusal(
     """Name the nurse(s) whose own week admits no legal arrangement at all.
 
     A nurse's personal rules — pins (H2), hours cap (H5), carry-over streak
-    (H7), rests-together (H8), fulls-apart (H9), the standard count (H10) —
-    do not involve her teammates, so if they alone are unsatisfiable the whole
+    (H7), fulls-apart (H9), the standard count (H10) — do not involve her
+    teammates (rests-together left this list with the forced-split exemption,
+    design 2026-07-17), so if they alone are unsatisfiable the whole
     week is infeasible no matter how the team is arranged, and the refusal can
     say exactly who and why (the sharpest cold-start edge: a hand-typed
     carry-over streak colliding with a request, standard-week follow-up #1).
@@ -496,9 +558,12 @@ def _solo_feasible(
 
     A one-nurse model built from the same constraint builders the real solve
     uses; coverage (H3/H4) is excluded because it needs the team. ``drop``
-    relaxes one rule ("H7" zeroes the carry-over seam, "H8"/"H9" skip the
-    builder) so a collision can be attributed. Conservative: only a proven
-    INFEASIBLE counts as False — the trust guarantee never rests on a probe.
+    relaxes one rule ("H7" zeroes the carry-over seam, "H9" skips the builder)
+    so a collision can be attributed. H8 is built with its split vars free
+    (this probe is feasibility-only), exactly matching the full model's
+    forced-split semantics — a nurse whose week works only WITH a split is
+    arrangeable, not stuck. Conservative: only a proven INFEASIBLE counts as
+    False — the trust guarantee never rests on a probe.
     """
     model = cp_model.CpModel()
     shift_vars = _make_vars(model, [nurse])
@@ -506,8 +571,7 @@ def _solo_feasible(
     add_h2(model, shift_vars, [nurse], requests, leave, week_start)
     add_h5(model, shift_vars, [nurse], limits)
     add_h7(model, shift_vars, [nurse], {} if drop == "H7" else carry_over, limits)
-    if drop != "H8":
-        add_h8(model, shift_vars, [nurse], requests, leave, week_start)
+    add_h8(model, shift_vars, [nurse], requests, leave, week_start)
     if drop != "H9":
         # For an RN this permits adjacent-full pairs, exactly as the full
         # model's H9 exemption does; for an EN the ban stays absolute.
@@ -550,11 +614,6 @@ def _solo_collision_reason(
         facts.append(f"her fixed day(s) off ({dates}) cannot be moved")
 
     mechanisms: list[str] = []
-    if "H8" in involved:
-        mechanisms.append(
-            "her days off would end up split into separate blocks, and rest "
-            "days must stay together"
-        )
     if "H9" in involved:
         mechanisms.append(
             "her full days would have to fall back-to-back, which is not allowed"
@@ -585,26 +644,18 @@ def _carry_forces_rest(
     day_idx: int,
     carry_over: dict[str, int],
     limits: LegalLimits,
-    has_pins: bool,
 ) -> bool:
     """True when carry-over provably forces this nurse to rest on day_idx.
 
-    Two provable claims only (the trust guarantee never rests on a heuristic):
-
-    * Day 0 when streak >= 6: a full streak entering the week cannot legally
-      work Sunday (spec H7). Pin-independent.
-    * Day 1 when streak >= 5 AND she has no pinned day this week — the
-      "Monday trap" (first external refusal, 2026-07-16): with no pins she
-      has exactly two rest days (H10) forming one block (H8). Working Sunday
-      makes 6 straight, so H7 forces Monday rest; resting Sunday pins the
-      block to Sun+Mon (Sunday is the week edge). Either way Monday is rest.
-      Any pin changes her count and block structure, so nothing is claimed
-      then — a pinned collision is the solo probe's job, not the scan's.
+    One provable claim only: day 0 when streak >= 6 — a full streak entering
+    the week cannot legally work Sunday (spec H7, pure law). The short-lived
+    day-1 "Monday trap" claim (PR #59) was rolled back with the H8
+    forced-split exemption (design 2026-07-17): resting Sunday ALONE now
+    resets a streak, so a 5-day streak no longer pins Monday — those weeks
+    generate with a split warning instead of refusing.
     """
     streak = carry_over.get(nurse_name, 0)
-    if day_idx == 0 and streak >= limits.max_consecutive_days:
-        return True
-    return day_idx == 1 and not has_pins and streak >= limits.max_consecutive_days - 1
+    return day_idx == 0 and streak >= limits.max_consecutive_days
 
 
 # ---------------------------------------------------------------------------
@@ -658,19 +709,21 @@ def _quality_note(
 ) -> str | None:
     """A transient note when the search was cut short in a way that matters.
 
-    The phase statuses are the sharp signal the two-phase design buys. Phase A
-    OPTIMAL means the RN-pair-count tier is *proven* best. A phase B that
-    stopped at FEASIBLE is silent only while its proven gap (objective vs
-    ``best_bound``) stays small — a wide gap is measured lost fairness, not
-    missing proof, and is said out loud (2026-07-16 finding; threshold above).
-    Every roster this note rides on is already legal — H10 is hard, so weekly
-    counts can never decay regardless of what this note says (spec H10).
+    The phase statuses are the sharp signal the phased design buys. A
+    structural tier (splits at A0, pairs at A) reported OPTIMAL means that
+    count is *proven* best; ``status_a`` arrives here already folded across
+    both tiers. A phase B that stopped at FEASIBLE is silent only while its
+    proven gap (objective vs ``best_bound``) stays small — a wide gap is
+    measured lost fairness, not missing proof, and is said out loud
+    (2026-07-16 finding; threshold above). Every roster this note rides on is
+    already legal — H10 is hard, so weekly counts can never decay regardless
+    of what this note says (spec H10).
     """
     if status_a == cp_model.FEASIBLE:
         return (
-            "The solver ran out of time proving the fewest possible "
-            "back-to-back full days. The roster is legal and every hard rule "
-            "holds; generating again may remove a back-to-back pair."
+            "The solver ran out of time proving the fewest possible split "
+            "rest days and back-to-back full days. The roster is legal and "
+            "every hard rule holds; generating again may improve it."
         )
     if status_b == cp_model.UNKNOWN:
         return (

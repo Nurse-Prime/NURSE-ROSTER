@@ -182,21 +182,25 @@ def test_single_rn_week_is_refused_with_rn_message() -> None:
     assert "2 RNs" in result.reason
 
 
-def test_carry_streak_plus_midweek_pin_names_the_nurse(
+def test_carry_streak_plus_heavy_pins_names_the_nurse(
     base_nurses: list[Nurse],
 ) -> None:
-    """The sharpest cold-start edge (standard-week follow-up #1): a 6-day
-    carry-over forces Sunday rest (H7), a midweek D(r) pins a second, separate
-    off day, and H10 leaves exactly one engine rest to give — so her off days
-    can never form one block (H8). No arrangement of the *team* fixes this; the
-    refusal must name her, cite the streak, and reference the colliding rules
-    instead of the old generic 'unknown' paragraph that named nobody."""
-    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    """A solo collision the split exemption cannot dissolve: a 6-day streak
+    plus TWO pins leaves 5 workable days = 5 worked days (H10) and zero
+    engine rest — Sunday must be worked as a 7th straight day, which the law
+    (H7) forbids. The refusal must name her and cite the streak. (The old
+    streak+single-pin case became a forced SPLIT and now generates — see
+    tests/test_h8_h9.py::test_streak_plus_midweek_pin_generates_with_a_split.)"""
+    thursday = TEST_WEEK_START + datetime.timedelta(days=4)
+    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
     result = solve_week(
         make_input(
             base_nurses,
             carry_over={"EN_4": 6},
-            requests=[DayOffRequest(nurse_name="EN_4", date=wednesday)],
+            requests=[
+                DayOffRequest(nurse_name="EN_4", date=thursday),
+                DayOffRequest(nurse_name="EN_4", date=saturday),
+            ],
         )
     )
     assert isinstance(result, InfeasibleResult)
@@ -204,14 +208,14 @@ def test_carry_streak_plus_midweek_pin_names_the_nurse(
     lowered = result.reason.lower()
     assert "carry" in lowered or "streak" in lowered
     assert "H7" in result.failing_constraint
-    assert "H8" in result.failing_constraint
     assert result.failing_day is None
 
 
 def test_solo_collision_via_leave_names_the_nurse(base_nurses: list[Nurse]) -> None:
-    """The same collision through a single midweek leave day (leave pins are
-    off days too, spec H2/H8) must also be diagnosed per nurse, not generically."""
-    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    """The same H7+H10 collision through leave (leave pins are off days too,
+    spec H2): 3 leave days -> 4 workable -> 4 worked days with no engine
+    rest, so the streak rolls illegally through Sunday."""
+    thursday = TEST_WEEK_START + datetime.timedelta(days=4)
     result = solve_week(
         make_input(
             base_nurses,
@@ -219,8 +223,8 @@ def test_solo_collision_via_leave_names_the_nurse(base_nurses: list[Nurse]) -> N
             leave=[
                 LeaveEntry(
                     nurse_name="EN_4",
-                    start=wednesday,
-                    end=wednesday,
+                    start=thursday,
+                    end=thursday + datetime.timedelta(days=2),
                     leave_type=LeaveType.ANNUAL,
                 )
             ],
@@ -229,20 +233,21 @@ def test_solo_collision_via_leave_names_the_nurse(base_nurses: list[Nurse]) -> N
     assert isinstance(result, InfeasibleResult)
     assert "EN_4" in result.reason
     assert "H7" in result.failing_constraint
-    assert "H8" in result.failing_constraint
 
 
 def test_every_solo_stuck_nurse_is_named(base_nurses: list[Nurse]) -> None:
     """Two nurses with the same personal collision: the refusal names both, so
     the in-charge fixes the week in one pass instead of one regenerate per nurse."""
-    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    thursday = TEST_WEEK_START + datetime.timedelta(days=4)
+    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
     result = solve_week(
         make_input(
             base_nurses,
             carry_over={"EN_3": 6, "EN_4": 6},
             requests=[
-                DayOffRequest(nurse_name="EN_3", date=wednesday),
-                DayOffRequest(nurse_name="EN_4", date=wednesday),
+                DayOffRequest(nurse_name=name, date=day)
+                for name in ("EN_3", "EN_4")
+                for day in (thursday, saturday)
             ],
         )
     )
@@ -306,11 +311,10 @@ def test_leave_crushed_week_is_refused_with_supply_message() -> None:
 
 
 # ---------------------------------------------------------------------------
-# The Monday trap (Onandjokwe finding, 2026-07-16): a pin-free nurse entering
-# the week on a 5+ day streak can never work Monday — working Sunday makes 6
-# straight so H7 forces Monday rest; resting Sunday glues her H8 rest block to
-# Sun+Mon. The scan must know this, so the refusal names the day and the tired
-# nurses instead of the generic paragraph the first external refusal showed.
+# Carry-over refusals after the forced-split exemption (design 2026-07-17):
+# only the pure-law claim remains — a 6-day streak cannot work Sunday (H7).
+# The short-lived day-1 "Monday trap" refusal (PR #59) became the forced-split
+# generate path; see tests/test_h8_h9.py for those weeks succeeding.
 # ---------------------------------------------------------------------------
 
 
@@ -320,51 +324,43 @@ def _ten_nurse_team() -> list[Nurse]:
     ]
 
 
-def test_carry_forces_rest_knows_the_monday_trap() -> None:
+def test_carry_forces_rest_claims_sunday_only() -> None:
     from engine.config import STATUTORY_LIMITS
     from engine.solver import _carry_forces_rest
 
     limits = STATUTORY_LIMITS
-    # Streak 5, no pins: Monday (day 1) is forced rest; Sunday is not.
-    assert _carry_forces_rest("A", 1, {"A": 5}, limits, has_pins=False)
-    assert not _carry_forces_rest("A", 0, {"A": 5}, limits, has_pins=False)
-    # Streak 6, no pins: both Sunday and Monday are forced rest.
-    assert _carry_forces_rest("A", 0, {"A": 6}, limits, has_pins=False)
-    assert _carry_forces_rest("A", 1, {"A": 6}, limits, has_pins=False)
-    # A pin anywhere in the week changes her rest structure: claim nothing
-    # beyond the pin-independent Sunday rule.
-    assert not _carry_forces_rest("A", 1, {"A": 5}, limits, has_pins=True)
-    assert _carry_forces_rest("A", 0, {"A": 6}, limits, has_pins=True)
-    # Below the trap threshold or beyond Monday: never claimed.
-    assert not _carry_forces_rest("A", 1, {"A": 4}, limits, has_pins=False)
-    assert not _carry_forces_rest("A", 2, {"A": 5}, limits, has_pins=False)
+    # Streak 6: Sunday (day 0) is forced rest — pure H7 law.
+    assert _carry_forces_rest("A", 0, {"A": 6}, limits)
+    # Streak 5 forces nothing the scan may claim: resting Sunday alone
+    # (a forced split) legally frees Monday.
+    assert not _carry_forces_rest("A", 0, {"A": 5}, limits)
+    assert not _carry_forces_rest("A", 1, {"A": 5}, limits)
+    assert not _carry_forces_rest("A", 1, {"A": 6}, limits)
 
 
-def test_tired_rns_refusal_names_monday_and_the_rns() -> None:
-    """All RNs entered on a 5+ day streak → no RN can work Monday, and the
-    refusal must say exactly that, naming them — the Onandjokwe screen."""
+def test_all_tired_rns_refusal_names_sunday_and_the_rns() -> None:
+    """Every RN entered on a full 6-day streak → no RN may legally work
+    Sunday, and the refusal says exactly that, naming them — no spec codes."""
     result = solve_week(
-        make_input(_ten_nurse_team(), carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6})
+        make_input(_ten_nurse_team(), carry_over={"RN_1": 6, "RN_2": 6, "RN_3": 6})
     )
     assert isinstance(result, InfeasibleResult)
     assert result.failing_constraint == "H3"
-    assert result.failing_day == TEST_WEEK_START + datetime.timedelta(days=1)
+    assert result.failing_day == TEST_WEEK_START  # Sunday
     assert result.reason_key == "no_rn_on_day_carry"
     for name in ("RN_1", "RN_2", "RN_3"):
         assert name in result.reason
+    assert "6 days" in result.reason
     assert "H3" not in result.reason  # plain language, no spec codes in prose
 
 
-def test_nearly_all_tired_refusal_names_monday_floor_gap() -> None:
-    """9 of 10 on a streak (one fresh RN): Monday has an RN but not 3 staff."""
+def test_nearly_all_tired_week_now_generates() -> None:
+    """9 of 10 on a 5-day streak used to collapse Monday (the PR #59 trap);
+    forced splits now stagger the Sunday rests and the week generates."""
     team = _ten_nurse_team()
     carry = {n.name: 5 for n in team if n.name != "RN_1"}
     result = solve_week(make_input(team, carry_over=carry))
-    assert isinstance(result, InfeasibleResult)
-    assert result.failing_constraint == "H4"
-    assert result.failing_day == TEST_WEEK_START + datetime.timedelta(days=1)
-    assert result.reason_key == "floor_short_on_day_carry"
-    assert "EN_1" in result.reason
+    assert not isinstance(result, InfeasibleResult)
 
 
 def test_tired_ens_with_fresh_rns_still_solves() -> None:
