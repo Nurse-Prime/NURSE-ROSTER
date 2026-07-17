@@ -479,6 +479,20 @@ def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -
     assert b"staffed legally" in resp.data
 
 
+def test_infeasible_reason_is_translated(db: str, client: FlaskClient) -> None:
+    """The refusal reason renders from the i18n catalog in the reader's
+    language — an AF reader must not get the engine's English paragraph
+    (first-external-user finding, 2026-07-16)."""
+    assert _run(db, "add-facility", "Tiny") == 0
+    assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
+    client.get("/language/af")  # sets the language cookie
+    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    # A 1-nurse team trips precheck's team_too_small; AF copy from the catalog:
+    assert "Onderbemanning".encode() in resp.data
+    assert b"Understaffing" not in resp.data  # the engine's English is gone
+
+
 # --- W2c: the off-grid marks survive every non-success outcome -------------
 # The marks live only in the page's DOM until submit, so any server-rendered
 # re-show starts blank unless the view stamps them back (data-state/data-leave

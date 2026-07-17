@@ -11,10 +11,10 @@
     <span>{{ t('infeasible.cant_staff') }}</span>
   </div>
 
-  <p>{{ result.reason }}</p>
-  {% if result.failing_day %}
+  <p>{{ reason_text }}</p>
+  {% if failing_day_text %}
     <p class="muted">
-      {{ t('infeasible.first_day') }} {{ result.failing_day.strftime('%A %d %b %Y') }}
+      {{ t('infeasible.first_day') }} {{ failing_day_text }}
     </p>
   {% endif %}
 

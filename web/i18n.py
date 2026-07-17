@@ -1378,5 +1378,5 @@ def infeasible_reason(result: "InfeasibleResult", lang: str) -> str:
         params["day"] = format_day(result.failing_day, lang)
     try:
         return template.format(**params)
-    except (KeyError, IndexError):
+    except KeyError, IndexError:
         return result.reason
