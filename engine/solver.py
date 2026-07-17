@@ -53,6 +53,11 @@ _PHASE_A_FRACTION = 0.5
 # whole budget still leaves the warm start a chance to be accepted.
 _PHASE_B_MIN_SECONDS = 1.0
 
+# Phase A's exact lexicographic weight: splits dominate pairs as long as this
+# exceeds any achievable pair sum (7 pair vars per RN — safe far beyond any
+# real ward size; see add_h8/add_h9).
+_SPLIT_LEX_WEIGHT = 10_000
+
 
 class SolverTimedOut(RuntimeError):
     """Raised when the solver hits its time limit with no roster and no proof of none.
@@ -114,7 +119,7 @@ def solve_week(
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
     add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
-    add_h8(
+    splits = add_h8(
         model,
         shift_vars,
         nurses,
@@ -132,11 +137,12 @@ def solve_week(
         roster_input.week_start,
     )
 
-    # Two-phase lexicographic solve (spec §5): phase A minimises forced RN
-    # adjacent-full pairs alone (provably 0 on any ward with RN slack), phase B
-    # locks that in and polishes the arrangement. Structural, not weighted, so
-    # "only when forced" holds no matter when a slow host stops the search —
-    # the same decay-proofing that hardened H8/H9 and split S1+S2 before it.
+    # Two-phase lexicographic solve (spec §5): phase A minimises the
+    # structural exemptions alone — forced rest splits above forced RN
+    # adjacent-full pairs (design 2026-07-17, F1) — phase B locks both in and
+    # polishes the arrangement. Structural, not weighted, so "only when
+    # forced" holds no matter when a slow host stops the search — the same
+    # decay-proofing that hardened H8/H9 and split S1+S2 before it.
     arrangement = objective.arrangement_terms(
         model,
         shift_vars,
@@ -145,11 +151,14 @@ def solve_week(
         roster_input.prev_weekend_rest,
         roster_input.weekend_off_history,
     )
+    splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
 
-    # --- Phase A: RN pair count only. Measured ~0.1s single-worker at real
+    # --- Phase A: exemption counts only. Splits ≫ pairs exactly: the weight
+    # exceeds any possible pair sum (≤ 7 vars per RN), so minimising the
+    # combo IS the lexicographic order. Measured ~0.1s single-worker at real
     # ward size, so half the budget is generous; the remainder goes to phase B.
-    model.minimize(pairs_expr)
+    model.minimize(splits_expr * _SPLIT_LEX_WEIGHT + pairs_expr)
     solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
     status_a = solver_a.solve(model)
 
@@ -178,17 +187,20 @@ def solve_week(
             f"Solver returned an unexpected status: {solver_a.status_name(status_a)}"
         )
 
-    # --- Phase B: full objective, with the RN-pair count locked so it can
-    # improve but never regress, warm-started from phase A's roster so the
-    # first incumbent already has the fewest possible pairs. Stopping early
-    # costs polish only.
-    model.add(pairs_expr <= round(solver_a.objective_value))
+    # --- Phase B: full objective, with the split and RN-pair counts locked
+    # so each can improve but never regress, warm-started from phase A's
+    # roster so the first incumbent already has the fewest possible of both.
+    # Stopping early costs polish only.
+    model.add(splits_expr <= round(solver_a.value(splits_expr)))
+    model.add(pairs_expr <= round(solver_a.value(pairs_expr)))
     for n_idx in range(len(nurses)):
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():
                 model.add_hint(var, solver_a.value(var))
     model.minimize(
-        pairs_expr * objective.FORCED_PAIR_WEIGHT + cp_model.LinearExpr.sum(arrangement)
+        splits_expr * objective.FORCED_SPLIT_WEIGHT
+        + pairs_expr * objective.FORCED_PAIR_WEIGHT
+        + cp_model.LinearExpr.sum(arrangement)
     )
 
     remaining = max(time_limit_s - solver_a.wall_time, _PHASE_B_MIN_SECONDS)
@@ -405,8 +417,10 @@ def _generic_refusal() -> InfeasibleResult:
 
 
 # One relaxation probe per personal rule that can join a solo collision: zero
-# the H7 carry-over seam, skip H8 (rests together), or skip H9 (fulls apart).
-_SOLO_RELAXATIONS = ("H7", "H8", "H9")
+# the H7 carry-over seam, or skip H9 (fulls apart). H8 left this list with the
+# forced-split exemption (design 2026-07-17): splits are available whenever
+# forced, so rests-together can no longer make a nurse's week unsatisfiable.
+_SOLO_RELAXATIONS = ("H7", "H9")
 
 # A 1-nurse model solves in milliseconds; bound each probe anyway so the
 # diagnosis path can never hang (production checklist §7).
@@ -496,9 +510,12 @@ def _solo_feasible(
 
     A one-nurse model built from the same constraint builders the real solve
     uses; coverage (H3/H4) is excluded because it needs the team. ``drop``
-    relaxes one rule ("H7" zeroes the carry-over seam, "H8"/"H9" skip the
-    builder) so a collision can be attributed. Conservative: only a proven
-    INFEASIBLE counts as False — the trust guarantee never rests on a probe.
+    relaxes one rule ("H7" zeroes the carry-over seam, "H9" skips the builder)
+    so a collision can be attributed. H8 is built with its split vars free
+    (this probe is feasibility-only), exactly matching the full model's
+    forced-split semantics — a nurse whose week works only WITH a split is
+    arrangeable, not stuck. Conservative: only a proven INFEASIBLE counts as
+    False — the trust guarantee never rests on a probe.
     """
     model = cp_model.CpModel()
     shift_vars = _make_vars(model, [nurse])
@@ -506,8 +523,7 @@ def _solo_feasible(
     add_h2(model, shift_vars, [nurse], requests, leave, week_start)
     add_h5(model, shift_vars, [nurse], limits)
     add_h7(model, shift_vars, [nurse], {} if drop == "H7" else carry_over, limits)
-    if drop != "H8":
-        add_h8(model, shift_vars, [nurse], requests, leave, week_start)
+    add_h8(model, shift_vars, [nurse], requests, leave, week_start)
     if drop != "H9":
         # For an RN this permits adjacent-full pairs, exactly as the full
         # model's H9 exemption does; for an EN the ban stays absolute.
@@ -550,11 +566,6 @@ def _solo_collision_reason(
         facts.append(f"her fixed day(s) off ({dates}) cannot be moved")
 
     mechanisms: list[str] = []
-    if "H8" in involved:
-        mechanisms.append(
-            "her days off would end up split into separate blocks, and rest "
-            "days must stay together"
-        )
     if "H9" in involved:
         mechanisms.append(
             "her full days would have to fall back-to-back, which is not allowed"

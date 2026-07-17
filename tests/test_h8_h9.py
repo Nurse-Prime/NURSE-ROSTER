@@ -127,6 +127,66 @@ def test_h8_engine_rest_glues_to_leave(base_nurses: list[Nurse]) -> None:
 
 
 # ---------------------------------------------------------------------------
+# H8 forced-split exemption (design 2026-07-17, ruling D1): the engine may
+# open an extra off-block ONLY when the week is otherwise infeasible — the
+# count is minimized in phase A and locked, so it can never fire for
+# convenience (the unpinned test above stays the guard for that). One rest
+# day still gives the legal 36 continuous hours (H7); splits bend comfort,
+# never law.
+# ---------------------------------------------------------------------------
+
+
+def test_tired_rns_week_generates_with_minimal_splits() -> None:
+    """The Onandjokwe class (all RNs on a 5+ streak) now GENERATES: resting
+    Sunday alone resets a streak, so one split frees Monday's RN cover —
+    this exact input was a refusal before the exemption (PR #59 era)."""
+    team = [Nurse(f"RN_{i}", Rank.RN) for i in range(1, 4)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
+    ]
+    result = solve_week(
+        make_input(team, carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6})
+    )
+    assert isinstance(result, RosterOutput)
+    splits = sum(
+        max(0, _off_blocks(schedule) - 1) for schedule in result.grid.values()
+    )
+    # Provably >= 1 (Monday's RN must have rested Sunday, away from her
+    # second rest day); a healthy solve needs no more than 2.
+    assert 1 <= splits <= 2, f"expected a forced minimum of splits, got {splits}"
+
+
+def test_streak_plus_midweek_pin_generates_with_a_split(
+    base_nurses: list[Nurse],
+) -> None:
+    """PR #55's solo-collision refusal (streak 6 + midweek pin) dissolves:
+    the law forces Sunday rest, her pin holds Wednesday, and the second
+    off-block that used to be banned is now the forced split."""
+    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    result = solve_week(
+        make_input(
+            base_nurses,
+            carry_over={"EN_4": 6},
+            requests=[DayOffRequest(nurse_name="EN_4", date=wednesday)],
+        )
+    )
+    assert isinstance(result, RosterOutput)
+    schedule = result.grid["EN_4"]
+    assert schedule[0] == ShiftState.REST  # Sunday rest forced by H7 (law)
+    assert schedule[3] == ShiftState.REST_REQUESTED  # her pin stands (H2)
+
+
+def test_all_streak_six_week_is_still_refused() -> None:
+    """Splits bend comfort, never law: when EVERY nurse enters on a 6-day
+    streak, Sunday itself is unstaffable (H7) and the week stays refused."""
+    team = [Nurse(f"RN_{i}", Rank.RN) for i in range(1, 4)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
+    ]
+    result = solve_week(make_input(team, carry_over={n.name: 6 for n in team}))
+    assert isinstance(result, InfeasibleResult)
+    assert result.failing_day == TEST_WEEK_START  # Sunday, day 0
+
+
+# ---------------------------------------------------------------------------
 # H9 — no back-to-back 7-7 days
 # ---------------------------------------------------------------------------
 

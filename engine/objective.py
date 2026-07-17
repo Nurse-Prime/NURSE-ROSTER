@@ -56,6 +56,12 @@ from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
 _W_FORCED_PAIR: int = 5000
 FORCED_PAIR_WEIGHT = _W_FORCED_PAIR  # exported for engine/solver.py's phase B
 
+# Forced rest splits sit ABOVE forced pairs inside the structural tier
+# (design 2026-07-17, flag F1 approved): rest is closer to the law's spirit
+# than heavy days, so no pair saving may ever buy a split.
+_W_FORCED_SPLIT: int = 50_000
+FORCED_SPLIT_WEIGHT = _W_FORCED_SPLIT  # exported for engine/solver.py's phase B
+
 # Penalty weights — strongest first (see module docstring / spec §5).
 _W_S14_BELOW2: int = 150  # per RN short of 2 in a block ("settle for 2" — heavy)
 _W_S14_BELOW3: int = 25  # per RN short of 3 in a block ("aim for 3" — light)

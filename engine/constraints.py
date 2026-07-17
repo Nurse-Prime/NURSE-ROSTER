@@ -202,19 +202,28 @@ def add_h8(
     requests: list[DayOffRequest],
     leave: list[LeaveEntry],
     week_start: datetime.date,
-) -> None:
-    """H8: each nurse's off days form one consecutive block (spec H8, hard).
+) -> list[cp_model.IntVar]:
+    """H8: each nurse's off days form one consecutive block — split only when forced.
 
     In the model every off day IS the REST state (H2 forces REST on D(r)/leave
     cells; the requested/leave distinction is re-applied at extraction), so the
     rule is a cap on the number of REST-blocks. The cap honours the nurse's own
     pins: the engine may never create MORE off-blocks than her D(r)+leave days
     already form (her split request stands; the engine adds no new split). With
-    no pins the cap is one block. Hard on purpose — a weighted preference decays
-    when the solver hits its time limit on a slow host; a constraint cannot.
+    no pins the cap is one block.
+
+    Forced-split exemption (design 2026-07-17, ruling D1): each nurse carries a
+    split IntVar that widens her cap, and the solver's phase A minimizes total
+    splits lexicographically above RN adjacent-full pairs, locking the optimum
+    as a phase-B bound — so an extra off-block exists only when the week has no
+    legal arrangement without it, no matter when a slow host stops the search
+    (the same decay-proofing as H9's forced-pairs exemption). One rest day
+    still gives the legal 36 continuous hours (spec H7): a split bends our
+    comfort rule, never the Labour Act.
     """
     pins = pinned_cells(requests, leave, nurses, week_start)
 
+    split_vars: list[cp_model.IntVar] = []
     for n_idx, nurse in enumerate(nurses):
         # Number of blocks the nurse's own pinned days form (a compile-time
         # constant): count pinned days whose previous day is not pinned.
@@ -224,7 +233,8 @@ def add_h8(
 
         # starts[d] = 1 when day d is a rest that begins a new block. Only a
         # lower bound is needed: a real transition forces the bool to 1, and a
-        # spurious 1 could only ever tighten the cap, which search relaxes away.
+        # spurious 1 could only ever tighten the cap; minimization and the
+        # phase-B bound drive spurious 1s to 0 (same trick as H9's pairs).
         starts: list[cp_model.LinearExprT] = [shift_vars[n_idx][0][ShiftState.REST]]
         for d in range(1, NUM_DAYS):
             start = model.new_bool_var(f"h8_start_n{n_idx}_d{d}")
@@ -235,7 +245,10 @@ def add_h8(
             )
             starts.append(start)
 
-        model.add(cp_model.LinearExpr.sum(starts) <= allowance)
+        split = model.new_int_var(0, NUM_DAYS, f"h8_split_n{n_idx}")
+        model.add(cp_model.LinearExpr.sum(starts) <= allowance + split)
+        split_vars.append(split)
+    return split_vars
 
 
 def add_h9(
