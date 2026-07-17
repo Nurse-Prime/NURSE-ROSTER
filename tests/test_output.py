@@ -221,3 +221,54 @@ def test_ending_streak_zero_when_resting_saturday(base_nurses: list[Nurse]) -> N
     assert isinstance(result, RosterOutput)
     assert result.grid["EN_1"][6].is_working is False
     assert result.ending_streak["EN_1"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Forced-split warnings (design 2026-07-17, ruling D1): every engine-created
+# rest split is a named, durable fact — derivable from the grid alone, so the
+# web's view-time recompute shows it with no extra inputs.
+# ---------------------------------------------------------------------------
+
+
+def test_forced_split_rest_is_warned_by_name() -> None:
+    """The tired-RNs week solves via a forced split; the split nurse must be
+    named, with the reassurance that a single rest day is still legal."""
+    team = [Nurse(f"RN_{i}", Rank.RN) for i in range(1, 4)] + [
+        Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
+    ]
+    result = solve_week(
+        make_input(team, carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6})
+    )
+    assert isinstance(result, RosterOutput)
+    split_warnings = [w for w in result.warnings if "split" in w]
+    assert split_warnings, f"no split warning in: {result.warnings}"
+    # The warned name belongs to a nurse whose grid really is split.
+    warned_nurse = split_warnings[0].split(":")[0]
+    schedule = result.grid[warned_nurse]
+    off = [s in (ShiftState.REST, ShiftState.REST_REQUESTED) for s in schedule]
+    blocks = sum(1 for d, o in enumerate(off) if o and (d == 0 or not off[d - 1]))
+    assert blocks > 1
+    assert "36" in split_warnings[0]  # the legal reassurance is part of the fact
+
+
+def test_a_nurses_own_split_request_is_not_warned(valid_input: RosterInput) -> None:
+    """Split D(r) pins are the nurse's own choice (H2 wins) — never warned."""
+    sunday = TEST_WEEK_START
+    wednesday = TEST_WEEK_START + datetime.timedelta(days=3)
+    result = solve_week(
+        make_input(
+            valid_input.nurses,
+            requests=[
+                DayOffRequest(nurse_name="EN_1", date=sunday),
+                DayOffRequest(nurse_name="EN_1", date=wednesday),
+            ],
+        )
+    )
+    assert isinstance(result, RosterOutput)
+    assert not any("split" in w for w in result.warnings), result.warnings
+
+
+def test_unforced_week_has_no_split_warning(valid_input: RosterInput) -> None:
+    result = solve_week(valid_input)
+    assert isinstance(result, RosterOutput)
+    assert not any("split" in w for w in result.warnings), result.warnings

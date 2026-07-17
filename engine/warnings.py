@@ -96,12 +96,52 @@ def generate_warnings(
     """
     warnings: list[str] = []
     _warn_floor_blocks(warnings, coverage)
+    _warn_split_rest(warnings, grid, srn_name)
     _warn_full_pairs(warnings, grid, rn_names, prev_saturday_full or {})
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
     _warn_fairness(warnings, grid, srn_name)
     return warnings
+
+
+def _warn_split_rest(
+    warnings: list[str],
+    grid: dict[str, list[ShiftState]],
+    srn_name: str,
+) -> None:
+    """Name every engine-created rest split (H8 forced-split exemption,
+    design 2026-07-17).
+
+    Derivable from the grid alone: the stored states distinguish engine rest
+    (REST) from the nurse's own pins (REST_REQUESTED, LEAVE), so a split is
+    simply more off-blocks than her pins already form — exactly the allowance
+    ``add_h8`` enforces. Phase A proves the count minimal, so each warning is
+    a fact the in-charge must see: this nurse's rest is split because no other
+    legal arrangement of the week existed. Her OWN split requests are her
+    choice (H2 wins) and are never warned. The SRN's fixed Sun/Sat rest is
+    not a decision and is skipped.
+    """
+    off_states = (ShiftState.REST, ShiftState.REST_REQUESTED, ShiftState.LEAVE)
+    pin_states = (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
+    for name in sorted(grid):
+        if name == srn_name:
+            continue
+        schedule = grid[name]
+        off = [s in off_states for s in schedule]
+        pinned = [s in pin_states for s in schedule]
+        off_blocks = sum(1 for d, o in enumerate(off) if o and (d == 0 or not off[d - 1]))
+        pin_blocks = sum(
+            1 for d, p in enumerate(pinned) if p and (d == 0 or not pinned[d - 1])
+        )
+        if off_blocks <= max(1, pin_blocks):
+            continue
+        days = ", ".join(_DAY_NAMES[d] for d, o in enumerate(off) if o)
+        warnings.append(
+            f"{name}: rest days are split this week ({days}) — the only way "
+            "to staff this week legally; each single rest day still gives "
+            "the legal 36 continuous hours of rest"
+        )
 
 
 def _warn_floor_blocks(
