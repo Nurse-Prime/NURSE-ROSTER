@@ -62,6 +62,9 @@ _ALLOWED_EXTRA_FIELDS = frozenset(
         "best_bound",  # solve: phase-B proven lower bound (gap = search health)
         "solve_ms",  # solve: total search wall-clock, milliseconds
         "team_size",  # solve: how many nurses were rostered (a count, no names)
+        "failing_constraint",  # infeasible: which rule refused (H3/H4/unknown)
+        "reason_key",  # infeasible: machine-readable refusal kind
+        "failing_day",  # infeasible: ISO date of the first failing day, if known
     }
 )
 
@@ -212,5 +215,50 @@ def log_solve(
             "best_bound": best_bound,
             "solve_ms": round(wall_time_s * 1000),
             "team_size": team_size,
+        },
+    )
+
+
+def log_infeasible(
+    *,
+    facility_id: int,
+    week: str,
+    failing_constraint: str,
+    reason_key: str,
+    failing_day: str | None,
+) -> None:
+    """Emit one structured line per refused week (§8).
+
+    Refusals were invisible in production — log_solve only fires on success,
+    so the first external refusal (2026-07-16) arrived as a screenshot, not a
+    log line. Identifiers and rule codes only; the reason *text* names nurses
+    and is deliberately not even a parameter here.
+    """
+    logger.info(
+        "infeasible",
+        extra={
+            "event": "infeasible",
+            "facility_id": facility_id,
+            "week": week,
+            "failing_constraint": failing_constraint,
+            "reason_key": reason_key,
+            "failing_day": failing_day,
+        },
+    )
+
+
+def log_solve_timeout(*, facility_id: int, week: str) -> None:
+    """Emit one structured line when the solver ran out of time (§8).
+
+    Distinct from ``infeasible``: a timeout proves nothing about the week
+    (engine trust guarantee), but a host that times out repeatedly is decaying
+    and must be visible without a user report.
+    """
+    logger.info(
+        "solve_timeout",
+        extra={
+            "event": "solve_timeout",
+            "facility_id": facility_id,
+            "week": week,
         },
     )

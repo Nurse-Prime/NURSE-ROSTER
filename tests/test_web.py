@@ -24,11 +24,13 @@ import web
 from app import cli, service, store
 from engine import (
     DayOffRequest,
+    InfeasibleResult,
     LeaveType,
     Nurse,
     Rank,
     RosterOutput,
     ShiftState,
+    SolverTimedOut,
     SolveStats,
 )
 from tests.conftest import OWNER
@@ -2219,4 +2221,67 @@ def test_generate_logs_the_solve_stats(
     assert line["objective"] == 1936
     assert line["best_bound"] == 1395
     assert line["team_size"] == 1
+    assert line["week"] == _SUNDAY
+
+
+def test_generate_logs_a_refused_week(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A refusal leaves one structured "infeasible" line (§8): the first
+    external refusal (2026-07-16) arrived as a screenshot because only
+    successful solves were logged. Rule codes and identifiers only — never
+    the reason text, which names nurses."""
+    canned = InfeasibleResult(
+        reason="No Registered Nurse can work on Monday: RN_1 …",
+        failing_constraint="H3",
+        failing_day=datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=1),
+        reason_key="no_rn_on_day_carry",
+        reason_params={"nurses": ["RN_1"]},
+    )
+    monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
+
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    logging_config.logger.addHandler(handler)
+    try:
+        resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+    finally:
+        logging_config.logger.removeHandler(handler)
+
+    assert resp.status_code == 200
+    [refusal] = [r for r in records if r.getMessage() == "infeasible"]
+    line = json.loads(logging_config.JsonFormatter().format(refusal))
+    assert line["failing_constraint"] == "H3"
+    assert line["reason_key"] == "no_rn_on_day_carry"
+    assert line["week"] == _SUNDAY
+    assert "RN_1" not in json.dumps(line)  # identifiers, never names
+
+
+def test_generate_logs_a_solver_timeout(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A timeout re-shows the form (not a refusal) AND leaves a structured
+    line — a host that times out repeatedly is decaying and must be visible
+    without a user report (§8)."""
+
+    def _boom(*a: object, **k: object) -> RosterOutput:
+        raise SolverTimedOut("ran out of time")
+
+    monkeypatch.setattr(service, "generate_week", _boom)
+
+    records: list[logging.LogRecord] = []
+    handler = logging.Handler()
+    handler.emit = records.append  # type: ignore[method-assign]
+    logging_config.logger.addHandler(handler)
+    try:
+        resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+    finally:
+        logging_config.logger.removeHandler(handler)
+
+    assert resp.status_code == 200
+    assert b"ran out of time" in resp.data  # the nurse still sees the message
+    [timeout] = [r for r in records if r.getMessage() == "solve_timeout"]
+    line = json.loads(logging_config.JsonFormatter().format(timeout))
+    assert line["event"] == "solve_timeout"
     assert line["week"] == _SUNDAY
