@@ -266,38 +266,35 @@ def _diagnose_infeasibility(
     (see _solo_collision_refusal); then the honest generic fallback.
     """
     pinned = pinned_cells(requests, leave, nurses, week_start).all
+    pinned_names = {name for name, _ in pinned}
 
     for d in range(NUM_DAYS):
         date = week_start + datetime.timedelta(days=d)
 
+        carry_blocked = {
+            n.name
+            for n in nurses
+            if (n.name, d) not in pinned
+            and _carry_forces_rest(
+                n.name, d, carry_over, limits, has_pins=n.name in pinned_names
+            )
+        }
         available = [
             n
             for n in nurses
-            if (n.name, d) not in pinned
-            and not _carry_forces_rest(n.name, d, carry_over, limits)
+            if (n.name, d) not in pinned and n.name not in carry_blocked
         ]
         available_rns = [n for n in available if n.rank == Rank.RN]
 
         if len(available_rns) == 0:
-            return InfeasibleResult(
-                reason=(
-                    f"No RN can work on {date.strftime('%A %d %b %Y')} — "
-                    "H3 (RN presence in every block) cannot be met. "
-                    "Check RN leave, D(r) requests, and carry-over on this day."
-                ),
-                failing_constraint="H3",
-                failing_day=date,
+            blocked_rns = sorted(
+                n.name for n in nurses if n.rank == Rank.RN and n.name in carry_blocked
             )
+            return _no_rn_refusal(date, blocked_rns)
 
         if len(available) < limits.coverage_floor:
-            return InfeasibleResult(
-                reason=(
-                    f"Only {len(available)} nurse(s) available on "
-                    f"{date.strftime('%A %d %b %Y')}, but coverage floor is "
-                    f"{limits.coverage_floor} — H4 cannot be met."
-                ),
-                failing_constraint="H4",
-                failing_day=date,
+            return _floor_refusal(
+                date, len(available), limits.coverage_floor, sorted(carry_blocked)
             )
 
     solo = _solo_collision_refusal(
@@ -308,16 +305,102 @@ def _diagnose_infeasibility(
 
     # Whatever remains is a genuine team-level arrangement collision the
     # layers above cannot pin down — stay honest rather than guess a culprit.
+    return _generic_refusal()
+
+
+def _no_rn_refusal(date: datetime.date, blocked_rns: list[str]) -> InfeasibleResult:
+    """A day no Registered Nurse can work — named plainly, tired RNs first.
+
+    No spec codes in the prose (first-external-user finding, 2026-07-16):
+    ``failing_constraint`` carries the machine code; the sentence speaks the
+    in-charge's language and says what to do next.
+    """
+    day = date.strftime("%A %d %b %Y")
+    if blocked_rns:
+        names = ", ".join(blocked_rns)
+        return InfeasibleResult(
+            reason=(
+                f"No Registered Nurse can work on {day}: {names} came into "
+                "this week on a run of 5 or more days in a row, so the rest "
+                "rules (at most 6 days in a row, and rest days together) "
+                "force them to rest at the start of the week. If those "
+                "last-week duty numbers are wrong, correct them on the team "
+                "page; if they are right, this day needs a Registered Nurse "
+                "from elsewhere."
+            ),
+            failing_constraint="H3",
+            failing_day=date,
+            reason_key="no_rn_on_day_carry",
+            reason_params={"nurses": blocked_rns},
+        )
     return InfeasibleResult(
         reason=(
-            "No schedule satisfies all hard constraints for this week. "
-            "The likely cause is H5 (hours cap too tight for required coverage), "
-            "a complex H7 carry-over interaction, or the consecutive-rest (H8) / "
-            "no-back-to-back-full (H9) rules colliding with coverage on a thin "
-            "week. Check carry-over streaks, hours caps, and leave load."
+            f"No Registered Nurse can work on {day}, and every shift needs "
+            "at least one by law. Check Registered Nurses' leave and "
+            "requested days off for this day."
+        ),
+        failing_constraint="H3",
+        failing_day=date,
+        reason_key="no_rn_on_day",
+        reason_params={},
+    )
+
+
+def _floor_refusal(
+    date: datetime.date, available: int, floor: int, blocked: list[str]
+) -> InfeasibleResult:
+    """A day below the legal staffing floor — tired nurses named when they
+    are what empties it."""
+    day = date.strftime("%A %d %b %Y")
+    if blocked:
+        names = ", ".join(blocked)
+        return InfeasibleResult(
+            reason=(
+                f"Only {available} nurse(s) can work on {day}, but every "
+                f"shift legally needs at least {floor}: {names} came into "
+                "this week on a run of 5 or more days in a row and must "
+                "rest at the start of the week. If those last-week duty "
+                "numbers are wrong, correct them on the team page."
+            ),
+            failing_constraint="H4",
+            failing_day=date,
+            reason_key="floor_short_on_day_carry",
+            reason_params={"available": available, "floor": floor, "nurses": blocked},
+        )
+    return InfeasibleResult(
+        reason=(
+            f"Only {available} nurse(s) can work on {day}, but every shift "
+            f"legally needs at least {floor}. Check leave and requested "
+            "days off for this day."
+        ),
+        failing_constraint="H4",
+        failing_day=date,
+        reason_key="floor_short_on_day",
+        reason_params={"available": available, "floor": floor},
+    )
+
+
+def _generic_refusal() -> InfeasibleResult:
+    """The honest team-level fallback, in the in-charge's language.
+
+    Never blames the hours cap: since hard H10 (spec, 2026-07-14) every week
+    is exactly the standard 40h, so the 60h cap cannot be what failed — the
+    old fallback's "likely H5" line was stale the day H10 shipped.
+    """
+    return InfeasibleResult(
+        reason=(
+            "No legal arrangement exists for this week, even though the "
+            "team's numbers add up. This usually means several nurses' "
+            "last-week duty runs, requested days off, and leave collide "
+            "with the rest rules (at most 6 days in a row; rest days "
+            "together; no back-to-back full days). Check the last-week "
+            "duty numbers on the team page, move a requested day off, or "
+            "escalate to borrow staff."
         ),
         failing_constraint="unknown",
         failing_day=None,
+        reason_key="generic",
+        reason_params={},
     )
 
 
@@ -389,6 +472,13 @@ def _solo_collision_refusal(
         failing_constraint="+".join(involved) if involved else "H10",
         failing_day=None,
         reason=reason,
+        # The story is composed clause-by-clause above, so the web layer shows
+        # this reason as-is (English) rather than re-rendering from params.
+        reason_key="solo_collision",
+        reason_params={
+            "nurse": first_nurse.name,
+            "others": [nurse.name for nurse, _ in stuck[1:]],
+        },
     )
 
 
@@ -495,15 +585,26 @@ def _carry_forces_rest(
     day_idx: int,
     carry_over: dict[str, int],
     limits: LegalLimits,
+    has_pins: bool,
 ) -> bool:
-    """True when carry-over forces this nurse to rest on day_idx (conservative).
+    """True when carry-over provably forces this nurse to rest on day_idx.
 
-    Only guarantees rest on day 0 when carry_over == max_consecutive_days.
-    A nurse with a full streak entering the week cannot legally work Sunday.
-    See spec H7.
+    Two provable claims only (the trust guarantee never rests on a heuristic):
+
+    * Day 0 when streak >= 6: a full streak entering the week cannot legally
+      work Sunday (spec H7). Pin-independent.
+    * Day 1 when streak >= 5 AND she has no pinned day this week — the
+      "Monday trap" (first external refusal, 2026-07-16): with no pins she
+      has exactly two rest days (H10) forming one block (H8). Working Sunday
+      makes 6 straight, so H7 forces Monday rest; resting Sunday pins the
+      block to Sun+Mon (Sunday is the week edge). Either way Monday is rest.
+      Any pin changes her count and block structure, so nothing is claimed
+      then — a pinned collision is the solo probe's job, not the scan's.
     """
     streak = carry_over.get(nurse_name, 0)
-    return day_idx == 0 and streak >= limits.max_consecutive_days
+    if day_idx == 0 and streak >= limits.max_consecutive_days:
+        return True
+    return day_idx == 1 and not has_pins and streak >= limits.max_consecutive_days - 1
 
 
 # ---------------------------------------------------------------------------

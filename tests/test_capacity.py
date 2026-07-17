@@ -98,6 +98,49 @@ def test_precheck_leave_awareness_can_still_refuse() -> None:
     assert result.failing_constraint == "H4"
 
 
+def test_precheck_refusals_carry_reason_keys() -> None:
+    """Each precheck refusal names its kind and the facts the web copy needs
+    (reason_key/reason_params are the i18n handle — engine spec §5 refusals)."""
+    result = precheck_week(_team(1, 2), floor=3, week_start=_WEEK)
+    assert result is not None
+    assert result.reason_key == "team_too_small"
+    assert result.reason_params == {"floor": 3, "min_team": 6, "team_size": 3}
+
+    result = precheck_week(_team(1, 5), floor=3, week_start=_WEEK)
+    assert result is not None
+    assert result.reason_key == "too_few_rns"
+    assert result.reason_params == {"rn_count": 1}
+
+    # 2 RNs but one on full-week leave: RN block-supply 7 < 14 needed.
+    week_leave = [
+        LeaveEntry(
+            nurse_name="RN1",
+            start=_WEEK,
+            end=_WEEK + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+    ]
+    result = precheck_week(_team(2, 5), floor=3, week_start=_WEEK, leave=week_leave)
+    assert result is not None
+    assert result.reason_key == "rn_supply_short"
+    assert result.reason_params == {"rn_supply": 7}
+
+    # RN supply fine, total supply crushed by leave: 21 of 42 slots.
+    en_leave = [
+        LeaveEntry(
+            nurse_name=name,
+            start=_WEEK,
+            end=_WEEK + datetime.timedelta(days=6),
+            leave_type=LeaveType.ANNUAL,
+        )
+        for name in ("EN0", "EN1", "EN2")
+    ]
+    result = precheck_week(_team(3, 3), floor=3, week_start=_WEEK, leave=en_leave)
+    assert result is not None
+    assert result.reason_key == "supply_short"
+    assert result.reason_params == {"supply": 21, "required": 42, "floor": 3}
+
+
 def test_precheck_requests_and_leave_on_the_same_day_count_once() -> None:
     team = _team(2, 4)
     day = _WEEK + datetime.timedelta(days=2)

@@ -72,6 +72,12 @@ def precheck_week(
             ),
             failing_constraint="H4",
             failing_day=None,
+            reason_key="team_too_small",
+            reason_params={
+                "floor": floor,
+                "min_team": min_team,
+                "team_size": len(floor_nurses),
+            },
         )
 
     def presences(nurse: Nurse) -> int:
@@ -87,6 +93,8 @@ def precheck_week(
             ),
             failing_constraint="H3",
             failing_day=None,
+            reason_key="too_few_rns",
+            reason_params={"rn_count": len(rns)},
         )
     rn_supply = sum(presences(n) for n in rns)
     if rn_supply < _BLOCKS_PER_WEEK:
@@ -98,6 +106,8 @@ def precheck_week(
             ),
             failing_constraint="H3",
             failing_day=None,
+            reason_key="rn_supply_short",
+            reason_params={"rn_supply": rn_supply},
         )
     supply = sum(presences(n) for n in floor_nurses)
     required = floor * _BLOCKS_PER_WEEK
@@ -110,6 +120,8 @@ def precheck_week(
             ),
             failing_constraint="H4",
             failing_day=None,
+            reason_key="supply_short",
+            reason_params={"supply": supply, "required": required, "floor": floor},
         )
     return None
 

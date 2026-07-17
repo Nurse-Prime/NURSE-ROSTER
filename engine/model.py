@@ -248,14 +248,42 @@ class RosterOutput:
         }
 
 
+# The machine-readable refusal vocabulary. The web layer translates these keys
+# (EN/AF); the engine's own ``reason`` stays the English fallback, so the two
+# layers can never disagree about *which* refusal happened, only phrase it.
+REASON_KEYS: frozenset[str] = frozenset(
+    {
+        "team_too_small",  # precheck: fewer than 2 x floor nurses
+        "too_few_rns",  # precheck: fewer than 2 RNs on the floor
+        "rn_supply_short",  # precheck: RN block-supply < 14 after leave
+        "supply_short",  # precheck: total block-supply < floor x 14
+        "no_rn_on_day",  # scan: a day where no RN can work (pins/leave)
+        "no_rn_on_day_carry",  # scan: ... because of carry-over streaks
+        "floor_short_on_day",  # scan: a day below the staffing floor
+        "floor_short_on_day_carry",  # scan: ... because of carry-over streaks
+        "solo_collision",  # one nurse's own rules collide (probe)
+        "generic",  # honest team-level fallback
+    }
+)
+
+
 @dataclass(frozen=True)
 class InfeasibleResult:
     """Returned when no roster can satisfy all hard constraints.
 
     The engine never silently emits a broken roster — it returns this instead.
     reason is a plain-language message suitable for showing to the nurse-in-charge.
+    reason_key/reason_params are the same refusal as machine-readable facts, so
+    the web layer can re-render it in the reader's language (reason stays the
+    English fallback).
     """
 
     reason: str
     failing_constraint: str  # e.g. "H3", "H4" — references the spec directly
     failing_day: datetime.date | None  # first day where the constraint fails, if known
+    reason_key: str = "generic"  # one of REASON_KEYS — the web layer's i18n handle
+    reason_params: dict[str, object] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        if self.reason_key not in REASON_KEYS:
+            raise ValueError(f"Unknown reason_key: {self.reason_key!r}")

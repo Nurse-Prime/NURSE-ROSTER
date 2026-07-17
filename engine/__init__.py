@@ -8,6 +8,7 @@ breaking anything outside this package.
 from engine.capacity import TeamSummary, team_summary
 from engine.config import STATUTORY_LIMITS, LegalLimits
 from engine.model import (
+    REASON_KEYS,
     BlockCoverage,
     DayOffRequest,
     InfeasibleResult,
@@ -27,6 +28,7 @@ from engine.validation import InvalidRosterInput, validate_input
 from engine.warnings import coverage_summary, generate_warnings
 
 __all__ = [
+    "REASON_KEYS",
     "STATUTORY_LIMITS",
     "BlockCoverage",
     "DayOffRequest",
