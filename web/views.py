@@ -579,6 +579,14 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
             facility=fac,
             week=week,
             result=result,
+            # The engine's reason is English-only (it is UI-agnostic); known
+            # reason_keys re-render in the reader's language here (spec §5).
+            reason_text=i18n.infeasible_reason(result, g.lang),
+            failing_day_text=(
+                i18n.format_day(result.failing_day, g.lang)
+                if result.failing_day is not None
+                else None
+            ),
             off_values=off_values,
         )
 
