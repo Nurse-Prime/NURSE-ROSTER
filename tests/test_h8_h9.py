@@ -143,13 +143,9 @@ def test_tired_rns_week_generates_with_minimal_splits() -> None:
     team = [Nurse(f"RN_{i}", Rank.RN) for i in range(1, 4)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
     ]
-    result = solve_week(
-        make_input(team, carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6})
-    )
+    result = solve_week(make_input(team, carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6}))
     assert isinstance(result, RosterOutput)
-    splits = sum(
-        max(0, _off_blocks(schedule) - 1) for schedule in result.grid.values()
-    )
+    splits = sum(max(0, _off_blocks(schedule) - 1) for schedule in result.grid.values())
     # Provably >= 1 (Monday's RN must have rested Sunday, away from her
     # second rest day); a healthy solve needs no more than 2.
     assert 1 <= splits <= 2, f"expected a forced minimum of splits, got {splits}"

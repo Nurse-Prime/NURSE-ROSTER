@@ -130,7 +130,9 @@ def _warn_split_rest(
         schedule = grid[name]
         off = [s in off_states for s in schedule]
         pinned = [s in pin_states for s in schedule]
-        off_blocks = sum(1 for d, o in enumerate(off) if o and (d == 0 or not off[d - 1]))
+        off_blocks = sum(
+            1 for d, o in enumerate(off) if o and (d == 0 or not off[d - 1])
+        )
         pin_blocks = sum(
             1 for d, p in enumerate(pinned) if p and (d == 0 or not pinned[d - 1])
         )

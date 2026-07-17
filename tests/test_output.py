@@ -236,9 +236,7 @@ def test_forced_split_rest_is_warned_by_name() -> None:
     team = [Nurse(f"RN_{i}", Rank.RN) for i in range(1, 4)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
     ]
-    result = solve_week(
-        make_input(team, carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6})
-    )
+    result = solve_week(make_input(team, carry_over={"RN_1": 5, "RN_2": 5, "RN_3": 6}))
     assert isinstance(result, RosterOutput)
     split_warnings = [w for w in result.warnings if "split" in w]
     assert split_warnings, f"no split warning in: {result.warnings}"
