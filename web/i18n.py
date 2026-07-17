@@ -16,6 +16,13 @@ be translated — rank codes (SRN/RN/EN), shift codes (7-7, D(r)), the 4-7 tag �
 deliberately has no key.
 """
 
+import datetime
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    # Type-only: this module stays runtime-dependency-free (engine included).
+    from engine.model import InfeasibleResult
+
 DEFAULT_LANG = "en"
 # Display name of each supported language, shown in the language toggle.
 LANGUAGES: dict[str, str] = {"en": "English", "af": "Afrikaans"}
@@ -762,6 +769,143 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Nothing was saved — your team and other weeks are untouched.",
         "af": "Niks is gestoor nie — jou span en ander weke is onaangeraak.",
     },
+    # --- refusal reasons (engine reason_key -> nurse-facing copy) ---
+    # EN mirrors the engine's own reason for the same key (the engine string is
+    # the fallback, so the pair must tell the same story); AF is a draft for
+    # owner review like the rest of this file. {day} is pre-formatted by
+    # infeasible_reason(); solo_collision has no entry on purpose — its story
+    # is composed clause-by-clause in the engine and falls back to English.
+    "infeasible.reason.team_too_small": {
+        "en": (
+            "A ward legally needs at least {floor} staff on every shift, "
+            "morning and afternoon — that takes a team of at least {min_team} "
+            "nurses on standard weeks. This unit has {team_size}. "
+            "Understaffing is an HR problem the roster cannot absorb: "
+            "escalate to your matron."
+        ),
+        "af": (  # review
+            "'n Saal benodig regtens minstens {floor} personeellede op elke "
+            "skof, oggend en middag — dit verg 'n span van minstens "
+            "{min_team} verpleegkundiges in standaardweke. Hierdie eenheid "
+            "het {team_size}. Onderbemanning is 'n MH-probleem wat die "
+            "rooster nie kan opvang nie: eskaleer na jou matrone."
+        ),
+    },
+    "infeasible.reason.too_few_rns": {
+        "en": (
+            "Every shift legally needs a Registered Nurse, morning and "
+            "afternoon — covering all 14 shift-blocks takes at least 2 RNs. "
+            "This team has {rn_count}."
+        ),
+        "af": (  # review
+            "Elke skof benodig regtens 'n Geregistreerde Verpleegkundige "
+            "(RN), oggend en middag — om al 14 skofblokke te dek verg "
+            "minstens 2 RN's. Hierdie span het {rn_count}."
+        ),
+    },
+    "infeasible.reason.rn_supply_short": {
+        "en": (
+            "After this week's leave, the RNs can cover only {rn_supply} of "
+            "the 14 shift-blocks that each need a Registered Nurse. The week "
+            "cannot be staffed legally without another RN."
+        ),
+        "af": (  # review
+            "Ná hierdie week se verlof kan die RN's slegs {rn_supply} van "
+            "die 14 skofblokke dek wat elk 'n Geregistreerde Verpleegkundige "
+            "benodig. Die week kan nie wettig beman word sonder nog 'n RN nie."
+        ),
+    },
+    "infeasible.reason.supply_short": {
+        "en": (
+            "Too much leave this week: the team can staff {supply} of the "
+            "{required} shift-slots the legal minimum of {floor} per shift "
+            "requires. Escalate: borrow staff or refer."
+        ),
+        "af": (  # review
+            "Te veel verlof hierdie week: die span kan {supply} van die "
+            "{required} skofplekke beman wat die wetlike minimum van {floor} "
+            "per skof vereis. Eskaleer: leen personeel of verwys."
+        ),
+    },
+    "infeasible.reason.no_rn_on_day": {
+        "en": (
+            "No Registered Nurse can work on {day}, and every shift needs at "
+            "least one by law. Check Registered Nurses' leave and requested "
+            "days off for this day."
+        ),
+        "af": (  # review
+            "Geen Geregistreerde Verpleegkundige kan op {day} werk nie, en "
+            "elke skof benodig regtens minstens een. Kontroleer Geregistreerde "
+            "Verpleegkundiges se verlof en aangevraagde afdae vir hierdie dag."
+        ),
+    },
+    "infeasible.reason.no_rn_on_day_carry": {
+        "en": (
+            "No Registered Nurse can work on {day}: {nurses} came into this "
+            "week on a run of 5 or more days in a row, so the rest rules (at "
+            "most 6 days in a row, and rest days together) force them to rest "
+            "at the start of the week. If those last-week duty numbers are "
+            "wrong, correct them on the team page; if they are right, this "
+            "day needs a Registered Nurse from elsewhere."
+        ),
+        "af": (  # review
+            "Geen Geregistreerde Verpleegkundige kan op {day} werk nie: "
+            "{nurses} het hierdie week begin met 'n reeks van 5 of meer dae "
+            "aaneen, en die rusreëls (hoogstens 6 dae aaneen, en rusdae "
+            "bymekaar) dwing hulle om aan die begin van die week te rus. As "
+            "daardie verlede-week-diensgetalle verkeerd is, stel dit reg op "
+            "die spanblad; as hulle reg is, benodig hierdie dag 'n "
+            "Geregistreerde Verpleegkundige van elders."
+        ),
+    },
+    "infeasible.reason.floor_short_on_day": {
+        "en": (
+            "Only {available} nurse(s) can work on {day}, but every shift "
+            "legally needs at least {floor}. Check leave and requested days "
+            "off for this day."
+        ),
+        "af": (  # review
+            "Slegs {available} verpleegkundige(s) kan op {day} werk, maar "
+            "elke skof benodig regtens minstens {floor}. Kontroleer verlof "
+            "en aangevraagde afdae vir hierdie dag."
+        ),
+    },
+    "infeasible.reason.floor_short_on_day_carry": {
+        "en": (
+            "Only {available} nurse(s) can work on {day}, but every shift "
+            "legally needs at least {floor}: {nurses} came into this week on "
+            "a run of 5 or more days in a row and must rest at the start of "
+            "the week. If those last-week duty numbers are wrong, correct "
+            "them on the team page."
+        ),
+        "af": (  # review
+            "Slegs {available} verpleegkundige(s) kan op {day} werk, maar "
+            "elke skof benodig regtens minstens {floor}: {nurses} het hierdie "
+            "week begin met 'n reeks van 5 of meer dae aaneen en moet aan die "
+            "begin van die week rus. As daardie verlede-week-diensgetalle "
+            "verkeerd is, stel dit reg op die spanblad."
+        ),
+    },
+    "infeasible.reason.generic": {
+        "en": (
+            "No legal arrangement exists for this week, even though the "
+            "team's numbers add up. This usually means several nurses' "
+            "last-week duty runs, requested days off, and leave collide with "
+            "the rest rules (at most 6 days in a row; rest days together; no "
+            "back-to-back full days). Check the last-week duty numbers on "
+            "the team page, move a requested day off, or escalate to borrow "
+            "staff."
+        ),
+        "af": (  # review
+            "Geen wettige indeling bestaan vir hierdie week nie, al klop die "
+            "span se getalle. Dit beteken gewoonlik dat verskeie "
+            "verpleegkundiges se verlede-week-diensreekse, aangevraagde afdae "
+            "en verlof bots met die rusreëls (hoogstens 6 dae aaneen; rusdae "
+            "bymekaar; geen opeenvolgende voldae nie). Kontroleer die "
+            "verlede-week-diensgetalle op die spanblad, skuif 'n aangevraagde "
+            "afdag, of eskaleer om personeel te leen."
+        ),
+    },
     "action.go_back": {"en": "Go back and adjust", "af": "Gaan terug en pas aan"},
     # --- roster grid ---
     "col.nurse": {"en": "Nurse", "af": "Verpleegkundige"},
@@ -1199,3 +1343,40 @@ def translate(key: str, lang: str) -> str:
 def day_names(lang: str) -> tuple[str, ...]:
     """The seven short day names (Sun–Sat) for a language, English as fallback."""
     return _DAY_NAMES.get(lang, _DAY_NAMES[DEFAULT_LANG])
+
+
+def format_day(date: datetime.date, lang: str) -> str:
+    """A date with its day name in the reader's language.
+
+    Month abbreviations stay English strftime for now — that is the app-wide
+    date convention (every template's strftime); localising months is a
+    separate, whole-app decision.
+    """
+    # weekday() is Monday-first; the roster grid (and _DAY_NAMES) is Sun-first.
+    day_name = day_names(lang)[(date.weekday() + 1) % 7]
+    return f"{day_name} {date.strftime('%d %b %Y')}"
+
+
+def infeasible_reason(result: "InfeasibleResult", lang: str) -> str:
+    """The refusal reason in the reader's language, engine English as fallback.
+
+    The engine composes ``reason`` in English only (it is UI-agnostic); this
+    re-renders known ``reason_key``s from the catalog. Any gap — a key without
+    an entry (solo_collision, by design), or a params mismatch — falls back to
+    the engine string, so the nurse always gets a reason (checklist §7: no
+    operation fails silently).
+    """
+    entry = _CATALOG.get(f"infeasible.reason.{result.reason_key}")
+    template = (entry.get(lang) or entry.get(DEFAULT_LANG)) if entry else None
+    if template is None:
+        return result.reason
+    params = dict(result.reason_params)
+    nurses = params.get("nurses")
+    if isinstance(nurses, list):
+        params["nurses"] = ", ".join(str(n) for n in nurses)
+    if result.failing_day is not None:
+        params["day"] = format_day(result.failing_day, lang)
+    try:
+        return template.format(**params)
+    except (KeyError, IndexError):
+        return result.reason
