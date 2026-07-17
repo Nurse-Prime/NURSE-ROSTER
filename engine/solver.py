@@ -53,10 +53,10 @@ _PHASE_A_FRACTION = 0.5
 # whole budget still leaves the warm start a chance to be accepted.
 _PHASE_B_MIN_SECONDS = 1.0
 
-# Phase A's exact lexicographic weight: splits dominate pairs as long as this
-# exceeds any achievable pair sum (7 pair vars per RN — safe far beyond any
-# real ward size; see add_h8/add_h9).
-_SPLIT_LEX_WEIGHT = 10_000
+# Phase A0 (split count alone) budget share. Proves 0 almost instantly on any
+# week staffable without splits — the slice exists only so a pathological
+# model can never eat phase A/B's time.
+_PHASE_A0_FRACTION = 0.25
 
 
 class SolverTimedOut(RuntimeError):
@@ -154,15 +154,17 @@ def solve_week(
     splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
 
-    # --- Phase A: exemption counts only. Splits ≫ pairs exactly: the weight
-    # exceeds any possible pair sum (≤ 7 vars per RN), so minimising the
-    # combo IS the lexicographic order. Measured ~0.1s single-worker at real
-    # ward size, so half the budget is generous; the remainder goes to phase B.
-    model.minimize(splits_expr * _SPLIT_LEX_WEIGHT + pairs_expr)
-    solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
-    status_a = solver_a.solve(model)
+    # --- Phase A0: minimal split count alone (design 2026-07-17). On any week
+    # staffable without splits this proves 0 in well under a second and pins
+    # the split vars away, so phase A below then searches with EXACTLY the
+    # pre-exemption objective — the exemption costs normal weeks nothing, in
+    # result or in search trajectory. Only a genuinely-forced week carries a
+    # nonzero bound forward. A true lexicographic tier, no big-M weights.
+    model.minimize(splits_expr)
+    solver_a0 = _make_solver(time_limit_s * _PHASE_A0_FRACTION, num_workers)
+    status_a0 = solver_a0.solve(model)
 
-    if status_a == cp_model.INFEASIBLE:
+    if status_a0 == cp_model.INFEASIBLE:
         return _diagnose_infeasibility(
             nurses,
             roster_input.requests,
@@ -175,6 +177,29 @@ def solve_week(
 
     # UNKNOWN: the time limit hit before the week was proven solvable or impossible.
     # Never report "infeasible" here — we have not shown the week is impossible.
+    if status_a0 == cp_model.UNKNOWN:
+        raise SolverTimedOut(
+            f"No roster found within {time_limit_s:.0f}s, and the week "
+            "was not proven impossible — it may be solvable. Try again or simplify."
+        )
+
+    if status_a0 not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+        raise RuntimeError(
+            f"Solver returned an unexpected status: {solver_a0.status_name(status_a0)}"
+        )
+
+    # Lock the proven split minimum (FEASIBLE locks the incumbent — phase B
+    # may still reduce it, and the quality note says the proof was cut short).
+    model.add(splits_expr <= round(solver_a0.objective_value))
+
+    # --- Phase A: RN pair count only — the pre-exemption objective, verbatim.
+    # Measured ~0.1s single-worker at real ward size, so half the budget is
+    # generous; the remainder goes to phase B.
+    model.minimize(pairs_expr)
+    solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
+    status_a = solver_a.solve(model)
+
     if status_a == cp_model.UNKNOWN:
         raise SolverTimedOut(
             f"No roster found within {time_limit_s:.0f}s, and the week "
@@ -182,17 +207,18 @@ def solve_week(
         )
 
     if status_a not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+        # Phase A0 already produced a roster satisfying every constraint here
+        # (its own solution respects the split bound it set), so INFEASIBLE —
+        # or anything else — is a model-building bug, never user error.
         raise RuntimeError(
             f"Solver returned an unexpected status: {solver_a.status_name(status_a)}"
         )
 
-    # --- Phase B: full objective, with the split and RN-pair counts locked
-    # so each can improve but never regress, warm-started from phase A's
-    # roster so the first incumbent already has the fewest possible of both.
-    # Stopping early costs polish only.
-    model.add(splits_expr <= round(solver_a.value(splits_expr)))
-    model.add(pairs_expr <= round(solver_a.value(pairs_expr)))
+    # --- Phase B: full objective, with the split count (locked after phase
+    # A0) and the RN-pair count locked so each can improve but never regress,
+    # warm-started from phase A's roster so the first incumbent already has
+    # the fewest possible of both. Stopping early costs polish only.
+    model.add(pairs_expr <= round(solver_a.objective_value))
     for n_idx in range(len(nurses)):
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():
@@ -203,36 +229,60 @@ def solve_week(
         + cp_model.LinearExpr.sum(arrangement)
     )
 
-    remaining = max(time_limit_s - solver_a.wall_time, _PHASE_B_MIN_SECONDS)
+    remaining = max(
+        time_limit_s - solver_a0.wall_time - solver_a.wall_time,
+        _PHASE_B_MIN_SECONDS,
+    )
     solver_b = _make_solver(remaining, num_workers)
     status_b = solver_b.solve(model)
+
+    # The quality note treats a cut-short structural proof the same whichever
+    # tier it happened in (splits at A0, pairs at A) — the stats keep phase
+    # A's true status for the log line.
+    note_status_a = status_a if status_a0 == cp_model.OPTIMAL else cp_model.FEASIBLE
+    wall_time = solver_a0.wall_time + solver_a.wall_time + solver_b.wall_time
 
     if status_b in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         stats = SolveStats(
             phase_a_status=solver_a.status_name(status_a),
             phase_b_status=solver_b.status_name(status_b),
-            wall_time_s=solver_a.wall_time + solver_b.wall_time,
+            wall_time_s=wall_time,
             objective=round(solver_b.objective_value),
             best_bound=round(solver_b.best_objective_bound),
         )
         return _extract_solution(
-            solver_b, shift_vars, nurses, srn, roster_input, status_a, status_b, stats
+            solver_b,
+            shift_vars,
+            nurses,
+            srn,
+            roster_input,
+            note_status_a,
+            status_b,
+            stats,
         )
 
     if status_b == cp_model.UNKNOWN:
         # Phase B ran out of time before even accepting its warm start — fall
-        # back to phase A's roster: provably legal, RN pair count optimal,
-        # arrangement unpolished. Never discard a legal roster for lack of
-        # polish. Phase B produced no solution, so it has no objective/bound.
+        # back to phase A's roster: provably legal, split and RN pair counts
+        # at their locked minima, arrangement unpolished. Never discard a
+        # legal roster for lack of polish. Phase B produced no solution, so
+        # it has no objective/bound.
         stats = SolveStats(
             phase_a_status=solver_a.status_name(status_a),
             phase_b_status=solver_b.status_name(status_b),
-            wall_time_s=solver_a.wall_time + solver_b.wall_time,
+            wall_time_s=wall_time,
             objective=None,
             best_bound=None,
         )
         return _extract_solution(
-            solver_a, shift_vars, nurses, srn, roster_input, status_a, status_b, stats
+            solver_a,
+            shift_vars,
+            nurses,
+            srn,
+            roster_input,
+            note_status_a,
+            status_b,
+            stats,
         )
 
     # Phase A's own roster satisfies every phase-B constraint by construction,
@@ -659,19 +709,21 @@ def _quality_note(
 ) -> str | None:
     """A transient note when the search was cut short in a way that matters.
 
-    The phase statuses are the sharp signal the two-phase design buys. Phase A
-    OPTIMAL means the RN-pair-count tier is *proven* best. A phase B that
-    stopped at FEASIBLE is silent only while its proven gap (objective vs
-    ``best_bound``) stays small — a wide gap is measured lost fairness, not
-    missing proof, and is said out loud (2026-07-16 finding; threshold above).
-    Every roster this note rides on is already legal — H10 is hard, so weekly
-    counts can never decay regardless of what this note says (spec H10).
+    The phase statuses are the sharp signal the phased design buys. A
+    structural tier (splits at A0, pairs at A) reported OPTIMAL means that
+    count is *proven* best; ``status_a`` arrives here already folded across
+    both tiers. A phase B that stopped at FEASIBLE is silent only while its
+    proven gap (objective vs ``best_bound``) stays small — a wide gap is
+    measured lost fairness, not missing proof, and is said out loud
+    (2026-07-16 finding; threshold above). Every roster this note rides on is
+    already legal — H10 is hard, so weekly counts can never decay regardless
+    of what this note says (spec H10).
     """
     if status_a == cp_model.FEASIBLE:
         return (
-            "The solver ran out of time proving the fewest possible "
-            "back-to-back full days. The roster is legal and every hard rule "
-            "holds; generating again may remove a back-to-back pair."
+            "The solver ran out of time proving the fewest possible split "
+            "rest days and back-to-back full days. The roster is legal and "
+            "every hard rule holds; generating again may improve it."
         )
     if status_b == cp_model.UNKNOWN:
         return (
