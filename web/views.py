@@ -52,7 +52,7 @@ from engine import (
 from web import auth, directory, i18n
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, roster_rows
-from web.logging_config import log_audit, log_solve
+from web.logging_config import log_audit, log_infeasible, log_solve, log_solve_timeout
 
 bp = Blueprint("pages", __name__)
 
@@ -538,9 +538,19 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                     fac, contiguous, error=message, off_map=_off_map(off_values)
                 ),
             )
-        except (InvalidRosterInput, SolverTimedOut) as exc:
-            # InvalidRosterInput is a ValueError too, so it MUST be caught here and
-            # not above — otherwise a real validation error (e.g. a bad input) is
+        except SolverTimedOut as exc:
+            # A timeout is not a refusal (the week may be solvable), but a host
+            # that times out repeatedly is decaying — make it queryable (§8).
+            log_solve_timeout(facility_id=fac.id, week=week.isoformat())
+            return render_template(
+                "generate.html",
+                **_generate_context(
+                    fac, week, error=str(exc), off_map=_off_map(off_values)
+                ),
+            )
+        except InvalidRosterInput as exc:
+            # A ValueError too, so it MUST be caught here and not further up —
+            # otherwise a real validation error (e.g. a bad input) is
             # mis-shown to the nurse as "this week is already done".
             return render_template(
                 "generate.html",
@@ -571,6 +581,19 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                 # stored grid, so it must ride the redirect or be lost (spec §7).
                 flash(result.quality_note, "warning")
             return redirect(_unit_url("pages.roster", fac, week=week.isoformat()))
+        # One structured line per refusal (§8): the first external refusal
+        # arrived as a screenshot because only successful solves were logged.
+        log_infeasible(
+            facility_id=fac.id,
+            week=week.isoformat(),
+            failing_constraint=result.failing_constraint,
+            reason_key=result.reason_key,
+            failing_day=(
+                result.failing_day.isoformat()
+                if result.failing_day is not None
+                else None
+            ),
+        )
         # The refusal page's "Go back and adjust" is a plain GET, so the off
         # values ride its link as query params and the GET branch below
         # repaints them — adjusting one mark must never mean re-entering all.
@@ -579,6 +602,14 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
             facility=fac,
             week=week,
             result=result,
+            # The engine's reason is English-only (it is UI-agnostic); known
+            # reason_keys re-render in the reader's language here (spec §5).
+            reason_text=i18n.infeasible_reason(result, g.lang),
+            failing_day_text=(
+                i18n.format_day(result.failing_day, g.lang)
+                if result.failing_day is not None
+                else None
+            ),
             off_values=off_values,
         )
 

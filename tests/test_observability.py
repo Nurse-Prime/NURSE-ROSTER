@@ -257,3 +257,42 @@ def test_log_solve_emits_stats_and_identifiers_only(
     assert line["best_bound"] == 1395
     assert line["solve_ms"] == 29716
     assert line["team_size"] == 17
+
+
+def test_log_infeasible_emits_identifiers_never_names(
+    captured_logs: list[logging.LogRecord],
+) -> None:
+    """One JSON line per refused week (§8; first external refusal 2026-07-16
+    arrived as a screenshot because log_solve only fires on success). Rule
+    codes and identifiers only — the reason TEXT names nurses and must never
+    be loggable."""
+    logging_config.log_infeasible(
+        facility_id=7,
+        week="2026-07-19",
+        failing_constraint="H3",
+        reason_key="no_rn_on_day_carry",
+        failing_day="2026-07-20",
+    )
+    [record] = [r for r in captured_logs if r.getMessage() == "infeasible"]
+    line = json.loads(logging_config.JsonFormatter().format(record))
+    assert line["event"] == "infeasible"
+    assert line["facility_id"] == 7
+    assert line["week"] == "2026-07-19"
+    assert line["failing_constraint"] == "H3"
+    assert line["reason_key"] == "no_rn_on_day_carry"
+    assert line["failing_day"] == "2026-07-20"
+    # The reason text is not even a parameter — a name can't leak by design.
+    assert "reason" not in line
+
+
+def test_log_solve_timeout_emits_event(
+    captured_logs: list[logging.LogRecord],
+) -> None:
+    """A timeout proves nothing about the week, but a host that times out
+    repeatedly is decaying — distinct event, queryable in production (§8)."""
+    logging_config.log_solve_timeout(facility_id=7, week="2026-07-19")
+    [record] = [r for r in captured_logs if r.getMessage() == "solve_timeout"]
+    line = json.loads(logging_config.JsonFormatter().format(record))
+    assert line["event"] == "solve_timeout"
+    assert line["facility_id"] == 7
+    assert line["week"] == "2026-07-19"
