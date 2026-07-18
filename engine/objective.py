@@ -62,6 +62,17 @@ FORCED_PAIR_WEIGHT = _W_FORCED_PAIR  # exported for engine/solver.py's phase B
 _W_FORCED_SPLIT: int = 50_000
 FORCED_SPLIT_WEIGHT = _W_FORCED_SPLIT  # exported for engine/solver.py's phase B
 
+# Declared-mode shortfalls sit ABOVE the comfort exemptions: an RN-less or
+# below-minimum block bends the SAFETY tier (H3/H4, design §1), worse than
+# any rest split or heavy pair. RN-less outranks body-short (D2 above D3:
+# supervision is the sharper risk). Like the tiers below, phase A locks the
+# proven minima as hard bounds — these weights only let phase B keep
+# reducing an unproven incumbent, never trade tiers against each other.
+_W_FORCED_SHORT: int = 1_000_000
+FORCED_SHORT_WEIGHT = _W_FORCED_SHORT
+_W_FORCED_RN_LESS: int = 20_000_000
+FORCED_RN_LESS_WEIGHT = _W_FORCED_RN_LESS
+
 # Penalty weights — strongest first (see module docstring / spec §5).
 _W_S14_BELOW2: int = 150  # per RN short of 2 in a block ("settle for 2" — heavy)
 _W_S14_BELOW3: int = 25  # per RN short of 3 in a block ("aim for 3" — light)

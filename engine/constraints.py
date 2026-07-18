@@ -63,31 +63,33 @@ def add_h3(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
-) -> None:
-    """H3: at least 1 RN present in every block, every day (spec H3).
+    *,
+    allow_short: bool = False,
+) -> list[cp_model.IntVar]:
+    """H3: >= 1 RN per block — hard, unless the facility's standing
+    short-staffed declaration relaxes it (ruling D2, 2026-07-17).
 
-    ENs cannot administer certain drugs; an RN must be on the floor at all times.
-    The SRN's 4-7 shift is excluded from coverage — she is not in shift_vars.
+    Relaxed: each block gets an rn_less indicator that MUST be 1 when no RN
+    covers the block (sum + indicator >= 1); the solver tiers minimise and
+    lock the count (spec §5), so an RN-less block exists only when forced.
+    Warnings read the grid, never these vars.  Returns the indicators
+    (empty when hard) for the solver's structural tier.
     """
     rn_indices = [i for i, n in enumerate(nurses) if n.rank == Rank.RN]
-
+    rn_less: list[cp_model.IntVar] = []
     for d in range(NUM_DAYS):
-        model.add(
-            sum(
-                shift_vars[n][d][s]
-                for n in rn_indices
-                for s in (ShiftState.AM, ShiftState.FULL)
-            )
-            >= 1
-        )
-        model.add(
-            sum(
-                shift_vars[n][d][s]
-                for n in rn_indices
-                for s in (ShiftState.PM, ShiftState.FULL)
-            )
-            >= 1
-        )
+        for states in (
+            (ShiftState.AM, ShiftState.FULL),
+            (ShiftState.PM, ShiftState.FULL),
+        ):
+            presence = sum(shift_vars[n][d][s] for n in rn_indices for s in states)
+            if allow_short:
+                slack = model.new_bool_var(f"rn_less_d{d}_{states[0].value}")
+                model.add(presence + slack >= 1)
+                rn_less.append(slack)
+            else:
+                model.add(presence >= 1)
+    return rn_less
 
 
 def add_h4(
@@ -95,31 +97,35 @@ def add_h4(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     limits: LegalLimits,
-) -> None:
-    """H4: at least limits.coverage_floor staff per block, every day.
-
-    The floor is fixed law (2026-07-14 standard-week ruling) — there is no
-    configurable demand above it, so this reads straight from the statutory
-    envelope instead of a per-facility setting (spec H4).
+    *,
+    allow_short: bool = False,
+) -> list[cp_model.IntVar]:
+    """H4: >= coverage_floor staff per block — hard, unless declared
+    short-staffed (ruling D3).  Relaxed: per-block shortfall in
+    [0, floor-1], minimised and locked by the solver tier; the absolute
+    remnant >= 1 staff per block NEVER bends (flag F2 — a ward open
+    07:00-19:00 is never scheduled empty). Returns shortfalls ([] when hard).
     """
     num_nurses = len(nurses)
+    shortfalls: list[cp_model.IntVar] = []
     for d in range(NUM_DAYS):
-        model.add(
-            sum(
-                shift_vars[n][d][s]
-                for n in range(num_nurses)
-                for s in (ShiftState.AM, ShiftState.FULL)
+        for states in (
+            (ShiftState.AM, ShiftState.FULL),
+            (ShiftState.PM, ShiftState.FULL),
+        ):
+            presence = sum(
+                shift_vars[n][d][s] for n in range(num_nurses) for s in states
             )
-            >= limits.coverage_floor
-        )
-        model.add(
-            sum(
-                shift_vars[n][d][s]
-                for n in range(num_nurses)
-                for s in (ShiftState.PM, ShiftState.FULL)
-            )
-            >= limits.coverage_floor
-        )
+            if allow_short:
+                slack = model.new_int_var(
+                    0, limits.coverage_floor - 1, f"short_d{d}_{states[0].value}"
+                )
+                model.add(presence + slack >= limits.coverage_floor)
+                model.add(presence >= 1)  # F2: the absolute floor
+                shortfalls.append(slack)
+            else:
+                model.add(presence >= limits.coverage_floor)
+    return shortfalls
 
 
 def add_h5(

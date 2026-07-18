@@ -6,6 +6,7 @@ warned shortfalls. Law tier untouched; never default.
 
 import datetime
 
+from engine import InfeasibleResult, RosterOutput, solve_week
 from engine.model import Nurse, Rank, RosterInput, ShiftState
 from engine.warnings import coverage_summary
 
@@ -41,3 +42,69 @@ def test_coverage_summary_flags_below_floor_blocks() -> None:
     assert morning.rn_present
     assert afternoon.staff_count == 1 and afternoon.below_floor
     assert not afternoon.rn_present  # the RN-less fact task 5 warns on
+
+
+def _tiny_team() -> list[Nurse]:
+    return [
+        Nurse(name="R.N. Amakali", rank=Rank.RN),
+        Nurse(name="E.N. Beukes", rank=Rank.EN),
+        Nurse(name="E.N. Cloete", rank=Rank.EN),
+        Nurse(name="E.N. Dausab", rank=Rank.EN),
+    ]
+
+
+def _declared_input() -> RosterInput:
+    return _input(nurses=_tiny_team(), allow_short_staffed=True)
+
+
+def test_declared_tiny_team_generates() -> None:
+    assert isinstance(solve_week(_declared_input()), RosterOutput)
+
+
+def test_declared_rn_less_blocks_are_the_arithmetic_minimum() -> None:
+    result = solve_week(_declared_input())
+    assert isinstance(result, RosterOutput)
+    rn_less = sum(1 for day in result.coverage for b in day if not b.rn_present)
+    assert rn_less == 7  # one RN's standard week covers exactly 7 of 14 blocks
+
+
+def test_declared_never_schedules_an_empty_block() -> None:
+    result = solve_week(_declared_input())
+    assert isinstance(result, RosterOutput)
+    assert all(b.staff_count >= 1 for day in result.coverage for b in day)
+
+
+def test_declared_law_tier_still_holds() -> None:
+    result = solve_week(_declared_input())
+    assert isinstance(result, RosterOutput)
+    for name, hours in result.weekly_hours.items():
+        assert hours <= 60
+    for states in result.grid.values():  # H10: standard week untouched
+        fulls = sum(s is ShiftState.FULL for s in states)
+        halves = sum(s in (ShiftState.AM, ShiftState.PM) for s in states)
+        assert (fulls, halves) == (2, 3)
+
+
+def test_undeclared_tiny_team_still_refused() -> None:
+    result = solve_week(_input(nurses=_tiny_team()))
+    assert isinstance(result, InfeasibleResult)
+    assert result.reason_key == "team_too_small"
+
+
+def test_declared_minimality_survives_a_starved_budget() -> None:
+    # Mirrors test_two_phase: the structural counts must not depend on the
+    # time limit (the decay-proofing this architecture exists for).
+    result = solve_week(_declared_input(), time_limit_s=3.0, num_workers=1)
+    assert isinstance(result, RosterOutput)
+    assert sum(1 for day in result.coverage for b in day if not b.rn_present) == 7
+
+
+def test_declared_fully_staffed_week_has_zero_shortfall(
+    base_nurses: list[Nurse],
+) -> None:
+    # The mode costs a healthy team nothing: tiers prove 0 and pin.
+    result = solve_week(_input(nurses=base_nurses, allow_short_staffed=True))
+    assert isinstance(result, RosterOutput)
+    assert all(
+        b.rn_present and not b.below_floor for day in result.coverage for b in day
+    )
