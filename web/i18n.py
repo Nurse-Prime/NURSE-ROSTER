@@ -620,6 +620,31 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- carry-over (cold-start week-one seam) ---
     "carry.title": {"en": "Last week's duty", "af": "Verlede week se diens"},
     "carry.longer_ago": {"en": "Longer ago", "af": "Langer gelede"},  # review
+    "carry.intro_pre": {
+        "en": "Tap each nurse's",
+        "af": "Tik elke verpleegkundige se",
+    },  # review
+    "carry.intro_vital": {"en": "last day off", "af": "laaste afdag"},  # review
+    "carry.intro_post": {
+        "en": " — the tool counts her working streak itself.",
+        "af": " — die program tel self haar werkstreep.",  # review
+    },
+    "carry.caption_one": {
+        "en": "✓ 1 day in a row going into the new week",
+        "af": "✓ 1 dag agtereen in die nuwe week in",  # review
+    },
+    "carry.caption_many": {
+        "en": "✓ {n} days in a row going into the new week",
+        "af": "✓ {n} dae agtereen in die nuwe week in",  # review
+    },
+    "carry.unanswered": {
+        "en": "Tap her last day off…",
+        "af": "Tik haar laaste afdag…",  # review
+    },
+    "carry.save_progress": {
+        "en": "Save — {answered} of {total} answered",
+        "af": "Stoor — {answered} van {total} beantwoord",  # review
+    },
     "carry.intro": {
         "en": (
             "Before your first roster, tell the tool how many days each nurse had "

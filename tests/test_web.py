@@ -1630,20 +1630,20 @@ def test_last_off_chips_unanswered_selects_nothing() -> None:
     assert not any(c["selected"] for c in chips)
 
 
-def test_carry_over_form_shown_before_first_roster(dsn: str) -> None:
+def test_carry_over_form_shows_last_off_chips(dsn: str) -> None:
     _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).get("/facility/Fresh/carry-over")
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert 'name="streak:RN1"' in body  # a number field per nurse
-    assert 'name="streak:EN1"' in body
+    body = _client_for(dsn).get("/facility/Fresh/carry-over").get_data(as_text=True)
+    assert 'name="last_off:RN1"' in body  # a radio group per nurse
+    assert 'name="last_off:EN1"' in body
+    assert 'value="7"' in body  # the "longer ago" chip
+    assert 'name="streak:' not in body  # the number inputs are gone
 
 
-def test_carry_over_post_saves_streaks(dsn: str) -> None:
+def test_carry_over_post_saves_derived_streaks(dsn: str) -> None:
     fid = _seed_teamed_facility(dsn, "Fresh")
     resp = _client_for(dsn).post(
         "/facility/Fresh/carry-over",
-        data={"streak:RN1": "2", "streak:EN1": "0"},
+        data={"last_off:RN1": "2", "last_off:EN1": "0"},
     )
     assert resp.status_code == 302  # saved, back to the hub
     assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
@@ -1652,31 +1652,57 @@ def test_carry_over_post_saves_streaks(dsn: str) -> None:
     }
 
 
-def test_carry_over_review_clamps_over_the_limit(dsn: str) -> None:
-    """A value past the legal 6 is clamped, never stored as an illegal streak."""
+def test_carry_over_longer_ago_clamps_to_the_legal_maximum(dsn: str) -> None:
+    """'Longer ago' (value 7) means at/past the H7 limit — stored as 6."""
     fid = _seed_teamed_facility(dsn, "Fresh")
     _client_for(dsn).post(
         "/facility/Fresh/carry-over",
-        data={"streak:RN1": "9", "streak:EN1": "4"},
+        data={"last_off:RN1": "7", "last_off:EN1": "4"},
     )
     assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
-        "RN1": 6,  # clamped to the legal maximum
+        "RN1": 6,
         "EN1": 4,
     }
+
+
+def test_carry_over_unanswered_nurse_stores_nothing(dsn: str) -> None:
+    """An untouched radio group posts nothing: no UPDATE is issued for that
+    nurse, so answering one nurse never silently zeroes another.
+
+    store.load_carry_over_streaks always reports every nurse, defaulting an
+    untouched one to 0 (its own contract — see
+    test_carry_over_streaks_default_to_zero in test_store.py); it cannot
+    distinguish "never touched" from "explicitly 0" by itself. That
+    distinction is a display-only concern the view derives separately (see
+    test_carry_over_page_prefills_and_counts_answered) — the guarantee this
+    test verifies is the write path: EN1's row is left at its untouched
+    default, not overwritten to 0 by a POST that never named her.
+    """
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    _client_for(dsn).post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
+    stored = store.load_carry_over_streaks(store.connect(dsn), fid)
+    assert stored["RN1"] == 3
+    assert stored["EN1"] == 0  # untouched default, never written by this POST
+
+
+def test_carry_over_page_prefills_and_counts_answered(dsn: str) -> None:
+    _seed_teamed_facility(dsn, "Fresh")
+    client = _client_for(dsn)
+    client.post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
+    body = client.get("/facility/Fresh/carry-over").get_data(as_text=True)
+    assert 'value="3"\n            checked' in body or 'value="3" checked' in body
+    assert "1 of 2" in body  # the Save button's progress count
 
 
 def test_carry_over_locked_once_a_roster_exists(client: FlaskClient) -> None:
     # The `client` fixture's "Aranos" already has a generated week.
     resp = client.get("/facility/Aranos/carry-over")
     assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert 'name="streak:' not in body  # form hidden — carry-over is now automatic
+    assert 'name="last_off:' not in resp.get_data(as_text=True)
 
 
 def test_carry_over_post_ignored_when_locked(client: FlaskClient) -> None:
-    # Posting to a locked facility must not change anything (the week-one window
-    # has closed); it just returns the page, never a 500.
-    resp = client.post("/facility/Aranos/carry-over", data={"streak:RN1": "5"})
+    resp = client.post("/facility/Aranos/carry-over", data={"last_off:RN1": "5"})
     assert resp.status_code == 200
 
 

@@ -4,13 +4,13 @@
    legal 6. Deliberately NO default selection: an untouched group posts
    nothing, which is the "unanswered" state (nothing stored; the engine
    treats an absent name as streak 0). #}
-{% macro last_off_picker(field_name, chips, caption_one, caption_many, unanswered_prompt, answered_n=none) %}
+{% macro last_off_picker(field_name, chips, caption_one, caption_many, unanswered_prompt, answered_n=none, labelled_by=none) %}
   <div
     class="lastoff"
     data-caption-one="{{ caption_one }}"
     data-caption-many="{{ caption_many }}"
   >
-    <div class="lastoff-row" role="radiogroup">
+    <div class="lastoff-row" role="radiogroup" {% if labelled_by %}aria-labelledby="{{ labelled_by }}"{% endif %}>
       {% for chip in chips %}
         <label class="lastoff-chip">
           <input
