@@ -722,3 +722,30 @@ def test_roster_round_trips_the_fixed_planned_target(conn: store.Connection) -> 
     store.save_roster(conn, did, output)
     stored = store.load_roster(conn, did, week)
     assert stored.planned_target == 3
+
+
+# --- short_staffed: facility standing declaration (rulings D2/D3) --------
+
+
+def test_short_staffed_defaults_false(conn: store.Connection) -> None:
+    """A new facility defaults to short_staffed=False."""
+    department_id = _save_unit(conn)
+    dept = store.load_department(conn, department_id)
+    assert store.load_facility(conn, dept.facility_id).short_staffed is False
+
+
+def test_set_short_staffed_round_trip(conn: store.Connection) -> None:
+    """Setting short_staffed persists and both loaders see the change."""
+    department_id = _save_unit(conn)
+    dept = store.load_department(conn, department_id)
+    store.set_short_staffed(conn, dept.facility_id, True)
+    assert store.load_facility(conn, dept.facility_id).short_staffed is True
+    assert store.load_facility_by_name(conn, OWNER, "Aranos HC").short_staffed is True
+    store.set_short_staffed(conn, dept.facility_id, False)
+    assert store.load_facility(conn, dept.facility_id).short_staffed is False
+
+
+def test_set_short_staffed_unknown_facility_raises(conn: store.Connection) -> None:
+    """Setting short_staffed on a nonexistent facility raises KeyError."""
+    with pytest.raises(KeyError):
+        store.set_short_staffed(conn, 999_999, True)
