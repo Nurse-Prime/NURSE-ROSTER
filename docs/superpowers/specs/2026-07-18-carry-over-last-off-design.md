@@ -69,7 +69,29 @@ the day-N chip; stored 0 → the Saturday chip), a lossless round-trip. The
 add-nurse form defaults to the Saturday chip (streak 0), matching today's
 default.
 
-## 4. Surfaces and mechanics
+## 4. Presentation (mockup-approved 2026-07-18, Option A)
+
+One scrollable page, a chip row per nurse — chosen over a one-nurse-per-screen
+wizard in the visual companion session. The row reads chronologically left →
+right toward the new week: `Longer ago · Sun 12 · Mon 13 · … · Sat 18`, each
+chip carrying the weekday and real date. Tap fills the chip dark and a bold
+confirmation line appears: "✓ 3 days in a row going into the new week."
+Unanswered rows show a visibly dimmed prompt; the Save button counts progress
+("Save — 4 of 6 answered").
+
+**Readability requirements (Primus's directive: users don't read prose):**
+
+- The page must be usable without reading anything beyond the title. One
+  short intro line maximum, with only the vital words emphasised (bold
+  "**last day off**"); all other explanatory prose is cut or moved behind the
+  existing help pattern.
+- Big text: nurse names bold and large; chips are real touch targets
+  (≥ 44 px tap height on phones); the confirmation line is bold, coloured,
+  and icon-led (✓) so the feedback is visible without reading.
+- State must be scannable at a glance: answered rows (filled chip + green
+  line) vs unanswered rows (dimmed prompt) distinguishable without reading.
+
+## 4b. Surfaces and mechanics
 
 - Shared partial `_last_off_picker.html`, used by `carry_over.html` (whole
   team) and `nurse_add.html` (one nurse). The partial takes a field prefix:
