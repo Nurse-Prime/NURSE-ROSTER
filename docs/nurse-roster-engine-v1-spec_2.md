@@ -153,6 +153,8 @@ Model as a **constraint-satisfaction problem solved with Google OR-Tools CP-SAT*
 
 ## 10. Onboarding (cold start)
 
-The carry-over streak is the **only** thing the tool needs from before it existed — and only for the very first roster. Rather than OCR a handwritten form, the in-charge enters it once: for each nurse, tick which of the last 6 days were worked vs. rest, and the tool derives the streak. From the second week onward the tool already owns the roster it generated, so nothing is uploaded again.
+The carry-over streak is the **only** thing the tool needs from before it existed — and only for the very first roster. Rather than OCR a handwritten form, the in-charge answers it once, one tap per nurse: **"When was she last off?"** — date chips for the seam Saturday, the six days before it, and "longer ago than that" (already at/past the H7 limit, so it derives the legal maximum of 6). The tool derives the trailing streak from that one date. *(Ruling 2026-07-18, superseding the original tick-the-6-days design: the last day off is the H7 sufficient statistic either way, and one remembered fact beats six reconstructed ticks. The number-input shortcut that actually shipped before this ruling was being answered as "days she works per week" — see `docs/superpowers/specs/2026-07-18-carry-over-last-off-design.md`.)*
+
+From the second week onward the tool already owns the roster it generated, so nothing is uploaded again.
 
 A full digital import of past handwritten rosters is deliberately **not** in v1 — OCR on an annotated, corrected, multi-code form is unreliable, and a confirmation step would cost the user more review time every week than the streak entry costs once.
