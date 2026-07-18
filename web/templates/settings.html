@@ -18,6 +18,31 @@
     <p>{{ t('settings.team_fact').format(n=summary.team_size, rn=summary.rn_count, s=summary.sustainable, min=summary.min_team) }}</p>
   </section>
 
+  {# Short-staffed mode (rulings D2/D3): a standing declaration, never a
+     default and never per-week. The card is quiet by design; the nudge
+     line appears only when the team's own arithmetic cannot meet the
+     legal floor (subtle suggestion — 2026-07-18 ruling). #}
+  <section class="card">
+    <h2>{{ t('short_staffed.title') }}</h2>
+    {% if needs_mode and not short_staffed %}
+      <p>{{ t('short_staffed.nudge') }}</p>
+    {% endif %}
+    <p class="muted">{{ t('short_staffed.explain') }}</p>
+    <p><strong>{{ t('short_staffed.condition') }}</strong></p>
+    <form method="post"
+          action="{{ url_for('pages.settings_short_staffed', **facility.url_kwargs) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      {% if short_staffed %}
+        <input type="hidden" name="enabled" value="0">
+        <p>{{ t('short_staffed.state_on') }}</p>
+        <button class="btn" type="submit">{{ t('short_staffed.turn_off') }}</button>
+      {% else %}
+        <input type="hidden" name="enabled" value="1">
+        <button class="btn" type="submit">{{ t('short_staffed.turn_on') }}</button>
+      {% endif %}
+    </form>
+  </section>
+
   {# Unit-scoped danger zone. Account-wide actions (export / delete account) now
      live on the Account page, not here — this page holds only this unit's settings
      plus the one destructive action that belongs to it. A ward of a departmental
