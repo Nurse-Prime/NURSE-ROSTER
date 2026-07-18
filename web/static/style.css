@@ -1331,10 +1331,11 @@ thead .name-col { background: var(--color-sunken); }
 .lastoff-chip input:checked + span {
   background: var(--color-primary);
   border-color: var(--color-primary);
-  color: #fff;
+  color: var(--color-on-primary);
 }
 .lastoff-chip input:checked + span small {
-  color: rgb(255 255 255 / 0.75);
+  color: var(--color-on-primary);
+  opacity: 0.75;
 }
 .lastoff-caption {
   margin: 6px 0 0;
@@ -1352,5 +1353,4 @@ thead .name-col { background: var(--color-sunken); }
   margin: 0 0 6px;
   font-size: 1.05rem;
   font-weight: 700;
-}
 }
