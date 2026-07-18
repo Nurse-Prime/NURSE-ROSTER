@@ -142,13 +142,16 @@ def test_short_staffed_is_never_the_default() -> None:
 
 
 def test_coverage_summary_flags_below_floor_blocks() -> None:
+    # RN on the morning half only, EN on the afternoon half only — so the
+    # afternoon is genuinely RN-less (a FULL would cover both blocks).
     grid = {
-        "R.N. Amakali": [ShiftState.FULL] + [ShiftState.REST] * 6,
-        "E.N. Beukes": [ShiftState.AM] + [ShiftState.REST] * 6,
+        "R.N. Amakali": [ShiftState.AM] + [ShiftState.REST] * 6,
+        "E.N. Beukes": [ShiftState.PM] + [ShiftState.REST] * 6,
     }
     coverage = coverage_summary(grid, {"R.N. Amakali"}, "", 3)
     morning, afternoon = coverage[0]
-    assert morning.staff_count == 2 and morning.below_floor and not morning.at_floor
+    assert morning.staff_count == 1 and morning.below_floor and not morning.at_floor
+    assert morning.rn_present
     assert afternoon.staff_count == 1 and afternoon.below_floor
     assert not afternoon.rn_present  # the RN-less fact task 5 warns on
 ```
