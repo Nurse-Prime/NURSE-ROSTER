@@ -34,7 +34,7 @@ from engine import (
     SolveStats,
 )
 from tests.conftest import OWNER
-from web import auth, create_app, logging_config
+from web import auth, create_app, i18n, logging_config
 from web.views import (
     _last_off_chips,
     _parse_carry_streak,
@@ -1782,6 +1782,190 @@ def test_settings_post_is_not_allowed(dsn: str) -> None:
     _seed_teamed_facility(dsn, "Fresh")
     resp = _client_for(dsn).post("/facility/Fresh/settings", data={})
     assert resp.status_code == 405
+
+
+# --- D2/D3: short-staffed settings toggle (quiet card, targeted nudge) -------
+
+
+def test_settings_toggle_flips_short_staffed(client: FlaskClient) -> None:
+    """The card is on the settings page (never a default, never a per-week
+    button — rulings D2/D3), and POSTing it flips the standing declaration,
+    persists it, and shows the verbatim ON/OFF state + flash copy."""
+    page = client.get("/facility/Aranos/settings")
+    assert b"short-staffed" in page.data.lower()
+
+    resp = client.post(
+        "/facility/Aranos/settings/short-staffed",
+        data={"enabled": "1"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert i18n._CATALOG["short_staffed.state_on"]["en"] in body
+    assert i18n._CATALOG["flash.short_staffed_on"]["en"] in body
+
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    assert store.load_facility_by_name(conn, OWNER, "Aranos").short_staffed is True
+
+    resp2 = client.post(
+        "/facility/Aranos/settings/short-staffed",
+        data={"enabled": "0"},
+        follow_redirects=True,
+    )
+    assert resp2.status_code == 200
+    assert i18n._CATALOG["flash.short_staffed_off"]["en"] in resp2.get_data(
+        as_text=True
+    )
+    assert store.load_facility_by_name(conn, OWNER, "Aranos").short_staffed is False
+
+
+def test_short_staffed_toggle_works_on_the_departmental_url(
+    client: FlaskClient,
+) -> None:
+    """The POST route is registered on both URL patterns (flat + nested), like
+    every other unit-scoped mutation."""
+    _make_departmental(client, "KH", "ICU")
+    resp = client.post(
+        "/facility/KH/d/ICU/settings/short-staffed", data={"enabled": "1"}
+    )
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/settings")
+
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    assert store.load_facility_by_name(conn, OWNER, "KH").short_staffed is True
+
+
+def test_short_staffed_toggle_is_owner_scoped(client: FlaskClient) -> None:
+    """POSTing the toggle for a facility owned by someone else 404s through the
+    resolver — the same tenant-isolation pattern every other unit route relies
+    on (security audit 2026-07-13), never a leaked or accidental write."""
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
+    conn.execute(
+        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+        (other,),
+    )
+    store.save_combined_facility(conn, other, "Theirs", [])
+
+    resp = client.post("/facility/Theirs/settings/short-staffed", data={"enabled": "1"})
+    assert resp.status_code == 404
+    assert store.load_facility_by_name(conn, other, "Theirs").short_staffed is False
+
+
+def test_short_staffed_nudge_appears_only_for_teams_that_need_it(
+    client: FlaskClient,
+) -> None:
+    """The nudge is a subtle, single line inside the card — shown only when the
+    team's own arithmetic (team_size < min_team or rn_count < 2) cannot meet
+    the legal floor; never a banner, never shown to a healthily-staffed ward."""
+    nudge_snippet = i18n._CATALOG["short_staffed.nudge"]["en"][:30]
+
+    aranos = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    assert nudge_snippet not in aranos  # fixture team: 6 floor nurses, 2 RNs
+
+    dsn = client.application.config["DATABASE_URL"]
+    _seed_teamed_facility(dsn, "Fresh")  # 2 nurses, 1 RN — below the legal floor
+    small = client.get("/facility/Fresh/settings").get_data(as_text=True)
+    assert nudge_snippet in small
+
+
+def test_nudge_disappears_once_short_staffed_mode_is_already_on(
+    client: FlaskClient,
+) -> None:
+    """The nudge suggests turning the mode on — once it's already on, showing
+    it again is noise, not a subtle suggestion."""
+    dsn = client.application.config["DATABASE_URL"]
+    _seed_teamed_facility(dsn, "Fresh")
+    conn = store.connect(dsn)
+    facility = store.load_facility_by_name(conn, OWNER, "Fresh")
+    store.set_short_staffed(conn, facility.id, True)
+
+    body = _client_for(dsn).get("/facility/Fresh/settings").get_data(as_text=True)
+    nudge_snippet = i18n._CATALOG["short_staffed.nudge"]["en"][:30]
+    assert nudge_snippet not in body
+
+
+# --- Task 8: refusal-time discovery hint + declared weeks render marks ------
+
+
+def _add_tiny_team(db: str, facility: str) -> None:
+    """The 4-nurse/1-RN team from tests/test_short_staffed.py's ``_tiny_team``:
+    too small for the legal floor undeclared (H4, ``team_too_small``), but
+    generates once declared (RN-less blocks warned, never refused)."""
+    assert _run(db, "add-facility", facility) == 0
+    assert _run(db, "add-nurse", facility, "RN1", "--rank", "RN") == 0
+    for name in ("EN1", "EN2", "EN3"):
+        assert _run(db, "add-nurse", facility, name, "--rank", "EN") == 0
+
+
+def _declare_short_staffed(db: str, facility: str) -> None:
+    conn = store.connect(db)
+    fac = store.load_facility_by_name(conn, OWNER, facility)
+    store.set_short_staffed(conn, fac.id, True)
+
+
+def test_refusal_hints_short_staffed_mode_for_undeclared_h4(
+    db: str, client: FlaskClient
+) -> None:
+    # Undeclared 4-nurse/1-RN team: precheck's team_too_small trips first
+    # (failing_constraint H4) — the exact moment the hint should appear.
+    _add_tiny_team(db, "Tiny")
+    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert "short-staffed mode" in page_text.lower()
+    assert "/settings" in page_text
+
+
+def test_refusal_shows_no_hint_when_already_declared(
+    db: str, client: FlaskClient
+) -> None:
+    # Declared facility, zero RNs on the team: the declared branch of
+    # precheck refuses this unconditionally (no_rn_on_team, H3 — "law tier,
+    # never bends"). Even though H3 is in the hint's constraint set, the
+    # facility having ALREADY declared must suppress it.
+    assert _run(db, "add-facility", "Bare") == 0
+    assert _run(db, "add-nurse", "Bare", "EN1", "--rank", "EN") == 0
+    _declare_short_staffed(db, "Bare")
+
+    resp = client.post("/facility/Bare/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
+
+
+def test_refusal_shows_no_hint_for_undeclared_zero_rn_team(
+    db: str, client: FlaskClient
+) -> None:
+    # Undeclared all-EN unit: precheck's team_too_small trips first
+    # (failing_constraint H4, team of 4 < min_team of 6) — but declared mode
+    # refuses a zero-RN team unconditionally too (no_rn_on_team, H3 — "always
+    # refused"). The hint must not dangle a mode that cannot help this team.
+    assert _run(db, "add-facility", "AllEN") == 0
+    for name in ("EN1", "EN2", "EN3", "EN4"):
+        assert _run(db, "add-nurse", "AllEN", name, "--rank", "EN") == 0
+
+    resp = client.post("/facility/AllEN/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
+
+
+def test_declared_roster_page_shows_the_block_marks(
+    db: str, client: FlaskClient
+) -> None:
+    # Declared 4-nurse/1-RN team: H3/H4 relax and the week generates, with
+    # RN-less blocks warned — proves Task 5's warnings module output flows
+    # through the existing roster-page warnings section unchanged.
+    _add_tiny_team(db, "Thin")
+    _declare_short_staffed(db, "Thin")
+
+    resp = client.post(
+        "/facility/Thin/generate", data={"week": _SUNDAY}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert "indirect supervision" in page_text.lower()
 
 
 # --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------

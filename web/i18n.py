@@ -711,6 +711,78 @@ _CATALOG: dict[str, dict[str, str]] = {
             "verpleegsters, insluitend minstens 2 GVs."
         ),
     },
+    # --- short-staffed mode (rulings D2/D3, 2026-07-18): a standing settings-page
+    # declaration, never a default and never a per-week button.
+    "short_staffed.title": {
+        "en": "Short-staffed mode",
+        "af": "Onderbeman-modus",
+    },  # review
+    "short_staffed.nudge": {
+        "en": (
+            "This team is too small to meet the legal minimum of 3 staff "
+            "and a registered nurse on every shift. If your ward truly "
+            "runs short-staffed, this mode is for you."
+        ),
+        "af": (  # review
+            "Hierdie span is te klein om die wetlike minimum van 3 "
+            "personeel en 'n geregistreerde verpleegkundige op elke skof "
+            "te haal. As jou saal werklik onderbeman is, is hierdie modus "
+            "vir jou."
+        ),
+    },
+    "short_staffed.explain": {
+        "en": (
+            "For wards that cannot staff the legal minimums. The roster "
+            "generates with as few gaps as legally possible, and every "
+            "shift below 3 staff or without a registered nurse is clearly "
+            "marked — on screen and on the printed sheet."
+        ),
+        "af": (  # review
+            "Vir sale wat nie die wetlike minimums kan beman nie. Die "
+            "rooster genereer met so min gapings as wetlik moontlik, en "
+            "elke skof onder 3 personeel of sonder 'n geregistreerde "
+            "verpleegkundige word duidelik gemerk — op die skerm en op die "
+            "gedrukte blad."
+        ),
+    },
+    "short_staffed.condition": {
+        "en": (
+            "You must make sure a registered nurse is in indirect "
+            "supervision of every marked shift — on call, the matron, or a "
+            "senior RN nearby."
+        ),
+        "af": (  # review
+            "Jy moet seker maak 'n geregistreerde verpleegkundige hou "
+            "indirekte toesig oor elke gemerkte skof — op bystand, die "
+            "matrone, of 'n senior GV naby."
+        ),
+    },
+    "short_staffed.state_on": {
+        "en": "Short-staffed mode is ON for this facility.",
+        "af": "Onderbeman-modus is AAN vir hierdie fasiliteit.",  # review
+    },
+    "short_staffed.turn_on": {
+        "en": "Turn on short-staffed mode",
+        "af": "Skakel onderbeman-modus aan",  # review
+    },
+    "short_staffed.turn_off": {
+        "en": "Turn off short-staffed mode",
+        "af": "Skakel onderbeman-modus af",  # review
+    },
+    "flash.short_staffed_on": {
+        "en": (
+            "Short-staffed mode is on — every marked shift needs a "
+            "registered nurse in indirect supervision."
+        ),
+        "af": (  # review
+            "Onderbeman-modus is aan — elke gemerkte skof benodig 'n "
+            "geregistreerde verpleegkundige in indirekte toesig."
+        ),
+    },
+    "flash.short_staffed_off": {
+        "en": "Short-staffed mode is off.",
+        "af": "Onderbeman-modus is af.",  # review
+    },
     "generate.working": {"en": "Generating roster…", "af": "Rooster word geskep…"},
     "generate.working_hint": {
         "en": "This can take up to a minute. Please keep this page open.",
@@ -759,6 +831,18 @@ _CATALOG: dict[str, dict[str, str]] = {
     "infeasible.nothing_saved": {
         "en": "Nothing was saved — your team and other weeks are untouched.",
         "af": "Niks is gestoor nie — jou span en ander weke is onaangeraak.",
+    },
+    "infeasible.short_staffed_hint": {
+        "en": (
+            "If your facility genuinely runs short-staffed, you can turn on "
+            "short-staffed mode — the roster will then generate with every "
+            "gap clearly marked:"
+        ),
+        "af": (  # review
+            "As jou fasiliteit werklik onderbeman is, kan jy onderbeman-"
+            "modus aanskakel — die rooster genereer dan met elke gaping "
+            "duidelik gemerk:"
+        ),
     },
     # --- refusal reasons (engine reason_key -> nurse-facing copy) ---
     # EN mirrors the engine's own reason for the same key (the engine string is
@@ -816,6 +900,31 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Te veel verlof hierdie week: die span kan {supply} van die "
             "{required} skofplekke beman wat die wetlike minimum van {floor} "
             "per skof vereis. Eskaleer: leen personeel of verwys."
+        ),
+    },
+    "infeasible.reason.no_rn_on_team": {
+        "en": (
+            "Even in short-staffed mode, the roster needs at least one "
+            "Registered Nurse on the team — an all-EN ward cannot be "
+            "rostered. Escalate to your matron."
+        ),
+        "af": (  # review
+            "Selfs in onderbeman-modus benodig die rooster minstens een "
+            "geregistreerde verpleegkundige in die span — 'n saal met net "
+            "ingeskrewe verpleegkundiges kan nie geroosterd word nie. "
+            "Verwys na jou matrone."
+        ),
+    },
+    "infeasible.reason.supply_short_declared": {
+        "en": (
+            "Even at one nurse per shift, the team can staff only {supply} "
+            "of the 14 half-day blocks in a week. The ward cannot open "
+            "every day: escalate."
+        ),
+        "af": (  # review
+            "Selfs met een verpleegkundige per skof kan die span net "
+            "{supply} van die 14 halfdag-blokke in 'n week beman. Die saal "
+            "kan nie elke dag oopmaak nie: eskaleer."
         ),
     },
     "infeasible.reason.no_rn_on_day": {

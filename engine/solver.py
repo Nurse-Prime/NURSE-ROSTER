@@ -94,6 +94,7 @@ def solve_week(
         roster_input.week_start,
         roster_input.requests,
         roster_input.leave,
+        allow_short_staffed=roster_input.allow_short_staffed,
     )
     if refusal is not None:
         return refusal
@@ -114,8 +115,16 @@ def solve_week(
         roster_input.leave,
         roster_input.week_start,
     )
-    add_h3(model, shift_vars, nurses)
-    add_h4(model, shift_vars, nurses, roster_input.limits)
+    rn_less = add_h3(
+        model, shift_vars, nurses, allow_short=roster_input.allow_short_staffed
+    )
+    shortfalls = add_h4(
+        model,
+        shift_vars,
+        nurses,
+        roster_input.limits,
+        allow_short=roster_input.allow_short_staffed,
+    )
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
     add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
@@ -153,6 +162,46 @@ def solve_week(
     )
     splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
+    rn_less_expr = cp_model.LinearExpr.sum(rn_less)
+    shortfall_expr = cp_model.LinearExpr.sum(shortfalls)
+
+    # --- Declared tiers (rulings D2/D3): RN-less blocks, then staff
+    # shortfall, each proven minimal and locked before anything else — the
+    # safety tier outranks the comfort tier (design §3). Skipped entirely
+    # (empty exprs, no solve) for undeclared facilities: their model and
+    # trajectory are byte-identical to today's.
+    declared_wall = 0.0
+    declared_proofs_complete = True
+    if roster_input.allow_short_staffed:
+        for tier_expr in (rn_less_expr, shortfall_expr):
+            solver_t, status_t = _lock_structural_minimum(
+                model, tier_expr, time_limit_s * _PHASE_A0_FRACTION, num_workers
+            )
+            declared_wall += solver_t.wall_time
+            if status_t == cp_model.INFEASIBLE:
+                return _diagnose_infeasibility(
+                    nurses,
+                    roster_input.requests,
+                    roster_input.leave,
+                    roster_input.carry_over,
+                    roster_input.prev_saturday_full,
+                    roster_input.limits,
+                    roster_input.week_start,
+                    allow_short_staffed=True,
+                )
+            if status_t == cp_model.UNKNOWN:
+                raise SolverTimedOut(
+                    f"No roster found within {time_limit_s:.0f}s, and the week "
+                    "was not proven impossible — it may be solvable. "
+                    "Try again or simplify."
+                )
+            if status_t not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+                raise RuntimeError(
+                    f"Solver returned an unexpected status: "
+                    f"{solver_t.status_name(status_t)}"
+                )
+            if status_t != cp_model.OPTIMAL:
+                declared_proofs_complete = False
 
     # --- Phase A0: minimal split count alone (design 2026-07-17). On any week
     # staffable without splits this proves 0 in well under a second and pins
@@ -173,6 +222,7 @@ def solve_week(
             roster_input.prev_saturday_full,
             roster_input.limits,
             roster_input.week_start,
+            allow_short_staffed=roster_input.allow_short_staffed,
         )
 
     # UNKNOWN: the time limit hit before the week was proven solvable or impossible.
@@ -224,23 +274,34 @@ def solve_week(
             for var in shift_vars[n_idx][d].values():
                 model.add_hint(var, solver_a.value(var))
     model.minimize(
-        splits_expr * objective.FORCED_SPLIT_WEIGHT
+        rn_less_expr * objective.FORCED_RN_LESS_WEIGHT
+        + shortfall_expr * objective.FORCED_SHORT_WEIGHT
+        + splits_expr * objective.FORCED_SPLIT_WEIGHT
         + pairs_expr * objective.FORCED_PAIR_WEIGHT
         + cp_model.LinearExpr.sum(arrangement)
     )
 
     remaining = max(
-        time_limit_s - solver_a0.wall_time - solver_a.wall_time,
+        time_limit_s - declared_wall - solver_a0.wall_time - solver_a.wall_time,
         _PHASE_B_MIN_SECONDS,
     )
     solver_b = _make_solver(remaining, num_workers)
     status_b = solver_b.solve(model)
 
     # The quality note treats a cut-short structural proof the same whichever
-    # tier it happened in (splits at A0, pairs at A) — the stats keep phase
-    # A's true status for the log line.
-    note_status_a = status_a if status_a0 == cp_model.OPTIMAL else cp_model.FEASIBLE
-    wall_time = solver_a0.wall_time + solver_a.wall_time + solver_b.wall_time
+    # tier it happened in (declared tiers, splits at A0, pairs at A) — the
+    # stats keep phase A's true status for the log line. A declared facility's
+    # own tiers must ALSO be proven (declared_proofs_complete) before the note
+    # can stay silent — an unproven RN-less/shortfall minimum is exactly the
+    # same "quality may have decayed" fact as an unproven split/pair minimum.
+    note_status_a = (
+        status_a
+        if (status_a0 == cp_model.OPTIMAL and declared_proofs_complete)
+        else cp_model.FEASIBLE
+    )
+    wall_time = (
+        declared_wall + solver_a0.wall_time + solver_a.wall_time + solver_b.wall_time
+    )
 
     if status_b in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         stats = SolveStats(
@@ -306,6 +367,23 @@ def _make_solver(time_limit_s: float, num_workers: int | None) -> cp_model.CpSol
     return solver
 
 
+def _lock_structural_minimum(
+    model: cp_model.CpModel,
+    expr: cp_model.LinearExpr,
+    time_limit_s: float,
+    num_workers: int | None,
+) -> tuple[cp_model.CpSolver, CpSolverStatus]:
+    """Minimise one structural count alone and lock its incumbent as a hard
+    bound (spec §5): a small objective proven fast, so 'only when forced'
+    never depends on the full search finishing (the H8/H9 tier pattern)."""
+    model.minimize(expr)
+    solver = _make_solver(time_limit_s, num_workers)
+    status = solver.solve(model)
+    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        model.add(expr <= round(solver.objective_value))
+    return solver, status
+
+
 # ---------------------------------------------------------------------------
 # Infeasibility diagnosis
 # ---------------------------------------------------------------------------
@@ -319,6 +397,8 @@ def _diagnose_infeasibility(
     prev_saturday_full: dict[str, bool],
     limits: LegalLimits,
     week_start: datetime.date,
+    *,
+    allow_short_staffed: bool = False,
 ) -> InfeasibleResult:
     """Identify WHY a week CP-SAT proved infeasible, as sharply as possible.
 
@@ -326,6 +406,11 @@ def _diagnose_infeasibility(
     a per-day scan for a date where coverage or RN presence is provably
     impossible; then a per-nurse probe for a nurse whose own rules collide
     (see _solo_collision_refusal); then the honest generic fallback.
+
+    ``allow_short_staffed`` mirrors the declared facility's relaxed H3/H4
+    (rulings D2/D3): the RN and floor scans below are certainties only under
+    the HARD rule, so a declared facility skips them and falls through to the
+    F2 remnant check (>= 1 staff) and the personal-rule probes.
     """
     pinned = pinned_cells(requests, leave, nurses, week_start).all
 
@@ -344,6 +429,13 @@ def _diagnose_infeasibility(
             if (n.name, d) not in pinned and n.name not in carry_blocked
         ]
         available_rns = [n for n in available if n.rank == Rank.RN]
+
+        if allow_short_staffed:
+            # H3/H4 aren't hard for a declared facility — only a day with NO
+            # available staff at all is a per-day certainty (F2 remnant).
+            if not available:
+                return _floor_refusal(date, 0, 1, sorted(carry_blocked))
+            continue
 
         if len(available_rns) == 0:
             blocked_rns = sorted(

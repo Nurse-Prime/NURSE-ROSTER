@@ -51,6 +51,8 @@ def precheck_week(
     week_start: datetime.date | None = None,
     requests: Iterable[DayOffRequest] = (),
     leave: Iterable[LeaveEntry] = (),
+    *,
+    allow_short_staffed: bool = False,
 ) -> InfeasibleResult | None:
     """Refuse provably-impossible weeks before the solver runs (design §6).
 
@@ -60,6 +62,43 @@ def precheck_week(
     """
     off = _off_days_in_week(week_start, requests, leave)
     floor_nurses = [n for n in nurses if n.rank is not Rank.SRN]
+
+    def presences(nurse: Nurse) -> int:
+        return _presences(_DAYS_PER_WEEK - len(off.get(nurse.name, set())))
+
+    if allow_short_staffed:
+        # Rulings D2/D3: the declaration relaxes H3/H4, so only two
+        # certainties remain. (1) Zero-RN facilities: refused, always —
+        # declaration or not (design §0). (2) Fewer than 14 block-presences
+        # cannot put even one body on every block — the F2 absolute floor
+        # (>= 1 staff, a ward open 07:00-19:00 is never scheduled empty).
+        if not any(n.rank is Rank.RN for n in floor_nurses):
+            return InfeasibleResult(
+                reason=(
+                    "Even in short-staffed mode, the roster needs at least "
+                    "one Registered Nurse on the team — an all-EN ward "
+                    "cannot be rostered. Escalate to your matron."
+                ),
+                failing_constraint="H3",
+                failing_day=None,
+                reason_key="no_rn_on_team",
+                reason_params={},
+            )
+        supply = sum(presences(n) for n in floor_nurses)
+        if supply < _BLOCKS_PER_WEEK:
+            return InfeasibleResult(
+                reason=(
+                    f"Even at one nurse per shift, the team can staff only "
+                    f"{supply} of the 14 half-day blocks in a week. The "
+                    "ward cannot open every day: escalate."
+                ),
+                failing_constraint="H4",
+                failing_day=None,
+                reason_key="supply_short_declared",
+                reason_params={"supply": supply},
+            )
+        return None
+
     min_team = 2 * floor  # 7N >= 14 x floor
     if len(floor_nurses) < min_team:
         return InfeasibleResult(
@@ -79,9 +118,6 @@ def precheck_week(
                 "team_size": len(floor_nurses),
             },
         )
-
-    def presences(nurse: Nurse) -> int:
-        return _presences(_DAYS_PER_WEEK - len(off.get(nurse.name, set())))
 
     rns = [n for n in floor_nurses if n.rank is Rank.RN]
     if len(rns) < 2:

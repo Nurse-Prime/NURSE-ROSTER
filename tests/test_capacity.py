@@ -164,3 +164,40 @@ def test_precheck_off_entries_without_a_week_start_are_rejected() -> None:
             floor=3,
             requests=[DayOffRequest(nurse_name="RN0", date=_WEEK)],
         )
+
+
+# --- declared-mode precheck: H3 & H4 only (Task 3) ----
+
+
+def _tiny_team() -> list[Nurse]:
+    return [
+        Nurse(name="R.N. Amakali", rank=Rank.RN),
+        Nurse(name="E.N. Beukes", rank=Rank.EN),
+        Nurse(name="E.N. Cloete", rank=Rank.EN),
+        Nurse(name="E.N. Dausab", rank=Rank.EN),
+    ]
+
+
+def test_declared_small_team_passes_precheck() -> None:
+    assert precheck_week(_tiny_team(), 3, allow_short_staffed=True) is None
+
+
+def test_declared_zero_rn_still_refused() -> None:
+    team = [n for n in _tiny_team() if n.rank is not Rank.RN]
+    result = precheck_week(team, 3, allow_short_staffed=True)
+    assert result is not None
+    assert result.reason_key == "no_rn_on_team"
+    assert result.failing_constraint == "H3"
+
+
+def test_declared_supply_below_14_refused() -> None:
+    result = precheck_week(_tiny_team()[:1], 3, allow_short_staffed=True)
+    assert result is not None
+    assert result.reason_key == "supply_short_declared"
+    assert result.reason_params["supply"] == 7
+
+
+def test_undeclared_small_team_refusal_unchanged() -> None:
+    result = precheck_week(_tiny_team(), 3)
+    assert result is not None
+    assert result.reason_key == "team_too_small"

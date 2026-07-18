@@ -611,6 +611,16 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                 else None
             ),
             off_values=off_values,
+            # The discovery hint (design §3, "subtle suggestion" ruling
+            # 2026-07-18): only at the exact moment of need — an H3/H4-class
+            # refusal — and only for a facility that hasn't declared yet.
+            show_short_staffed_hint=(
+                result.failing_constraint in ("H3", "H4")
+                and not fac.parent.short_staffed
+                # Zero-RN wards are refused even declared (ruling: >=1 RN on
+                # team, always) — never dangle the mode where it cannot help.
+                and any(n.rank is Rank.RN for n in fac.nurses)
+            ),
         )
 
     week = _selected_week(conn, fac.id)
@@ -962,10 +972,46 @@ def settings(name: str, department: str | None = None) -> str:
     """The department's standing facts — all read-only since the 2026-07-14
     standard-week ruling. The legal envelope is fixed in code; staffing per
     shift follows team size (everyone works the standard 40h week), so there
-    is deliberately nothing to edit here (design §6)."""
+    is deliberately nothing to edit here (design §6) — except the one standing
+    toggle below (short-staffed mode, rulings D2/D3), which does have a POST
+    route of its own."""
     fac = _resolve_department_or_404(name, department)
     summary = team_summary(fac.nurses, STATUTORY_LIMITS.coverage_floor)
-    return render_template("settings.html", facility=fac, summary=summary)
+    needs_mode = summary.team_size < summary.min_team or summary.rn_count < 2
+    return render_template(
+        "settings.html",
+        facility=fac,
+        summary=summary,
+        short_staffed=fac.parent.short_staffed,
+        needs_mode=needs_mode,
+    )
+
+
+@bp.route("/facility/<name>/settings/short-staffed", methods=["POST"])
+@bp.route("/facility/<name>/d/<department>/settings/short-staffed", methods=["POST"])
+def settings_short_staffed(
+    name: str, department: str | None = None
+) -> ResponseReturnValue:
+    """Flip the standing short-staffed declaration (rulings D2/D3).
+
+    A settings-page form, POST-only — deliberately NOT a per-week button
+    (alarm-fatigue ruling). The resolver's owner scoping is the authz."""
+    conn = get_connection()
+    fac = _resolve_department_or_404(name, department)
+    enabled = request.form.get("enabled") == "1"
+    store.set_short_staffed(conn, fac.parent.id, enabled)
+    _audit(
+        "facility.short_staffed_on" if enabled else "facility.short_staffed_off",
+        fac.parent.id,
+    )
+    flash(
+        i18n.translate(
+            "flash.short_staffed_on" if enabled else "flash.short_staffed_off",
+            g.lang,
+        ),
+        "success",
+    )
+    return redirect(_unit_url("pages.settings", fac))
 
 
 @bp.route("/facility/<name>/delete", methods=["GET", "POST"])

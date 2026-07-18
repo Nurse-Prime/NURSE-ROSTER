@@ -20,6 +20,13 @@
 
   <p class="muted">{{ t('infeasible.nothing_saved') }}</p>
 
+  {% if show_short_staffed_hint %}
+    <p class="muted">
+      {{ t('infeasible.short_staffed_hint') }}
+      <a href="{{ url_for('pages.settings', **facility.url_kwargs) }}">{{ t('settings.title') }}</a>
+    </p>
+  {% endif %}
+
   <div class="action-bar">
     {# off carries the marked grid back so "adjust" never means "re-enter" #}
     <a

@@ -108,11 +108,15 @@ class StoredFacility:
     is ``'combined'`` (a clinic — one implicit department) or ``'departmental'``
     (a hospital — several departments rostered separately). The facility carries
     no coverage config or team of its own; those live on its departments.
+    ``short_staffed`` is a standing facility-level declaration (rulings D2/D3,
+    approved 2026-07-17, refined 2026-07-18) — never a per-week button (alarm
+    fatigue). Default false.
     """
 
     id: int
     name: str
     kind: str
+    short_staffed: bool = False
 
 
 @dataclass(frozen=True)
@@ -430,6 +434,20 @@ def set_carry_over_streaks(
         )
 
 
+def set_short_staffed(conn: Connection, facility_id: int, enabled: bool) -> None:
+    """Flip the facility's standing short-staffed declaration (rulings D2/D3).
+
+    Facility-level and standing by design — never per-week. Raises KeyError
+    for an unknown facility so a stale id can never silently no-op.
+    """
+    cur = conn.execute(
+        "UPDATE facility SET short_staffed = %s WHERE id = %s",
+        (enabled, facility_id),
+    )
+    if cur.rowcount == 0:
+        raise KeyError(f"no facility with id {facility_id}")
+
+
 def rename_nurse(
     conn: Connection, department_id: int, old_name: str, new_name: str
 ) -> None:
@@ -550,13 +568,16 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
 def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
     """Load a facility (the building) by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, name, kind FROM facility WHERE id = %s",
+        "SELECT id, name, kind, short_staffed FROM facility WHERE id = %s",
         (facility_id,),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility with id {facility_id}")
     return StoredFacility(
-        id=_as_int(row[0]), name=_as_str(row[1]), kind=_as_str(row[2])
+        id=_as_int(row[0]),
+        name=_as_str(row[1]),
+        kind=_as_str(row[2]),
+        short_staffed=_as_bool(row[3]),
     )
 
 
@@ -569,13 +590,17 @@ def load_facility_by_name(
     "Aranos" must never be reachable through this lookup.
     """
     row = conn.execute(
-        "SELECT id, name, kind FROM facility WHERE owner_id = %s AND name = %s",
+        "SELECT id, name, kind, short_staffed FROM facility "
+        "WHERE owner_id = %s AND name = %s",
         (owner_id, name),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility named {name!r}")
     return StoredFacility(
-        id=_as_int(row[0]), name=_as_str(row[1]), kind=_as_str(row[2])
+        id=_as_int(row[0]),
+        name=_as_str(row[1]),
+        kind=_as_str(row[2]),
+        short_staffed=_as_bool(row[3]),
     )
 
 

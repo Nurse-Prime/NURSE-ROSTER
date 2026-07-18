@@ -169,6 +169,11 @@ class RosterInput:
     # Completed weekend-offs per nurse in the lookback window — the S17 rotation
     # input (spec §1). Absent name = zero, the cold-start state (rotates freely).
     weekend_off_history: dict[str, int] = field(default_factory=dict)
+    # Standing short-staffed declaration (rulings D2/D3, 2026-07-17): relaxes
+    # H3/H4 into phase-A-minimized warned shortfalls. NEVER defaults on — the
+    # facility opts in once, in settings, after reading the indirect-
+    # supervision condition (2026-07-18 ruling).
+    allow_short_staffed: bool = False
 
 
 # ---------------------------------------------------------------------------
@@ -204,6 +209,8 @@ class BlockCoverage:
     staff_count: int
     rn_present: bool  # at least one RN on this block — the H3 guarantee
     at_floor: bool  # True when staff_count equals limits.coverage_floor — a warning
+    # True when staff_count < floor (rulings D2/D3, 2026-07-17) — short-staffed fact
+    below_floor: bool = False
 
 
 @dataclass
@@ -257,6 +264,8 @@ REASON_KEYS: frozenset[str] = frozenset(
         "too_few_rns",  # precheck: fewer than 2 RNs on the floor
         "rn_supply_short",  # precheck: RN block-supply < 14 after leave
         "supply_short",  # precheck: total block-supply < floor x 14
+        "no_rn_on_team",  # declared precheck: zero RNs — refused even declared
+        "supply_short_declared",  # declared precheck: supply < 14 (1/block)
         "no_rn_on_day",  # scan: a day where no RN can work (pins/leave)
         "no_rn_on_day_carry",  # scan: ... because of carry-over streaks
         "floor_short_on_day",  # scan: a day below the staffing floor
