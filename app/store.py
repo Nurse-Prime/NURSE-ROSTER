@@ -577,7 +577,7 @@ def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
         id=_as_int(row[0]),
         name=_as_str(row[1]),
         kind=_as_str(row[2]),
-        short_staffed=bool(row[3]),
+        short_staffed=_as_bool(row[3]),
     )
 
 
@@ -600,7 +600,7 @@ def load_facility_by_name(
         id=_as_int(row[0]),
         name=_as_str(row[1]),
         kind=_as_str(row[2]),
-        short_staffed=bool(row[3]),
+        short_staffed=_as_bool(row[3]),
     )
 
 
