@@ -617,8 +617,12 @@ _CATALOG: dict[str, dict[str, str]] = {
             "agtereenvolgens geskeduleer word nie."
         ),
     },
-    # --- carry-over (cold-start week-one seam) ---
-    "carry.title": {"en": "Last week's duty", "af": "Verlede week se diens"},
+    # --- carry-over (cold-start week-one seam; copy per the minimal-reading
+    # directive 2026-07-18: one intro line, vital words bolded in-template) ---
+    "carry.title": {
+        "en": "When was each nurse last off?",
+        "af": "Wanneer was elke verpleegkundige laas af?",  # review
+    },
     "carry.longer_ago": {"en": "Longer ago", "af": "Langer gelede"},  # review
     "carry.intro_pre": {
         "en": "Tap each nurse's",
@@ -645,45 +649,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Save — {answered} of {total} answered",
         "af": "Stoor — {answered} van {total} beantwoord",  # review
     },
-    "carry.intro": {
-        "en": (
-            "Before your first roster, tell the tool how many days each nurse had "
-            "already worked in a row, up to last Saturday. This stops anyone being "
-            "scheduled past the legal 6 days in a row in week one."
-        ),
-        "af": (
-            "Voor jou eerste rooster, sê vir die program hoeveel dae elke "
-            "verpleegkundige reeds agtereenvolgens gewerk het, tot verlede Saterdag. "
-            "Dit keer dat iemand in week een verby die wetlike 6 dae "
-            "agtereen geskeduleer word."
-        ),
-    },
-    "carry.help": {
-        "en": (
-            "For each nurse, enter how many days in a row they have worked, up to "
-            "last Saturday. Enter 0 if they are currently on days off."
-        ),
-        "af": (
-            "Voer vir elke verpleegkundige in hoeveel dae agtereenvolgens sy gewerk "
-            "het, tot verlede Saterdag. Voer 0 in as sy tans op afdae is."
-        ),
-    },
-    "carry.inline_help": {
-        "en": (
-            "Asked only now, once. How many days in a row has this nurse worked, "
-            "counting back from their last day off (up to last Saturday)? This lets "
-            "the first roster follow on from the one you run now, so nobody is "
-            "pushed past 6 days in a row. After your first roster it updates itself."
-        ),
-        "af": (
-            "Word net nou gevra, een keer. Hoeveel dae agtereenvolgens het hierdie "
-            "verpleegkundige gewerk, terug getel vanaf haar laaste afdag (tot "
-            "verlede Saterdag)? Dit laat die eerste rooster aansluit by die een wat "
-            "jy nou het, sodat niemand verby 6 dae agtereen gestoot word nie. Ná jou "
-            "eerste rooster werk dit homself by."
-        ),
-    },
-    "carry.save": {"en": "Save last week's duty", "af": "Stoor verlede week se diens"},
     "carry.locked_note": {
         "en": (
             "Your first roster is done, so last week's duty is now carried over "

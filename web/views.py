@@ -1059,6 +1059,7 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
                 if cold_start
                 else []
             ),
+            last_off_answered=None,
         )
 
     nurse_name = request.form.get("nurse_name", "").strip()
@@ -1087,6 +1088,12 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
                 )
                 if cold_start
                 else []
+            ),
+            # The caption must agree with the chip: an error re-render that keeps
+            # a tapped chip checked (above) but leaves the caption at "Tap her
+            # last day off…" reads as a bug, not a hint.
+            last_off_answered=(
+                _parse_carry_streak(last_off) if last_off is not None else None
             ),
         )
 

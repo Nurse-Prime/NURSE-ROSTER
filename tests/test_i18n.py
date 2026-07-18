@@ -92,3 +92,20 @@ def test_format_day_uses_localised_day_name() -> None:
     monday = datetime.date(2026, 7, 20)
     assert i18n.format_day(monday, "en").startswith(i18n.day_names("en")[1])
     assert i18n.format_day(monday, "af").startswith(i18n.day_names("af")[1])
+
+
+def test_carry_over_picker_copy_exists_in_both_languages() -> None:
+    for key in (
+        "carry.title",
+        "carry.longer_ago",
+        "carry.intro_pre",
+        "carry.intro_vital",
+        "carry.intro_post",
+        "carry.caption_one",
+        "carry.caption_many",
+        "carry.unanswered",
+        "carry.save_progress",
+        "field.last_off",
+    ):
+        assert i18n.translate(key, "en") != key
+        assert i18n.translate(key, "af") != key

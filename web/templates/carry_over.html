@@ -64,5 +64,34 @@
         >{{ t('carry.save_progress').format(answered=answered, total=total) }}</button>
       </div>
     </form>
+
+    <script>
+      // Progressive enhancement (design 2026-07-18 §4b): captions and the
+      // Save counter update as chips are tapped. Without JS the same facts
+      // render server-side after save — nothing here is load-bearing.
+      document.querySelectorAll(".lastoff").forEach((picker) => {
+        picker.addEventListener("change", (event) => {
+          const streak = Math.min(parseInt(event.target.value, 10), 6);
+          const caption = picker.querySelector(".lastoff-caption");
+          caption.textContent =
+            streak === 1
+              ? picker.dataset.captionOne
+              : picker.dataset.captionMany.replace("{n}", streak);
+          caption.classList.remove("lastoff-unanswered");
+          const save = document.querySelector("[data-progress-template]");
+          if (save) {
+            save.textContent = save.dataset.progressTemplate
+              .replace(
+                "{answered}",
+                document.querySelectorAll(".lastoff input:checked").length
+              )
+              .replace(
+                "{total}",
+                document.querySelectorAll(".lastoff").length
+              );
+          }
+        });
+      });
+    </script>
   {% endif %}
 {% endblock %}
