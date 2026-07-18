@@ -61,11 +61,13 @@ def coverage_summary(
                     staff_count=morning_count,
                     rn_present=morning_rn,
                     at_floor=morning_count == floor,
+                    below_floor=morning_count < floor,
                 ),
                 BlockCoverage(
                     staff_count=afternoon_count,
                     rn_present=afternoon_rn,
                     at_floor=afternoon_count == floor,
+                    below_floor=afternoon_count < floor,
                 ),
             )
         )

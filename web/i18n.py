@@ -818,6 +818,31 @@ _CATALOG: dict[str, dict[str, str]] = {
             "per skof vereis. Eskaleer: leen personeel of verwys."
         ),
     },
+    "infeasible.reason.no_rn_on_team": {
+        "en": (
+            "Even in short-staffed mode, the roster needs at least one "
+            "Registered Nurse on the team — an all-EN ward cannot be "
+            "rostered. Escalate to your matron."
+        ),
+        "af": (  # review
+            "Selfs in onderbeman-modus benodig die rooster minstens een "
+            "geregistreerde verpleegkundige in die span — 'n saal met net "
+            "ingeskrewe verpleegkundiges kan nie geroosterd word nie. "
+            "Verwys na jou matrone."
+        ),
+    },
+    "infeasible.reason.supply_short_declared": {
+        "en": (
+            "Even at one nurse per shift, the team can staff only {supply} "
+            "of the 14 half-day blocks in a week. The ward cannot open "
+            "every day: escalate."
+        ),
+        "af": (  # review
+            "Selfs met een verpleegkundige per skof kan die span net "
+            "{supply} van die 14 halfdag-blokke in 'n week beman. Die saal "
+            "kan nie elke dag oopmaak nie: eskaleer."
+        ),
+    },
     "infeasible.reason.no_rn_on_day": {
         "en": (
             "No Registered Nurse can work on {day}, and every shift needs at "
