@@ -1665,24 +1665,21 @@ def test_carry_over_longer_ago_clamps_to_the_legal_maximum(dsn: str) -> None:
     }
 
 
-def test_carry_over_unanswered_nurse_stores_nothing(dsn: str) -> None:
+def test_carry_over_unanswered_nurse_is_never_overwritten(dsn: str) -> None:
     """An untouched radio group posts nothing: no UPDATE is issued for that
     nurse, so answering one nurse never silently zeroes another.
 
-    store.load_carry_over_streaks always reports every nurse, defaulting an
-    untouched one to 0 (its own contract — see
-    test_carry_over_streaks_default_to_zero in test_store.py); it cannot
-    distinguish "never touched" from "explicitly 0" by itself. That
-    distinction is a display-only concern the view derives separately (see
-    test_carry_over_page_prefills_and_counts_answered) — the guarantee this
-    test verifies is the write path: EN1's row is left at its untouched
-    default, not overwritten to 0 by a POST that never named her.
+    Proves the write-path guarantee: a partial POST that names RN1 but not
+    EN1 leaves EN1's stored value unchanged—never overwrites it to 0 or any
+    other default. Before the POST, EN1 is seeded to 5; after the POST
+    answering only RN1, EN1 must still be 5, proving she was never touched.
     """
     fid = _seed_teamed_facility(dsn, "Fresh")
+    store.set_carry_over_streaks(store.connect(dsn), fid, {"EN1": 5})
     _client_for(dsn).post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
     stored = store.load_carry_over_streaks(store.connect(dsn), fid)
     assert stored["RN1"] == 3
-    assert stored["EN1"] == 0  # untouched default, never written by this POST
+    assert stored["EN1"] == 5  # untouched group never overwrites her value
 
 
 def test_carry_over_page_prefills_and_counts_answered(dsn: str) -> None:
