@@ -567,9 +567,9 @@ _CATALOG: dict[str, dict[str, str]] = {
     "field.rank": {"en": "Rank", "af": "Rang"},
     "field.choose": {"en": "Choose…", "af": "Kies…"},
     "field.midwife": {"en": "Practises midwifery", "af": "Beoefen verloskunde"},
-    "field.carry_streak": {
-        "en": "Days worked in a row",
-        "af": "Dae agtereenvolgens gewerk",
+    "field.last_off": {
+        "en": "When was she last off?",
+        "af": "Wanneer was sy laas af?",  # review
     },
     "action.save": {"en": "Save changes", "af": "Stoor veranderinge"},
     "action.remove_from_team": {"en": "Remove from team", "af": "Verwyder uit span"},

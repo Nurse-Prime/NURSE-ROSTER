@@ -51,21 +51,21 @@
     </label>
 
     {% if cold_start %}
-      {# Cold start only (spec §10 / H7): capture the week-one seam streak while the
-         team is being entered. Once the first roster exists it carries forward
-         automatically, so this field is not shown again — asked exactly once. #}
-      <label class="field">
-        <span class="field-label">{{ t('field.carry_streak') }}</span>
-        <input
-          type="number"
-          name="carry_streak"
-          value="{{ carry_streak or 0 }}"
-          min="0"
-          max="6"
-          inputmode="numeric"
-        />
-      </label>
-      <p class="muted field-note">{{ t('carry.inline_help') }}</p>
+      {# Cold start only (spec §10 / H7): one tap captures the week-one seam.
+         Optional — untouched means "unanswered", finished on the review page.
+         Once the first roster exists it carries forward automatically. #}
+      {% from "_last_off_picker.html" import last_off_picker %}
+      <div class="lastoff-block">
+        <p class="lastoff-name" id="lastoff-name-add">{{ t('field.last_off') }}</p>
+        {{ last_off_picker(
+             "last_off",
+             last_off_chips,
+             t('carry.caption_one'),
+             t('carry.caption_many'),
+             t('carry.unanswered'),
+             labelled_by="lastoff-name-add"
+           ) }}
+      </div>
     {% endif %}
 
     <div class="action-bar">

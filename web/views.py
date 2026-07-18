@@ -1050,13 +1050,21 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
 
     if request.method != "POST":
         return render_template(
-            "nurse_add.html", facility=fac, ranks=_RANKS, cold_start=cold_start
+            "nurse_add.html",
+            facility=fac,
+            ranks=_RANKS,
+            cold_start=cold_start,
+            last_off_chips=(
+                _last_off_chips(_seam_saturday(datetime.date.today()), None, g.lang)
+                if cold_start
+                else []
+            ),
         )
 
     nurse_name = request.form.get("nurse_name", "").strip()
     rank = _parse_rank(request.form.get("rank", ""))
     is_midwife = request.form.get("midwife") == "on"
-    carry_streak = request.form.get("carry_streak", "")
+    last_off = request.form.get("last_off")
 
     def reshow(error: str) -> str:
         """Re-render the add form with an error and the values the user typed."""
@@ -1069,7 +1077,17 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
             nurse_name=nurse_name,
             rank=request.form.get("rank", ""),
             midwife=is_midwife,
-            carry_streak=carry_streak,
+            last_off_chips=(
+                _last_off_chips(
+                    _seam_saturday(datetime.date.today()),
+                    # An error re-render must keep the tapped chip selected, exactly
+                    # as the other fields keep their submitted values (GET: None).
+                    _parse_carry_streak(last_off) if last_off is not None else None,
+                    g.lang,
+                )
+                if cold_start
+                else []
+            ),
         )
 
     if not nurse_name or rank is None:
@@ -1080,11 +1098,12 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
         )
     except ValueError as exc:  # duplicate nurse name
         return reshow(str(exc))
-    # Cold start only: persist the streak the form captured. After the first roster
-    # the streak is carried forward, so the field isn't shown — nothing to store.
-    if cold_start:
+    # Cold start only: persist the streak ONLY when a chip was actually tapped.
+    # An untouched picker means "unanswered" — the review page renders it
+    # dimmed and the solve treats the absent name as 0 (design 2026-07-18 §3).
+    if cold_start and last_off is not None:
         store.set_carry_over_streaks(
-            conn, fac.id, {nurse_name: _parse_carry_streak(carry_streak)}
+            conn, fac.id, {nurse_name: _parse_carry_streak(last_off)}
         )
     _audit("nurse.add", fac.id)
     flash(
