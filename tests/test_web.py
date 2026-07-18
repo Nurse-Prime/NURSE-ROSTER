@@ -35,7 +35,13 @@ from engine import (
 )
 from tests.conftest import OWNER
 from web import auth, create_app, logging_config
-from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_full_for
+from web.views import (
+    _last_off_chips,
+    _parse_carry_streak,
+    _parse_off_entries,
+    _prev_saturday_full_for,
+    _seam_saturday,
+)
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
@@ -1591,6 +1597,37 @@ def test_parse_carry_streak_clamps_to_the_legal_range() -> None:
     assert _parse_carry_streak("") == 0  # a nurse currently on days off
     assert _parse_carry_streak(None) == 0
     assert _parse_carry_streak("abc") == 0
+
+
+def test_seam_saturday_is_the_day_before_the_upcoming_sunday() -> None:
+    """The chips' anchor date (design 2026-07-18 §2): the week-one seam."""
+    assert _seam_saturday(datetime.date(2026, 7, 15)) == datetime.date(
+        2026, 7, 18
+    )  # Wed
+    assert _seam_saturday(datetime.date(2026, 7, 18)) == datetime.date(
+        2026, 7, 18
+    )  # Sat = itself
+    assert _seam_saturday(datetime.date(2026, 7, 19)) == datetime.date(
+        2026, 7, 18
+    )  # Sun = yesterday
+    assert _seam_saturday(datetime.date(2026, 7, 20)) == datetime.date(
+        2026, 7, 25
+    )  # Mon = this week's Sat
+
+
+def test_last_off_chips_map_dates_to_streaks() -> None:
+    """Chip value IS the derived streak: days between that day and the seam."""
+    chips = _last_off_chips(datetime.date(2026, 7, 18), selected=3, lang="en")
+    assert [c["value"] for c in chips] == [7, 6, 5, 4, 3, 2, 1, 0]
+    assert chips[0]["day"] == "Longer ago" and chips[0]["date"] == ""
+    assert chips[1]["day"] == "Sun" and chips[1]["date"] == "12 Jul"
+    assert chips[7]["day"] == "Sat" and chips[7]["date"] == "18 Jul"
+    assert [c["selected"] for c in chips] == [False] * 4 + [True] + [False] * 3
+
+
+def test_last_off_chips_unanswered_selects_nothing() -> None:
+    chips = _last_off_chips(datetime.date(2026, 7, 18), selected=None, lang="en")
+    assert not any(c["selected"] for c in chips)
 
 
 def test_carry_over_form_shown_before_first_roster(dsn: str) -> None:

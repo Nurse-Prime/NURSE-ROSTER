@@ -619,6 +619,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- carry-over (cold-start week-one seam) ---
     "carry.title": {"en": "Last week's duty", "af": "Verlede week se diens"},
+    "carry.longer_ago": {"en": "Longer ago", "af": "Langer gelede"},  # review
     "carry.intro": {
         "en": (
             "Before your first roster, tell the tool how many days each nurse had "

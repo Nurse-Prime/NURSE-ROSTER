@@ -1259,6 +1259,47 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
     return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
 
 
+def _seam_saturday(today: datetime.date) -> datetime.date:
+    """The Saturday before the upcoming Sunday — the week-one seam (spec §10).
+
+    "When was she last off?" is answered relative to the week the first roster
+    joins onto. On a Sunday the seam is yesterday (the generated week starts
+    today); any other day it is the Saturday closing the current week.
+    """
+    return _upcoming_sunday(today) - datetime.timedelta(days=1)
+
+
+def _last_off_chips(
+    seam: datetime.date, selected: int | None, lang: str
+) -> list[dict[str, object]]:
+    """Chip descriptors for the last-off picker, oldest first (design §2/§4).
+
+    Chronological left → right toward the new week: "longer ago" (value 7 —
+    :func:`_parse_carry_streak` clamps it to the legal 6, so no new parse
+    logic exists), then Sun … Sat of the seam week. A chip's value IS the
+    derived streak: days between that day off and the seam Saturday.
+    """
+    chips: list[dict[str, object]] = [
+        {
+            "value": 7,
+            "day": i18n.translate("carry.longer_ago", lang),
+            "date": "",
+            "selected": False,  # stored streaks are 0-6; 7 never round-trips
+        }
+    ]
+    day_names = i18n.day_names(lang)  # Sun-first, matching seam-6 … seam
+    for i in range(7):
+        chips.append(
+            {
+                "value": 6 - i,
+                "day": day_names[i],
+                "date": (seam - datetime.timedelta(days=6 - i)).strftime("%d %b"),
+                "selected": selected == 6 - i,
+            }
+        )
+    return chips
+
+
 def _generate_context(
     facility: ResolvedUnit, week: datetime.date, **extra: object
 ) -> dict[str, object]:
