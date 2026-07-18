@@ -85,6 +85,7 @@ The rules are organised in three layers:
 
 - **At least 1 Registered Nurse must be present** — a legal/clinical hard rule, because only an RN can perform certain tasks (e.g. administering specific drugs); Enrolled Nurses cannot run a shift alone.
 - **At least 3 staff** must be present — the absolute floor that can never be crossed.
+- The floor stays fixed law; a facility that provably cannot meet it may **declare short-staffed mode**, which generates with every gap marked and an indirect-supervision instruction instead of refusing (rulings 2026-07-17/18).
 - This floor is fixed law, not a setting. There is no separate "target" above it: every nurse works the standard 40-hour week (below), so how many staff actually land on a given block simply follows from team size, spread evenly across the week. A bigger team means more staff per block, automatically — nobody sets a number.
 - These numbers are the same every day — weekends and weekdays alike.
 

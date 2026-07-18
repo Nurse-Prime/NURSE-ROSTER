@@ -2,6 +2,18 @@
 
 **Status:** APPROVED by Primus 2026-07-17 ("Above all else, let's go. I approve."), with one addition folded into D2/§3: every RN-less block's warning must instruct the in-charge to **ensure a registered nurse is in indirect supervision** of that block (on-call RN, hospital matron, senior RN of an adjacent department) — the notification names the condition, not just the gap. Supersedes part of the Monday-trap refusal behaviour shipped in PR #59 (see §6).
 
+**Addendum 2026-07-18 (Stack B build rulings):** (1) never a default — the
+mode is a quiet standing setting; (2) the suggestion is targeted by the
+team's own arithmetic: a settings nudge only when team_size < 6 or
+rn_count < 2 (teams that cannot meet H3/H4 even at full attendance —
+min_team = 2 x floor; 2 RNs = 14 RN-presences = the 14 blocks), while
+6-nurse teams on heavy-leave weeks are caught by the refusal-time hint
+instead; (3) the RN-less warning's indirect-supervision instruction is
+re-affirmed as the approval condition and must reach the printed sheet.
+F1 was resolved in Stack A (splits above pairs). F2 (absolute floor = 1
+staff per block) confirmed at plan approval. F3 (landing copy) remains
+open, post-ship.
+
 ## 0. The rulings (verbatim intent)
 
 | # | Ruling | Mechanism |
