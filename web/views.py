@@ -1050,13 +1050,22 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
 
     if request.method != "POST":
         return render_template(
-            "nurse_add.html", facility=fac, ranks=_RANKS, cold_start=cold_start
+            "nurse_add.html",
+            facility=fac,
+            ranks=_RANKS,
+            cold_start=cold_start,
+            last_off_chips=(
+                _last_off_chips(_seam_saturday(datetime.date.today()), None, g.lang)
+                if cold_start
+                else []
+            ),
+            last_off_answered=None,
         )
 
     nurse_name = request.form.get("nurse_name", "").strip()
     rank = _parse_rank(request.form.get("rank", ""))
     is_midwife = request.form.get("midwife") == "on"
-    carry_streak = request.form.get("carry_streak", "")
+    last_off = request.form.get("last_off")
 
     def reshow(error: str) -> str:
         """Re-render the add form with an error and the values the user typed."""
@@ -1069,7 +1078,23 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
             nurse_name=nurse_name,
             rank=request.form.get("rank", ""),
             midwife=is_midwife,
-            carry_streak=carry_streak,
+            last_off_chips=(
+                _last_off_chips(
+                    _seam_saturday(datetime.date.today()),
+                    # An error re-render must keep the tapped chip selected, exactly
+                    # as the other fields keep their submitted values (GET: None).
+                    _parse_carry_streak(last_off) if last_off is not None else None,
+                    g.lang,
+                )
+                if cold_start
+                else []
+            ),
+            # The caption must agree with the chip: an error re-render that keeps
+            # a tapped chip checked (above) but leaves the caption at "Tap her
+            # last day off…" reads as a bug, not a hint.
+            last_off_answered=(
+                _parse_carry_streak(last_off) if last_off is not None else None
+            ),
         )
 
     if not nurse_name or rank is None:
@@ -1080,11 +1105,12 @@ def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
         )
     except ValueError as exc:  # duplicate nurse name
         return reshow(str(exc))
-    # Cold start only: persist the streak the form captured. After the first roster
-    # the streak is carried forward, so the field isn't shown — nothing to store.
-    if cold_start:
+    # Cold start only: persist the streak ONLY when a chip was actually tapped.
+    # An untouched picker means "unanswered" — the review page renders it
+    # dimmed and the solve treats the absent name as 0 (design 2026-07-18 §3).
+    if cold_start and last_off is not None:
         store.set_carry_over_streaks(
-            conn, fac.id, {nurse_name: _parse_carry_streak(carry_streak)}
+            conn, fac.id, {nurse_name: _parse_carry_streak(last_off)}
         )
     _audit("nurse.add", fac.id)
     flash(
@@ -1175,17 +1201,32 @@ def carry_over(name: str, department: str | None = None) -> ResponseReturnValue:
 
     if request.method == "POST" and not locked:
         store.set_carry_over_streaks(
-            conn, fac.id, _streaks_from_review_form(fac, request.form)
+            conn, fac.id, _streaks_from_last_off_form(fac, request.form)
         )
         flash(i18n.translate("flash.carry_saved", g.lang), "success")
         return redirect(_unit_url("pages.facility", fac))
 
+    # store.load_carry_over_streaks defaults an unanswered nurse to 0 (its
+    # own tested contract — see test_carry_over_streaks_default_to_zero); it
+    # never omits her. "Answered" for this page's dimmed/progress display is
+    # therefore truthiness, not key presence — the same zero-is-unanswered
+    # convention app/service.py already applies when it reads this same store
+    # function for the engine ("Zero is the engine's default for an absent
+    # name, so drop zeros").
+    stored = store.load_carry_over_streaks(conn, fac.id)
+    streaks = {n.name: stored[n.name] for n in fac.nurses if stored.get(n.name)}
+    seam = _seam_saturday(datetime.date.today())
     return render_template(
         "carry_over.html",
         facility=fac,
         team_groups=group_by_rank(fac.nurses),
-        streaks=store.load_carry_over_streaks(conn, fac.id),
-        max_streak=_MAX_CARRY_STREAK,
+        streaks=streaks,
+        chips_for={
+            n.name: _last_off_chips(seam, streaks.get(n.name), g.lang)
+            for n in fac.nurses
+        },
+        answered=len(streaks),
+        total=len(fac.nurses),
         locked=locked,
     )
 
@@ -1206,19 +1247,23 @@ def _parse_carry_streak(value: str | None) -> int:
     return max(0, min(streak, _MAX_CARRY_STREAK))
 
 
-def _streaks_from_review_form(
+def _streaks_from_last_off_form(
     facility: ResolvedUnit, form: Mapping[str, str]
 ) -> dict[str, int]:
-    """Each current nurse's streak from the review page's number inputs.
+    """Each answered nurse's derived streak from the last-off radios.
 
-    Fields are named ``streak:<nurse name>``; each value is parsed and clamped by
-    :func:`_parse_carry_streak`. Every current nurse is returned (0 when their field
-    is missing or blank) so clearing a value resets the stored streak; names not on
-    the team have no field and are simply never read — foreign input can't slip in.
+    Fields are named ``last_off:<nurse name>``; the radio value IS the streak
+    (days before the seam Saturday), clamped by :func:`_parse_carry_streak`
+    ("longer ago" posts 7 → the legal 6). Only answered nurses appear: an
+    untouched radio group posts nothing, and that absence is meaningful — it
+    is the "unanswered" state the review page renders dimmed (solve time
+    already treats a missing name as streak 0). Names not on the team have no
+    field and are never read — foreign input can't slip in.
     """
     return {
-        nurse.name: _parse_carry_streak(form.get(f"streak:{nurse.name}"))
+        nurse.name: _parse_carry_streak(form[f"last_off:{nurse.name}"])
         for nurse in facility.nurses
+        if f"last_off:{nurse.name}" in form
     }
 
 
@@ -1257,6 +1302,47 @@ def _default_week(conn: store.Connection, facility_id: int) -> datetime.date:
 def _upcoming_sunday(day: datetime.date) -> datetime.date:
     """The next Sunday on or after ``day`` (``weekday()``: Mon=0 … Sun=6)."""
     return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
+
+
+def _seam_saturday(today: datetime.date) -> datetime.date:
+    """The Saturday before the upcoming Sunday — the week-one seam (spec §10).
+
+    "When was she last off?" is answered relative to the week the first roster
+    joins onto. On a Sunday the seam is yesterday (the generated week starts
+    today); any other day it is the Saturday closing the current week.
+    """
+    return _upcoming_sunday(today) - datetime.timedelta(days=1)
+
+
+def _last_off_chips(
+    seam: datetime.date, selected: int | None, lang: str
+) -> list[dict[str, object]]:
+    """Chip descriptors for the last-off picker, oldest first (design §2/§4).
+
+    Chronological left → right toward the new week: "longer ago" (value 7 —
+    :func:`_parse_carry_streak` clamps it to the legal 6, so no new parse
+    logic exists), then Sun … Sat of the seam week. A chip's value IS the
+    derived streak: days between that day off and the seam Saturday.
+    """
+    chips: list[dict[str, object]] = [
+        {
+            "value": 7,
+            "day": i18n.translate("carry.longer_ago", lang),
+            "date": "",
+            "selected": False,  # stored streaks are 0-6; 7 never round-trips
+        }
+    ]
+    day_names = i18n.day_names(lang)  # Sun-first, matching seam-6 … seam
+    for i in range(7):
+        chips.append(
+            {
+                "value": 6 - i,
+                "day": day_names[i],
+                "date": (seam - datetime.timedelta(days=6 - i)).strftime("%d %b"),
+                "selected": selected == 6 - i,
+            }
+        )
+    return chips
 
 
 def _generate_context(

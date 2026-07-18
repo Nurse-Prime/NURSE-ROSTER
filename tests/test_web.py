@@ -35,7 +35,13 @@ from engine import (
 )
 from tests.conftest import OWNER
 from web import auth, create_app, logging_config
-from web.views import _parse_carry_streak, _parse_off_entries, _prev_saturday_full_for
+from web.views import (
+    _last_off_chips,
+    _parse_carry_streak,
+    _parse_off_entries,
+    _prev_saturday_full_for,
+    _seam_saturday,
+)
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
@@ -1593,20 +1599,51 @@ def test_parse_carry_streak_clamps_to_the_legal_range() -> None:
     assert _parse_carry_streak("abc") == 0
 
 
-def test_carry_over_form_shown_before_first_roster(dsn: str) -> None:
+def test_seam_saturday_is_the_day_before_the_upcoming_sunday() -> None:
+    """The chips' anchor date (design 2026-07-18 §2): the week-one seam."""
+    assert _seam_saturday(datetime.date(2026, 7, 15)) == datetime.date(
+        2026, 7, 18
+    )  # Wed
+    assert _seam_saturday(datetime.date(2026, 7, 18)) == datetime.date(
+        2026, 7, 18
+    )  # Sat = itself
+    assert _seam_saturday(datetime.date(2026, 7, 19)) == datetime.date(
+        2026, 7, 18
+    )  # Sun = yesterday
+    assert _seam_saturday(datetime.date(2026, 7, 20)) == datetime.date(
+        2026, 7, 25
+    )  # Mon = this week's Sat
+
+
+def test_last_off_chips_map_dates_to_streaks() -> None:
+    """Chip value IS the derived streak: days between that day and the seam."""
+    chips = _last_off_chips(datetime.date(2026, 7, 18), selected=3, lang="en")
+    assert [c["value"] for c in chips] == [7, 6, 5, 4, 3, 2, 1, 0]
+    assert chips[0]["day"] == "Longer ago" and chips[0]["date"] == ""
+    assert chips[1]["day"] == "Sun" and chips[1]["date"] == "12 Jul"
+    assert chips[7]["day"] == "Sat" and chips[7]["date"] == "18 Jul"
+    assert [c["selected"] for c in chips] == [False] * 4 + [True] + [False] * 3
+
+
+def test_last_off_chips_unanswered_selects_nothing() -> None:
+    chips = _last_off_chips(datetime.date(2026, 7, 18), selected=None, lang="en")
+    assert not any(c["selected"] for c in chips)
+
+
+def test_carry_over_form_shows_last_off_chips(dsn: str) -> None:
     _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).get("/facility/Fresh/carry-over")
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert 'name="streak:RN1"' in body  # a number field per nurse
-    assert 'name="streak:EN1"' in body
+    body = _client_for(dsn).get("/facility/Fresh/carry-over").get_data(as_text=True)
+    assert 'name="last_off:RN1"' in body  # a radio group per nurse
+    assert 'name="last_off:EN1"' in body
+    assert 'value="7"' in body  # the "longer ago" chip
+    assert 'name="streak:' not in body  # the number inputs are gone
 
 
-def test_carry_over_post_saves_streaks(dsn: str) -> None:
+def test_carry_over_post_saves_derived_streaks(dsn: str) -> None:
     fid = _seed_teamed_facility(dsn, "Fresh")
     resp = _client_for(dsn).post(
         "/facility/Fresh/carry-over",
-        data={"streak:RN1": "2", "streak:EN1": "0"},
+        data={"last_off:RN1": "2", "last_off:EN1": "0"},
     )
     assert resp.status_code == 302  # saved, back to the hub
     assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
@@ -1615,70 +1652,111 @@ def test_carry_over_post_saves_streaks(dsn: str) -> None:
     }
 
 
-def test_carry_over_review_clamps_over_the_limit(dsn: str) -> None:
-    """A value past the legal 6 is clamped, never stored as an illegal streak."""
+def test_carry_over_longer_ago_clamps_to_the_legal_maximum(dsn: str) -> None:
+    """'Longer ago' (value 7) means at/past the H7 limit — stored as 6."""
     fid = _seed_teamed_facility(dsn, "Fresh")
     _client_for(dsn).post(
         "/facility/Fresh/carry-over",
-        data={"streak:RN1": "9", "streak:EN1": "4"},
+        data={"last_off:RN1": "7", "last_off:EN1": "4"},
     )
     assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
-        "RN1": 6,  # clamped to the legal maximum
+        "RN1": 6,
         "EN1": 4,
     }
+
+
+def test_carry_over_unanswered_nurse_is_never_overwritten(dsn: str) -> None:
+    """An untouched radio group posts nothing: no UPDATE is issued for that
+    nurse, so answering one nurse never silently zeroes another.
+
+    Proves the write-path guarantee: a partial POST that names RN1 but not
+    EN1 leaves EN1's stored value unchanged—never overwrites it to 0 or any
+    other default. Before the POST, EN1 is seeded to 5; after the POST
+    answering only RN1, EN1 must still be 5, proving she was never touched.
+    """
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    store.set_carry_over_streaks(store.connect(dsn), fid, {"EN1": 5})
+    _client_for(dsn).post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
+    stored = store.load_carry_over_streaks(store.connect(dsn), fid)
+    assert stored["RN1"] == 3
+    assert stored["EN1"] == 5  # untouched group never overwrites her value
+
+
+def test_carry_over_page_prefills_and_counts_answered(dsn: str) -> None:
+    _seed_teamed_facility(dsn, "Fresh")
+    client = _client_for(dsn)
+    client.post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
+    body = client.get("/facility/Fresh/carry-over").get_data(as_text=True)
+    assert 'value="3"\n            checked' in body or 'value="3" checked' in body
+    assert "1 of 2" in body  # the Save button's progress count
 
 
 def test_carry_over_locked_once_a_roster_exists(client: FlaskClient) -> None:
     # The `client` fixture's "Aranos" already has a generated week.
     resp = client.get("/facility/Aranos/carry-over")
     assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert 'name="streak:' not in body  # form hidden — carry-over is now automatic
+    assert 'name="last_off:' not in resp.get_data(as_text=True)
 
 
 def test_carry_over_post_ignored_when_locked(client: FlaskClient) -> None:
-    # Posting to a locked facility must not change anything (the week-one window
-    # has closed); it just returns the page, never a 500.
-    resp = client.post("/facility/Aranos/carry-over", data={"streak:RN1": "5"})
+    resp = client.post("/facility/Aranos/carry-over", data={"last_off:RN1": "5"})
     assert resp.status_code == 200
 
 
-def test_add_nurse_form_shows_carry_field_on_cold_start(dsn: str) -> None:
-    """Before the first roster, adding a nurse also asks their starting streak."""
+def test_add_nurse_form_shows_last_off_chips_on_cold_start(dsn: str) -> None:
+    """Before the first roster, adding a nurse also asks her last day off."""
     _seed_teamed_facility(dsn, "Fresh")
     body = _client_for(dsn).get("/facility/Fresh/team/add").get_data(as_text=True)
-    assert 'name="carry_streak"' in body
+    assert 'name="last_off"' in body
+    assert 'name="carry_streak"' not in body  # the number input is gone
 
 
-def test_add_nurse_captures_carry_streak_on_cold_start(dsn: str) -> None:
-    """The streak entered while adding a nurse is stored for the week-one seam."""
+def test_add_nurse_stores_streak_when_answered(dsn: str) -> None:
     fid = _seed_teamed_facility(dsn, "Fresh")
     resp = _client_for(dsn).post(
         "/facility/Fresh/team/add",
-        data={"nurse_name": "New RN", "rank": "RN", "carry_streak": "4"},
+        data={"nurse_name": "New RN", "rank": "RN", "last_off": "4"},
     )
     assert resp.status_code == 302
     assert store.load_carry_over_streaks(store.connect(dsn), fid)["New RN"] == 4
 
 
-def test_add_nurse_hides_and_ignores_carry_after_first_roster(
+def test_add_nurse_left_unanswered_shows_as_unanswered(dsn: str) -> None:
+    """No chip tapped -> she stays at the schema default (0) and the review
+    page renders her group unanswered (no chip pre-checked): zero == unanswered,
+    the project-wide convention (see Task 3 / app/service.py's zero-drop)."""
+    fid = _seed_teamed_facility(dsn, "Fresh")
+    client = _client_for(dsn)
+    resp = client.post(
+        "/facility/Fresh/team/add",
+        data={"nurse_name": "New RN", "rank": "RN"},
+    )
+    assert resp.status_code == 302
+    assert store.load_carry_over_streaks(store.connect(dsn), fid)["New RN"] == 0
+    body = client.get("/facility/Fresh/carry-over").get_data(as_text=True)
+    # Her radio group renders with nothing checked — the unanswered state.
+    group = re.findall(r'name="last_off:New RN"[^>]*', body)
+    assert group and not any("checked" in g for g in group)
+
+
+def test_add_nurse_hides_and_ignores_last_off_after_first_roster(
     client: FlaskClient,
 ) -> None:
-    """Once a roster exists the field is gone and any posted streak is ignored —
+    """Once a roster exists the picker is gone and any posted value is ignored —
     carry-over is automatic from then on, so it is asked exactly once."""
-    # The `client` fixture's "Aranos" already has a generated week (locked).
-    assert 'name="carry_streak"' not in client.get(
-        "/facility/Aranos/team/add"
-    ).get_data(as_text=True)
+    assert 'name="last_off"' not in client.get("/facility/Aranos/team/add").get_data(
+        as_text=True
+    )
 
     resp = client.post(
         "/facility/Aranos/team/add",
-        data={"nurse_name": "Late Add", "rank": "EN", "carry_streak": "5"},
+        data={"nurse_name": "Late Add", "rank": "EN", "last_off": "5"},
     )
     assert resp.status_code == 302
     conn = store.connect(client.application.config["DATABASE_URL"])
     fid = _department_id(conn, "Aranos")
-    # The posted "5" was ignored: a nurse added after week one starts fresh at 0.
+    # The posted "5" was ignored: a nurse added after week one starts fresh at
+    # the schema default (0) — carry-over is no longer captured through this form.
     assert store.load_carry_over_streaks(conn, fid).get("Late Add") == 0
 
 

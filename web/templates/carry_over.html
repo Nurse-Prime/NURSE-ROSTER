@@ -25,37 +25,73 @@
       </a>
     </div>
   {% else %}
-    <p>{{ t('carry.intro') }}</p>
-    <p class="muted">{{ t('carry.help') }}</p>
+    {% from "_last_off_picker.html" import last_off_picker %}
+    <p class="carry-intro">
+      {{ t('carry.intro_pre') }} <strong>{{ t('carry.intro_vital') }}</strong>{{ t('carry.intro_post') }}
+    </p>
 
     <form method="post" action="{{ url_for('pages.carry_over', **facility.url_kwargs) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
 
-      {# One number per nurse — the same value the add-nurse form captures, shown
-         all at once here for review/adjust. Fields are named streak:<name>. #}
+      {% set ns = namespace(i=0) %}
       {% for rank_label, members in team_groups %}
         {% if not loop.first %}
           <p class="section-head">{{ rank_label }}</p>
         {% endif %}
         {% for nurse in members %}
-          <label class="field">
-            <span class="field-label">{{ nurse.name }}</span>
-            <input
-              type="number"
-              name="streak:{{ nurse.name }}"
-              value="{{ streaks.get(nurse.name, 0) }}"
-              min="0"
-              max="{{ max_streak }}"
-              inputmode="numeric"
-            />
-          </label>
+          {% set ns.i = ns.i + 1 %}
+          <div class="lastoff-block">
+            <p class="lastoff-name" id="lastoff-name-{{ ns.i }}">{{ nurse.name }}</p>
+            {{ last_off_picker(
+                 "last_off:" ~ nurse.name,
+                 chips_for[nurse.name],
+                 t('carry.caption_one'),
+                 t('carry.caption_many'),
+                 t('carry.unanswered'),
+                 streaks.get(nurse.name),
+                 "lastoff-name-" ~ ns.i
+               ) }}
+          </div>
         {% endfor %}
       {% endfor %}
 
       <div class="action-bar">
         <a class="btn btn-secondary" href="{{ url_for('pages.facility', **facility.url_kwargs) }}">{{ t('action.cancel') }}</a>
-        <button type="submit" class="btn btn-primary">{{ t('carry.save') }}</button>
+        <button
+          type="submit"
+          class="btn btn-primary"
+          data-progress-template="{{ t('carry.save_progress') }}"
+        >{{ t('carry.save_progress').format(answered=answered, total=total) }}</button>
       </div>
     </form>
+
+    <script>
+      // Progressive enhancement (design 2026-07-18 §4b): captions and the
+      // Save counter update as chips are tapped. Without JS the same facts
+      // render server-side after save — nothing here is load-bearing.
+      document.querySelectorAll(".lastoff").forEach((picker) => {
+        picker.addEventListener("change", (event) => {
+          const streak = Math.min(parseInt(event.target.value, 10), 6);
+          const caption = picker.querySelector(".lastoff-caption");
+          caption.textContent =
+            streak === 1
+              ? picker.dataset.captionOne
+              : picker.dataset.captionMany.replace("{n}", streak);
+          caption.classList.remove("lastoff-unanswered");
+          const save = document.querySelector("[data-progress-template]");
+          if (save) {
+            save.textContent = save.dataset.progressTemplate
+              .replace(
+                "{answered}",
+                document.querySelectorAll(".lastoff input:checked").length
+              )
+              .replace(
+                "{total}",
+                document.querySelectorAll(".lastoff").length
+              );
+          }
+        });
+      });
+    </script>
   {% endif %}
 {% endblock %}
