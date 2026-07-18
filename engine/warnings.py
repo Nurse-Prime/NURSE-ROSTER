@@ -16,6 +16,7 @@ _STANDARD_HALVES: int = 3
 _FAIRNESS_THRESHOLD: float = 2.0
 
 _DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+_BLOCK_NAMES: tuple[str, str] = ("morning", "afternoon")
 
 
 def coverage_summary(
@@ -97,6 +98,8 @@ def generate_warnings(
     callers that have no prior week (or don't track it) need no change.
     """
     warnings: list[str] = []
+    _warn_rn_less_blocks(warnings, coverage)
+    _warn_short_blocks(warnings, coverage)
     _warn_floor_blocks(warnings, coverage)
     _warn_split_rest(warnings, grid, srn_name)
     _warn_full_pairs(warnings, grid, rn_names, prev_saturday_full or {})
@@ -288,3 +291,37 @@ def _warn_fairness(
                 f"{name}: {days} working days this week"
                 f" ({abs(gap):.1f} {direction} team average of {avg:.1f})"
             )
+
+
+def _warn_rn_less_blocks(
+    warnings: list[str],
+    coverage: list[tuple[BlockCoverage, BlockCoverage]],
+) -> None:
+    """Every block with no RN — possible only for a declared short-staffed
+    facility (H3 is hard otherwise). The instruction names what the
+    in-charge must ARRANGE, not just the gap — Primus's approval condition
+    (rulings D2, 2026-07-17/18); it must reach the printed sheet."""
+    for d, day in enumerate(coverage):
+        for block, cov in zip(_BLOCK_NAMES, day):
+            if cov.staff_count and not cov.rn_present:
+                warnings.append(
+                    f"{_DAY_NAMES[d]} {block}: NO REGISTERED NURSE on this "
+                    "block — before this shift runs, make sure a registered "
+                    "nurse is in indirect supervision (on call, the matron, "
+                    "or a senior RN of a nearby department)"
+                )
+
+
+def _warn_short_blocks(
+    warnings: list[str],
+    coverage: list[tuple[BlockCoverage, BlockCoverage]],
+) -> None:
+    """Every block below the legal floor — again only reachable via the
+    standing declaration (ruling D3). Counts, not judgement."""
+    for d, day in enumerate(coverage):
+        for block, cov in zip(_BLOCK_NAMES, day):
+            if cov.below_floor:
+                warnings.append(
+                    f"{_DAY_NAMES[d]} {block}: {cov.staff_count} staff — "
+                    "below the legal staffing minimum (short-staffed mode)"
+                )

@@ -108,3 +108,35 @@ def test_declared_fully_staffed_week_has_zero_shortfall(
     assert all(
         b.rn_present and not b.below_floor for day in result.coverage for b in day
     )
+
+
+def test_rn_less_block_warning_names_indirect_supervision() -> None:
+    result = solve_week(_declared_input())
+    assert isinstance(result, RosterOutput)
+    rn_less_warnings = [w for w in result.warnings if "NO REGISTERED NURSE" in w]
+    assert len(rn_less_warnings) == 7
+    assert all("indirect supervision" in w for w in rn_less_warnings)
+
+
+def test_below_minimum_block_warning_names_the_count() -> None:
+    result = solve_week(_declared_input())
+    assert isinstance(result, RosterOutput)
+    assert any("below the legal staffing minimum" in w for w in result.warnings)
+
+
+def test_fully_staffed_week_gets_no_short_staffed_warnings(
+    base_nurses: list[Nurse],
+) -> None:
+    result = solve_week(_input(nurses=base_nurses, allow_short_staffed=True))
+    assert isinstance(result, RosterOutput)
+    assert not any("NO REGISTERED NURSE" in w for w in result.warnings)
+    assert not any("below the legal staffing minimum" in w for w in result.warnings)
+
+
+def test_declared_shortfall_is_the_arithmetic_minimum() -> None:
+    # 4 nurses x 7 block-presences = 28 supplied vs 42 required (14 blocks
+    # x floor 3): the locked tier must leave exactly 14 units short.
+    result = solve_week(_declared_input())
+    assert isinstance(result, RosterOutput)
+    shortfall = sum(max(0, 3 - b.staff_count) for day in result.coverage for b in day)
+    assert shortfall == 14
