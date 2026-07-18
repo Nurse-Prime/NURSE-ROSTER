@@ -65,9 +65,14 @@ migration. The chip is a richer question format, not richer data: it derives at
 the boundary and is discarded.
 
 The review page pre-fills each nurse's chip from her stored streak (streak N →
-the day-N chip; stored 0 → the Saturday chip), a lossless round-trip. The
-add-nurse form defaults to the Saturday chip (streak 0), matching today's
-default.
+the day-N chip; stored 0 → the Saturday chip), a lossless round-trip.
+
+**No default selection anywhere** (settled by the approved Option A mockup,
+whose "unanswered" dim state must be representable): an untouched radio group
+posts nothing, nothing is stored, and the review page renders that nurse as
+unanswered — dimmed prompt, counted in "Save — {answered} of {total}
+answered". Solve time already treats an absent name as streak 0 (the engine's
+documented default), so an unanswered nurse generates exactly as today.
 
 ## 4. Presentation (mockup-approved 2026-07-18, Option A)
 
