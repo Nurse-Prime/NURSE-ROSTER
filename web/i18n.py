@@ -832,6 +832,18 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Nothing was saved — your team and other weeks are untouched.",
         "af": "Niks is gestoor nie — jou span en ander weke is onaangeraak.",
     },
+    "infeasible.short_staffed_hint": {
+        "en": (
+            "If your facility genuinely runs short-staffed, you can turn on "
+            "short-staffed mode — the roster will then generate with every "
+            "gap clearly marked:"
+        ),
+        "af": (  # review
+            "As jou fasiliteit werklik onderbeman is, kan jy onderbeman-"
+            "modus aanskakel — die rooster genereer dan met elke gaping "
+            "duidelik gemerk:"
+        ),
+    },
     # --- refusal reasons (engine reason_key -> nurse-facing copy) ---
     # EN mirrors the engine's own reason for the same key (the engine string is
     # the fallback, so the pair must tell the same story); AF is a draft for

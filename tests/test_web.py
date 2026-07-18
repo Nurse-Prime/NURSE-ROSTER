@@ -1885,6 +1885,72 @@ def test_nudge_disappears_once_short_staffed_mode_is_already_on(
     assert nudge_snippet not in body
 
 
+# --- Task 8: refusal-time discovery hint + declared weeks render marks ------
+
+
+def _add_tiny_team(db: str, facility: str) -> None:
+    """The 4-nurse/1-RN team from tests/test_short_staffed.py's ``_tiny_team``:
+    too small for the legal floor undeclared (H4, ``team_too_small``), but
+    generates once declared (RN-less blocks warned, never refused)."""
+    assert _run(db, "add-facility", facility) == 0
+    assert _run(db, "add-nurse", facility, "RN1", "--rank", "RN") == 0
+    for name in ("EN1", "EN2", "EN3"):
+        assert _run(db, "add-nurse", facility, name, "--rank", "EN") == 0
+
+
+def _declare_short_staffed(db: str, facility: str) -> None:
+    conn = store.connect(db)
+    fac = store.load_facility_by_name(conn, OWNER, facility)
+    store.set_short_staffed(conn, fac.id, True)
+
+
+def test_refusal_hints_short_staffed_mode_for_undeclared_h4(
+    db: str, client: FlaskClient
+) -> None:
+    # Undeclared 4-nurse/1-RN team: precheck's team_too_small trips first
+    # (failing_constraint H4) — the exact moment the hint should appear.
+    _add_tiny_team(db, "Tiny")
+    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert "short-staffed mode" in page_text.lower()
+    assert "/settings" in page_text
+
+
+def test_refusal_shows_no_hint_when_already_declared(
+    db: str, client: FlaskClient
+) -> None:
+    # Declared facility, zero RNs on the team: the declared branch of
+    # precheck refuses this unconditionally (no_rn_on_team, H3 — "law tier,
+    # never bends"). Even though H3 is in the hint's constraint set, the
+    # facility having ALREADY declared must suppress it.
+    assert _run(db, "add-facility", "Bare") == 0
+    assert _run(db, "add-nurse", "Bare", "EN1", "--rank", "EN") == 0
+    _declare_short_staffed(db, "Bare")
+
+    resp = client.post("/facility/Bare/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert "short-staffed mode in settings" not in page_text.lower()
+
+
+def test_declared_roster_page_shows_the_block_marks(
+    db: str, client: FlaskClient
+) -> None:
+    # Declared 4-nurse/1-RN team: H3/H4 relax and the week generates, with
+    # RN-less blocks warned — proves Task 5's warnings module output flows
+    # through the existing roster-page warnings section unchanged.
+    _add_tiny_team(db, "Thin")
+    _declare_short_staffed(db, "Thin")
+
+    resp = client.post(
+        "/facility/Thin/generate", data={"week": _SUNDAY}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert "indirect supervision" in page_text.lower()
+
+
 # --- Legal pages + account data rights (checklist §6 / §13 / §14) ------------
 
 

@@ -611,6 +611,13 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                 else None
             ),
             off_values=off_values,
+            # The discovery hint (design §3, "subtle suggestion" ruling
+            # 2026-07-18): only at the exact moment of need — an H3/H4-class
+            # refusal — and only for a facility that hasn't declared yet.
+            show_short_staffed_hint=(
+                result.failing_constraint in ("H3", "H4")
+                and not fac.parent.short_staffed
+            ),
         )
 
     week = _selected_week(conn, fac.id)
