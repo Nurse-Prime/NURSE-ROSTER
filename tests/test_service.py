@@ -735,3 +735,30 @@ def test_generate_week_forwards_num_workers(
     service.generate_week(conn, solo_facility, _week(0), num_workers=2)
 
     assert seen["num_workers"] == 2
+
+
+# ---------------------------------------------------------------------------
+# short_staffed declaration plumbing (ruling D2/D3): the facility's standing
+# declaration must reach the engine unchanged, so H3/H4 can be relaxed (Tasks 1–5).
+# ---------------------------------------------------------------------------
+
+
+def test_generate_respects_the_standing_declaration(
+    conn: store.Connection, week_start: datetime.date
+) -> None:
+    """Without the short_staffed declaration, a small team is rejected outright.
+    With it set, the same team generates a roster with relaxed H3/H4."""
+    team = [
+        Nurse(name="R.N. Amakali", rank=Rank.RN),
+        Nurse(name="E.N. Beukes", rank=Rank.EN),
+        Nurse(name="E.N. Cloete", rank=Rank.EN),
+        Nurse(name="E.N. Dausab", rank=Rank.EN),
+    ]
+    _fid, department_id = store.save_combined_facility(conn, OWNER, "Tiny Clinic", team)
+    refused = service.generate_week(conn, department_id, week_start)
+    assert isinstance(refused, InfeasibleResult)  # undeclared: refused
+
+    store.set_short_staffed(conn, _fid, True)
+    result = service.generate_week(conn, department_id, week_start)
+    assert isinstance(result, RosterOutput)  # declared: generates + persists
+    assert store.load_roster(conn, department_id, week_start)

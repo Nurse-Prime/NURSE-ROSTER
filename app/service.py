@@ -86,6 +86,11 @@ def generate_week(
     department = store.load_department(conn, department_id)  # KeyError if unknown
     _ensure_week_free(conn, department_id, week_start)
 
+    # The standing short-staffed declaration lives on the parent facility
+    # (rulings D2/D3): one load, passed through verbatim — the service adds
+    # no scheduling judgement of its own.
+    facility = store.load_facility(conn, department.facility_id)
+
     seam = _seam_inputs_for(conn, department, week_start)
     roster_input = RosterInput(
         week_start=week_start,
@@ -97,6 +102,7 @@ def generate_week(
         sunday_history=seam.sunday_history,
         prev_weekend_rest=seam.prev_weekend_rest,
         weekend_off_history=seam.weekend_off_history,
+        allow_short_staffed=facility.short_staffed,
     )
 
     # num_workers caps CP-SAT's parallelism; None keeps the library default.
