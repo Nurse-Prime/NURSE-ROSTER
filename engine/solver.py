@@ -222,6 +222,7 @@ def solve_week(
             roster_input.prev_saturday_full,
             roster_input.limits,
             roster_input.week_start,
+            allow_short_staffed=roster_input.allow_short_staffed,
         )
 
     # UNKNOWN: the time limit hit before the week was proven solvable or impossible.

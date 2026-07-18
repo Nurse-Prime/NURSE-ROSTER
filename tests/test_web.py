@@ -1931,7 +1931,24 @@ def test_refusal_shows_no_hint_when_already_declared(
     resp = client.post("/facility/Bare/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
-    assert "short-staffed mode in settings" not in page_text.lower()
+    assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
+
+
+def test_refusal_shows_no_hint_for_undeclared_zero_rn_team(
+    db: str, client: FlaskClient
+) -> None:
+    # Undeclared all-EN unit: precheck's team_too_small trips first
+    # (failing_constraint H4, team of 4 < min_team of 6) — but declared mode
+    # refuses a zero-RN team unconditionally too (no_rn_on_team, H3 — "always
+    # refused"). The hint must not dangle a mode that cannot help this team.
+    assert _run(db, "add-facility", "AllEN") == 0
+    for name in ("EN1", "EN2", "EN3", "EN4"):
+        assert _run(db, "add-nurse", "AllEN", name, "--rank", "EN") == 0
+
+    resp = client.post("/facility/AllEN/generate", data={"week": _SUNDAY})
+    assert resp.status_code == 200
+    page_text = resp.get_data(as_text=True)
+    assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
 
 
 def test_declared_roster_page_shows_the_block_marks(

@@ -617,6 +617,9 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
             show_short_staffed_hint=(
                 result.failing_constraint in ("H3", "H4")
                 and not fac.parent.short_staffed
+                # Zero-RN wards are refused even declared (ruling: >=1 RN on
+                # team, always) — never dangle the mode where it cannot help.
+                and any(n.rank is Rank.RN for n in fac.nurses)
             ),
         )
 
