@@ -260,7 +260,9 @@ def test_landing_page_for_logged_out_visitor(db: str) -> None:
     resp = app.test_client().get("/")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "weekend arguments end here" in body  # the hook (English default)
+    # The hook (English default) — the headline renders as two .line spans,
+    # so assert the two halves rather than the joined sentence.
+    assert "The weekend arguments" in body and "end here." in body
     assert "Create your free account" in body  # signup CTA, not a quiz
     assert "application/ld+json" in body  # structured data for search engines
     assert '<meta name="robots" content="index, follow"' in body
