@@ -57,15 +57,21 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     # --- public landing page (Afrikaans is a first draft to be corrected) ---
-    "landing.hero.title": {
-        "en": "The weekend arguments end here.",
-        "af": "Die naweek-rusies eindig hier.",
+    # The display headline breaks per sentence part (one .line span each), and
+    # the break point differs between languages — hence two keys, not one.
+    "landing.hero.title.line1": {
+        "en": "The weekend arguments",
+        "af": "Die naweek-rusies",
+    },
+    "landing.hero.title.line2": {
+        "en": "end here.",
+        "af": "eindig hier.",
     },
     "landing.hero.subtitle": {
         "en": (
-            "Off-On Duty builds your ward's weekly off-duty roster for you — "
+            "Off-On Duty draws your ward's weekly off-duty roster for you — "
             "sharing weekends, Sundays and hours evenly, keeping every shift "
-            "legal, and handing you a finished roster in minutes instead of hours."
+            "legal, and handing you a finished week in minutes instead of hours."
         ),
         "af": (
             "Off-On Duty stel jou saal se weeklikse afdiensrooster vir jou op — "
@@ -85,13 +91,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     "landing.hero.note": {
-        "en": "For nurses-in-charge at Namibian MoHSS health facilities.",
-        "af": (
-            "Vir verpleegkundiges-in-beheer by Namibiese "
-            "MoHSS-gesondheidsfasiliteite."
-        ),
+        "en": "For nurses-in-charge at Namibian MoHSS facilities",
+        "af": "Vir verpleegkundiges-in-beheer by Namibiese MoHSS-fasiliteite",
     },
-    "landing.value.legal.title": {"en": "Always legal", "af": "Altyd wettig"},
+    # --- short section labels for the masthead's anchor links ---
+    "landing.nav.rules": {"en": "The rules", "af": "Die reëls"},
+    "landing.nav.faq": {"en": "Questions", "af": "Vrae"},
     # --- hero fact strip (the social-proof line: real law, real ward) ---
     "landing.fact.law": {
         "en": "Namibian Labour Act 11 of 2007",
@@ -110,6 +115,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Werk op enige foon",
     },
     # --- the rules ledger (replaces the old three-claim band) ---
+    "landing.rules.kicker": {"en": "The guarantees", "af": "Die waarborge"},
     "landing.rules.title": {
         "en": "The rules it never breaks",
         "af": "Die reëls wat dit nooit breek nie",
@@ -199,6 +205,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     # --- FAQ ---
+    "landing.faq.kicker": {"en": "Before you join", "af": "Voor jy aansluit"},
     "landing.faq.title": {
         "en": "Questions, answered",
         "af": "Vrae, beantwoord",
@@ -262,9 +269,33 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     "landing.grid.caption": {
-        "en": "A finished week — fair, legal, ready to share.",
-        "af": "'n Voltooide week — billik, wettig, gereed om te deel.",
+        "en": (
+            "A neat, hand-filled off-duty roster form — fair, legal, ready " "to share."
+        ),
+        "af": (
+            "'n Netjiese, met die hand ingevulde afdiensvorm — billik, "
+            "wettig, gereed om te deel."  # review
+        ),
     },
+    # --- the hero's proof: labels on the hand-filled register form ---
+    "landing.form.org": {
+        "en": "Off-On Duty · MoHSS off-duty register",
+        "af": "Off-On Duty · MoHSS afdiensregister",
+    },
+    "landing.form.title": {
+        "en": "Weekly off-duty roster",
+        "af": "Weeklikse afdiensrooster",
+    },
+    "landing.form.facility": {"en": "Facility", "af": "Fasiliteit"},
+    "landing.form.ward": {"en": "Ward", "af": "Saal"},
+    "landing.form.week_ending": {"en": "Week ending", "af": "Week eindig"},
+    "landing.form.checked": {
+        "en": "Checked against the Labour Act 11 of 2007",
+        "af": "Nagegaan teen die Arbeidswet 11 van 2007",
+    },
+    "landing.form.sig_label": {"en": "Sister i/c", "af": "Suster in beheer"},
+    "landing.form.stamp": {"en": "Complies", "af": "Voldoen"},
+    "landing.how.kicker": {"en": "Three steps", "af": "Drie stappe"},
     "landing.how.title": {"en": "How it works", "af": "Hoe dit werk"},
     "landing.how.s1.title": {
         "en": "Add your team — once",
@@ -284,9 +315,27 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "A complete, legal, fair roster in seconds — print or share.",
         "af": "'n Volledige, wettige, billike rooster in sekondes — druk of deel.",
     },
+    "landing.cred.kicker": {
+        "en": "Why it can be trusted",
+        "af": "Hoekom dit vertrou kan word",
+    },
     "landing.cred.title": {
         "en": "Built on the law, not guesswork",
         "af": "Gebou op die wet, nie raaiwerk nie",
+    },
+    "landing.cred.credit": {
+        "en": "Healthcare, held to the law",
+        "af": "Gesondheidsorg gemeet teen die wet",
+    },
+    "landing.cred.emblem_alt": {
+        "en": (
+            "An emblem: the scales of justice crowned with a health cross — "
+            "healthcare held to the law"
+        ),
+        "af": (
+            "'n Embleem: die skaal van geregtigheid gekroon met 'n "
+            "gesondheidskruis — gesondheidsorg gemeet teen die wet"  # review
+        ),
     },
     "landing.cred.body": {
         "en": (

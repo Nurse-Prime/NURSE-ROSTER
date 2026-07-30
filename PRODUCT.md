@@ -4,7 +4,7 @@
 
 product
 
-*(The public landing page at `/` is the one brand-register surface; everything behind login is product register. This file carries the product default — landing work should load the brand reference too.)*
+*(The public landing page at `/` is the one brand-register surface; everything behind login is product register. This file carries the product default — landing work should load the brand reference too: the "Organic" system from the claude.ai/design project "Off-On Duty Landing Redesign" — warm paper ground, Caprasimo display voice, terracotta + sage accents, hand-drawn marginalia. Its tokens are ported into `web/static/landing.css`.)*
 
 ## Users
 
@@ -29,10 +29,10 @@ Success = a nurse-in-charge trusts the output enough to hand it to her matron, a
 
 ## Anti-references
 
-- **Generic AI-SaaS landing pages** — cream/beige body, gradient text, identical icon-card grids, eyebrow labels over every section.
+- **Generic AI-SaaS landing pages** — gradient text, identical icon-card grids, interchangeable sections that could sell anything. (The landing's own warm-paper ground and kickers are the deliberate Organic brand register — the anti-reference is the templated look, not any one color.)
 - **Enterprise health software** (hospital ERP look) — dense gray chrome, tiny type, bureaucratic coldness.
 - **Toy/consumer gloss** — playful illustrations, bouncy motion, anything that undermines "this output is a legal document."
-- The current hero's failure mode: an oversized cut-out photo awkwardly placed/cropped on mobile, colors clashing with the subject's clothing.
+- The pre-2026-07 hero's failure mode (retired by the Organic redesign): an oversized cut-out photo awkwardly placed/cropped on mobile, colors clashing with the subject's clothing. The credibility section now carries a drawn emblem, not a photo.
 
 ## Design Principles
 
