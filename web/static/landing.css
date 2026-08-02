@@ -101,8 +101,21 @@
   --shadow-lg: 0 12px 32px color-mix(in srgb, #2e2b25 22%, transparent);
 
   /* style.css paints keyboard-focus rings from this token; retune it to the
-     Organic accent so the ring matches the page, mechanism unchanged. */
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--color-accent) 55%, transparent);
+     Organic accent so the ring matches the page, mechanism unchanged. A plain
+     rgba, not color-mix: style.css pairs the ring with outline:none, so on
+     engines without color-mix the substitution would fail and keyboard focus
+     would go invisible. (0.55 alpha ≡ the 55% mix of #c67139.) */
+  --focus-ring: 0 0 0 3px rgba(198, 113, 57, 0.55);
+
+  /* Flash tints in the Organic register — style.css's .flash-* read these,
+     which keeps the scoping promise above (shared chrome renders in this
+     palette, not the app theme's). */
+  --color-success-bg: var(--color-accent-2-200);
+  --color-success-ink: var(--color-accent-2-800);
+  --color-info-bg: var(--color-neutral-200);
+  --color-info-ink: var(--color-neutral-800);
+  --color-warn-bg: var(--color-accent-100);
+  --color-warn-ink: var(--color-accent-800);
 }
 
 /* The landing owns the full viewport width; the design's .wrap centres its
@@ -111,6 +124,9 @@ main:has(.landing) {
   max-width: none;
   padding: 0;
 }
+/* The stripped main padding would let a flash message run edge-to-edge here;
+   give it the page's own margins instead. */
+main:has(.landing) .flash { margin: var(--space-3) var(--edge); }
 
 /* — Organic base: ground, type voice, selection (over style.css's app look) — */
 body {
@@ -205,18 +221,29 @@ a { text-underline-offset: 3px; }
   --full-bg: var(--color-accent-300); --full-ink: var(--color-accent-900);
 }
 html { scroll-behavior: smooth; }
+/* anchored sections breathe at the top instead of landing flush */
+.how, .rules, .faq { scroll-margin-top: var(--leading); }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
-body { margin: 0; text-wrap: pretty; overflow-x: clip; }
+/* hidden first: engines without 'clip' must not fall back to visible — the
+   hero's overhung circle would widen the page and let it pan sideways. */
+body { margin: 0; text-wrap: pretty; overflow-x: hidden; overflow-x: clip; }
 .wrap { max-width: 1200px; margin: 0 auto; padding: 0 var(--edge); }
 a { color: var(--color-accent-700); }
 a:hover { color: var(--color-accent-800); }
 
-/* — nav: the system's masthead, with the language pill and the one action — */
-.nav { padding-inline: max(var(--edge), calc((100% - 1200px) / 2 + var(--edge))); }
+/* — nav: the system's masthead, with the language pill and the one action.
+     Wrap is allowed: the links are nowrap and the body clips overflow, so
+     without it a narrow viewport would cut off the signup button. — */
+.nav { padding-inline: max(var(--edge), calc((100% - 1200px) / 2 + var(--edge)));
+  flex-wrap: wrap; row-gap: var(--space-2); }
 .nav a { white-space: nowrap; }
-.nav .nav-brand { display: inline-flex; align-items: center; gap: 10px; }
+/* font-size on the compound selector: it must outrank `.nav a` now that the
+   brand is a home link. */
+.nav .nav-brand { display: inline-flex; align-items: center; gap: 10px;
+  font-size: 18px; }
 .nav .nav-brand svg { color: var(--color-accent); flex-shrink: 0; }
-.nav-cta { display: inline-flex; align-items: center; gap: var(--space-3); margin-left: auto; }
+.nav-cta { display: inline-flex; align-items: center; gap: var(--space-3); margin-left: auto;
+  flex-wrap: wrap; justify-content: flex-end; row-gap: var(--space-2); }
 .lang-pill { display: inline-flex; gap: 2px; padding: 3px; border-radius: 999px;
   background: var(--color-neutral-100); }
 .lang-pill a, .lang-pill .lang-current { display: inline-flex; align-items: center;
@@ -226,7 +253,12 @@ a:hover { color: var(--color-accent-800); }
 .lang-pill a:hover { color: var(--color-text); }
 .lang-pill .lang-current { background: var(--color-bg);
   color: var(--color-accent-700); box-shadow: var(--shadow-sm); }
-@media (max-width: 720px) { .nav > a, .nav .signin-link { display: none; } }
+@media (max-width: 720px) {
+  .nav > a:not(.nav-brand), .nav .signin-link { display: none; }
+  /* full-width second row: pill + signup right-aligned, free to wrap again
+     on very narrow phones — the signup button can never be clipped. */
+  .nav-cta { width: 100%; }
+}
 
 /* — kicker (terracotta's deep step: 5.7:1 on the cream) — */
 .kicker { display: block; font-size: 13px; line-height: var(--half);
@@ -283,7 +315,7 @@ a:hover { color: var(--color-accent-800); }
   --pen: #223247; --pen-red: var(--color-accent-700);
   background: #fcf6ea; border-radius: var(--radius-sm);
   box-shadow: var(--shadow-lg); padding: clamp(18px, 2.6vw, 26px);
-  transform: rotate(-1.2deg);
+  rotate: -1.2deg; /* the rotate property, not transform — see the motion block */
   border: 1px solid color-mix(in srgb, var(--color-text) 12%, transparent); }
 .proof::before { content: ""; position: absolute; inset: 0; border-radius: inherit;
   pointer-events: none; opacity: 0.5;
@@ -328,8 +360,11 @@ a:hover { color: var(--color-accent-800); }
 .mr .mr-cell.c-off { color: var(--ink-muted); font-size: 13px; }
 .mr .mr-cell.c-full { text-decoration: underline; text-decoration-color: var(--pen-red);
   text-underline-offset: 2px; }
-.mr .mr-cell:nth-child(3n) { transform: rotate(-2.5deg); }
-.mr .mr-cell:nth-child(4n) { transform: rotate(2deg); }
+/* the rotate property composes with cell-in's transform animation; a
+   transform here would be overwritten while animating, then snap in at the
+   end. Engines without it just lose the decorative scatter. */
+.mr .mr-cell:nth-child(3n) { rotate: -2.5deg; }
+.mr .mr-cell:nth-child(4n) { rotate: 2deg; }
 
 .form-foot { display: flex; align-items: flex-end; justify-content: space-between;
   gap: var(--space-3); margin-top: 11px; padding-top: 8px; border-top: 2px solid var(--ink-line); }
@@ -453,8 +488,9 @@ a:hover { color: var(--color-accent-800); }
   padding: clamp(28px, 5vw, 56px); perspective: 800px; }
 .cred-figure svg { width: 100%; height: auto; max-width: 300px; display: block;
   color: var(--color-accent-700); }
+/* 70% mix ≈ 4.9:1 on the paper — AA for the 12px caption (55% was 3.6:1). */
 .cred-credit { font-size: 12px; line-height: var(--half); margin: var(--half) 0 0;
-  color: color-mix(in srgb, var(--color-text) 55%, transparent); }
+  color: color-mix(in srgb, var(--color-text) 70%, transparent); }
 .cred-copy .body { font-size: 16px; line-height: var(--leading); max-width: 56ch;
   color: color-mix(in srgb, var(--color-text) 82%, transparent);
   margin: calc(var(--leading) - 1cap) 0 0; }
@@ -507,11 +543,13 @@ footer a { color: color-mix(in srgb, var(--color-text) 70%, transparent); }
 @media (max-width: 960px) {
   .hero-grid { grid-template-columns: 1fr; }
   .proof-stage { justify-content: flex-start; }
-  .proof { transform: none; }
+  .proof { rotate: none; }
 }
 
 /* — motion: the roster assembles cell by cell, the verdict lands last;
-     the hero copy rises once — */
+     the hero copy rises once. Keyframes animate transform only — the static
+     tilts live on the rotate property, so they hold through and after every
+     animation instead of snapping in when it ends. — */
 @media (prefers-reduced-motion: no-preference) {
   .hero-panel > * { animation: rise 0.7s ease-out backwards; }
   .hero-panel .kicker { animation-delay: 0.02s; }
@@ -522,17 +560,18 @@ footer a { color: color-mix(in srgb, var(--color-text) 70%, transparent); }
   @keyframes rise { from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: translateY(0); } }
   .proof { animation: proof-in 0.7s 0.25s ease-out backwards; }
-  @keyframes proof-in { from { opacity: 0; transform: rotate(-1.2deg) translateY(18px); }
-    to { opacity: 1; transform: rotate(-1.2deg) translateY(0); } }
+  @keyframes proof-in { from { opacity: 0; transform: translateY(18px); }
+    to { opacity: 1; transform: translateY(0); } }
   .mr-cell { animation: cell-in 0.32s ease-out backwards;
     animation-delay: calc(0.7s + var(--d, 0) * 0.03s); }
   @keyframes cell-in { from { opacity: 0; transform: translateY(5px) scale(0.9); }
     to { opacity: 1; transform: translateY(0) scale(1); } }
-  .form-stamp { animation: stamp-in 0.35s 1.9s ease-out backwards; }
+  /* 2.1s: the last cell (--d: 34) settles at 2.04s, so the verdict truly
+     lands last. */
+  .form-stamp { animation: stamp-in 0.35s 2.1s ease-out backwards; }
   @keyframes stamp-in { from { opacity: 0; transform: rotate(-14deg) scale(1.7); }
     to { opacity: 0.8; transform: rotate(-14deg) scale(1); } }
 }
-@media (prefers-reduced-motion: reduce) { .proof { transform: rotate(-1.2deg); } }
 
 /* ————————————————————————————————————————————————————————————————
    HUMAN TOUCHES — a designer's hand over the machined layout: a washed
@@ -548,7 +587,7 @@ body::before {
   background-size: 180px 180px;
 }
 
-.how, .rules, .close, .features, .faq { position: relative; }
+.how, .rules, .close, .faq { position: relative; }
 .hero-panel { position: relative; }
 
 .bg-doodle { position: absolute; pointer-events: none; z-index: -1;
@@ -559,10 +598,6 @@ body::before {
 .underline-doodle { display: block; width: clamp(190px, 24vw, 260px); height: 22px;
   margin: -2px 0 0 6px; color: var(--color-accent); overflow: visible; }
 .hero-panel > .underline-doodle { animation: none; }
-
-.proof-head { position: relative; }
-.legal-ring { position: absolute; right: -9px; top: -11px; width: 108px; height: 50px;
-  color: var(--color-accent); }
 
 .sparkle { width: 34px; height: 34px; }
 .hero .sparkle { right: 30px; bottom: 96px; color: var(--color-accent-2); }
@@ -582,8 +617,6 @@ body::before {
 @media (prefers-reduced-motion: no-preference) {
   .draw { stroke-dasharray: 1; stroke-dashoffset: 1;
     animation: hand-draw 1s ease-out forwards; animation-delay: 0.5s; }
-  .draw2 { stroke-dasharray: 1; stroke-dashoffset: 1;
-    animation: hand-draw 0.9s ease-out forwards; animation-delay: 2.35s; }
   @keyframes hand-draw { to { stroke-dashoffset: 0; } }
   .sprig, .sparkle { transform-origin: 50% 90%; animation: sway 7s ease-in-out infinite; }
   .sprig-how { animation-duration: 8.5s; animation-direction: reverse; }
@@ -599,7 +632,7 @@ body::before {
     0%, 100% { transform: rotateY(-9deg) rotateX(3deg); }
     50% { transform: rotateY(9deg) rotateX(-2deg); } }
 }
-@media (prefers-reduced-motion: reduce) { .draw, .draw2 { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .draw { stroke-dashoffset: 0; } }
 
 /* — more marginalia: a stained, taped desk register; a lassoed step; stuck-on
      stars; and step numbers set down slightly by hand — */
@@ -618,10 +651,6 @@ body::before {
 .how-steps li:nth-child(3) .how-num { transform: rotate(4deg); }
 .step-ring { position: absolute; left: -14px; top: -13px; width: 112px; height: 112px;
   color: var(--color-accent); pointer-events: none; }
-
-.proof { position: relative; }
-.proof-star { position: absolute; right: -16px; top: -18px; width: 40px; height: 40px;
-  color: var(--color-accent); pointer-events: none; z-index: 3; }
 
 .star-doodle { width: 30px; height: 30px; }
 .rules .star-a { right: 8%; top: 2px; color: var(--color-accent-2); }

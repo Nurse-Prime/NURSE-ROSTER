@@ -76,7 +76,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": (
             "Off-On Duty stel jou saal se weeklikse afdiensrooster vir jou op — "
             "versprei naweke, Sondae en ure eweredig, hou elke skof wettig, en gee "
-            "jou 'n voltooide rooster in minute in plaas van ure."
+            "jou 'n voltooide week in minute in plaas van ure."  # review
         ),
     },
     "landing.cta.create": {
@@ -97,6 +97,9 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- short section labels for the masthead's anchor links ---
     "landing.nav.rules": {"en": "The rules", "af": "Die reëls"},
     "landing.nav.faq": {"en": "Questions", "af": "Vrae"},
+    # Landmark names announced by screen readers, never drawn on screen.
+    "landing.nav.label": {"en": "Main menu", "af": "Hoofkieslys"},  # review
+    "landing.footer.nav.label": {"en": "Legal", "af": "Regsinligting"},  # review
     # --- hero fact strip (the social-proof line: real law, real ward) ---
     "landing.fact.law": {
         "en": "Namibian Labour Act 11 of 2007",
@@ -289,6 +292,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     "landing.form.facility": {"en": "Facility", "af": "Fasiliteit"},
     "landing.form.ward": {"en": "Ward", "af": "Saal"},
     "landing.form.week_ending": {"en": "Week ending", "af": "Week eindig"},
+    # The handwriting's values, translated like their labels ("Aranos H.C."
+    # and the signature stay as proper nouns).
+    "landing.form.no": {"en": "Form OD·7", "af": "Vorm OD·7"},  # review
+    "landing.form.ward_value": {"en": "General", "af": "Algemeen"},  # review
+    "landing.form.week_value": {"en": "13 Jun", "af": "13 Jun"},
+    "landing.form.act": {"en": "Act 11/2007", "af": "Wet 11/2007"},  # review
     "landing.form.checked": {
         "en": "Checked against the Labour Act 11 of 2007",
         "af": "Nagegaan teen die Arbeidswet 11 van 2007",
