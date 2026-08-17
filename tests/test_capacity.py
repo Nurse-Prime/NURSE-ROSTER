@@ -17,6 +17,12 @@ _WEEK = datetime.date(2026, 5, 31)  # a Sunday
 
 
 def _team(n_rn: int, n_en: int) -> list[Nurse]:
+    """A team of exactly ``n_rn`` RNs and ``n_en`` ENs, no SRN.
+
+    Capacity arithmetic only counts *floor* nurses (the SRN sits outside the
+    coverage count, spec §1), so these tests build teams without one and read
+    the resulting numbers directly.
+    """
     return [Nurse(name=f"RN{i}", rank=Rank.RN) for i in range(n_rn)] + [
         Nurse(name=f"EN{i}", rank=Rank.EN) for i in range(n_en)
     ]
@@ -170,6 +176,13 @@ def test_precheck_off_entries_without_a_week_start_are_rejected() -> None:
 
 
 def _tiny_team() -> list[Nurse]:
+    """The 1 RN + 3 EN ward the short-staffed declaration exists for (spec H4).
+
+    Its arithmetic is the whole point: 4 nurses x 7 block-presences = 28,
+    against the 42 that 3-per-block over 14 blocks would need. Undeclared it
+    must be refused; declared it must be allowed to try, because 28 still
+    clears the absolute F2 remnant of one body per block (14).
+    """
     return [
         Nurse(name="R.N. Amakali", rank=Rank.RN),
         Nurse(name="E.N. Beukes", rank=Rank.EN),

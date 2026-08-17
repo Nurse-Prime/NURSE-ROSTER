@@ -39,6 +39,12 @@ def _solve(
     requests: Sequence[DayOffRequest] = (),
     leave: Sequence[LeaveEntry] = (),
 ) -> RosterOutput:
+    """Solve a week for the shared team, asserting it was feasible.
+
+    Returns ``RosterOutput`` rather than the union so each test can read the
+    grid directly. A refusal fails here with the engine's own reason attached,
+    which is far easier to diagnose than an ``AttributeError`` further down.
+    """
     result = solve_week(
         RosterInput(
             week_start=WEEK,
@@ -53,6 +59,7 @@ def _solve(
 
 
 def _counts(schedule: list[ShiftState]) -> tuple[int, int]:
+    """One nurse's ``(fulls, halves)`` for the week — the pair H10 fixes exactly."""
     fulls = sum(s is ShiftState.FULL for s in schedule)
     halves = sum(s in (ShiftState.AM, ShiftState.PM) for s in schedule)
     return fulls, halves

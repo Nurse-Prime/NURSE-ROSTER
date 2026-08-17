@@ -38,6 +38,11 @@ WEEK_2 = WEEK_1 + datetime.timedelta(days=7)
 
 
 def _sunday_fulls(roster: RosterOutput) -> set[str]:
+    """Who drew a 7-7 on Sunday (day 0) — the shift S16 rotates.
+
+    A set, not a count: S15 already fixes *how many* Sunday fulls a week has,
+    so these tests are about **who** carries the 11 overtime hours.
+    """
     return {n for n, s in roster.grid.items() if s[0] == ShiftState.FULL}
 
 

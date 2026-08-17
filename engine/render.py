@@ -22,6 +22,18 @@ def render_roster(result: RosterOutput | InfeasibleResult) -> str:
 
 
 def _render_roster_output(r: RosterOutput) -> str:
+    """Lay a solved week out like the paper off-duty register.
+
+    Nurses down the side, Sun–Sat across, then each nurse's paid hours and the
+    consecutive-day streak she carries into next week. Below the grid: the
+    per-block coverage summary and every warning the engine raised.
+
+    The warnings are printed unconditionally — including the "none" line — for
+    the reason the spec calls the output contract (§7): the first live quality
+    decay went unnoticed because a display silently dropped the warnings the
+    engine had attached. A renderer that can omit them is a renderer that can
+    hide a 51-hour week.
+    """
     name_w = max(len("Nurse"), *(len(name) for name in r.grid))
 
     days = " ".join(d.center(_CELL) for d in _DAY_NAMES)

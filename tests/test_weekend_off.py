@@ -22,6 +22,13 @@ _ONE_WORKER = 1
 
 
 def _team(rns: int, ens: int) -> list[Nurse]:
+    """A team of the given RN/EN mix, no SRN — sized per test.
+
+    S17 only places rest days that were already owed, so these tests need a
+    ward roomy enough that granting a weekend off costs the balance rules
+    nothing; the size is passed in rather than fixed so a test can also show
+    the rule bending gracefully on a tight week.
+    """
     return [Nurse(f"RN_{i}", Rank.RN) for i in range(1, rns + 1)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, ens + 1)
     ]

@@ -38,10 +38,16 @@ class _ListHandler(logging.Handler):
     """
 
     def __init__(self) -> None:
+        """Start with an empty record list; the handler keeps everything it sees."""
         super().__init__()
         self.records: list[logging.LogRecord] = []
 
     def emit(self, record: logging.LogRecord) -> None:
+        """Keep the record itself, unformatted.
+
+        Assertions read record *attributes* (``action``, ``request_id``, …),
+        so formatting here would throw away exactly what the tests check.
+        """
         self.records.append(record)
 
 

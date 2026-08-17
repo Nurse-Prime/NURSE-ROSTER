@@ -22,6 +22,12 @@ _REQUIRED = (
 
 
 def _set_all(monkeypatch: pytest.MonkeyPatch, dsn: str) -> None:
+    """Set every secret a production boot requires.
+
+    The paired test then unsets them one at a time to prove the app refuses to
+    start on a missing one — a deploy must never silently fall back to
+    development defaults (checklist §5/§12).
+    """
     monkeypatch.setenv("ENV", "production")
     monkeypatch.setenv("SECRET_KEY", "a-real-production-key")
     monkeypatch.setenv("DATABASE_URL", dsn)

@@ -30,6 +30,7 @@ OUT = (
 
 
 def _fetch_page(page: int) -> list[Record]:
+    """Fetch one page of facilities from the MFL API, or an empty list at the end."""
     url = f"{API}?page={page}&per_page={PER_PAGE}"
     req = urllib.request.Request(url, headers={"User-Agent": "nurse-roster/1.0"})
     # The MFL host serves an incomplete certificate chain. This is a public
@@ -61,6 +62,13 @@ def fetch_all() -> list[Record]:
 
 
 def _trim(value: str | None, suffix: str) -> str | None:
+    """Drop a redundant suffix from a place name ("Khomas Region" → "Khomas").
+
+    The API repeats the word in every row; the typeahead shows region and
+    district beside a label that already says what they are, so the suffix is
+    noise on a phone-width line. Returns ``None`` for anything that trims to
+    empty, keeping "missing" a single representation.
+    """
     if not value:
         return None
     return value.removesuffix(suffix).strip() or None
@@ -79,6 +87,13 @@ def to_entry(r: Record) -> Record:
 
 
 def main() -> None:
+    """Rebuild ``web/data/facilities_directory.json`` from the live MFL API.
+
+    Run by hand and committed with its output — this is a build step, not
+    something the app ever executes. Entries are sorted case-insensitively by
+    name so the committed file has a stable order and a refresh produces a
+    readable diff rather than a reshuffle.
+    """
     entries = sorted(
         (to_entry(r) for r in fetch_all()), key=lambda e: e["name"].lower()
     )

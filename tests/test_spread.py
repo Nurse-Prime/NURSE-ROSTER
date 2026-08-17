@@ -61,6 +61,14 @@ _OFF_SUN_MON = ["A.K. Mupunga", "D.D. Dhlamini", "F.B. Jahs", "M. Aileka"]
 
 
 def july5_input() -> RosterInput:
+    """The real 17-nurse Aranos week of 5 July that produced the S13 feedback.
+
+    Kept as an exact transcription — team, ranks, and the four Sun+Mon
+    request-book pins — because this is the week where the in-charge saw
+    blocks of 6 on Mon/Tue against 14 on Fri, and more than half the team off
+    on one day. S13 exists because of this input, so the tests below assert
+    against the real thing rather than a synthetic team.
+    """
     nurses = [Nurse(name, Rank.RN) for name in _RNS] + [
         Nurse(name, Rank.EN) for name in _ENS
     ]
@@ -90,6 +98,12 @@ def _block_presences(roster: RosterOutput) -> list[int]:
 
 
 def _workers_per_day(roster: RosterOutput) -> list[int]:
+    """Headcount on duty each day — S13's second facet, distinct from presence.
+
+    Not derivable from block presence: 8 fulls and 4 fulls + 9 halves give
+    identical presence but put very different numbers of people on the floor,
+    and it is headcount the ">half the team off today" complaint is about.
+    """
     return [sum(roster.grid[n][d].is_working for n in roster.grid) for d in range(7)]
 
 

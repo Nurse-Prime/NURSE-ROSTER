@@ -122,6 +122,7 @@ def register_request_logging(app: Flask) -> None:
 
     @app.before_request
     def _start_request() -> None:
+        """Stamp this request with a correlation id and a start time."""
         # A short correlation id: enough entropy to be unique in the logs, short
         # enough to eyeball. Stored on g so the error handlers can quote it.
         setattr(g, _REQUEST_ID_ATTR, uuid.uuid4().hex[:12])
@@ -129,6 +130,12 @@ def register_request_logging(app: Flask) -> None:
 
     @app.after_request
     def _log_request(response: Response) -> Response:
+        """Emit one structured line per request, then return the response as-is.
+
+        Path only, never the query string: a query can carry a nurse's name or
+        a marked day-off grid, and neither belongs in a log (§8). The response
+        is passed through untouched — this hook observes, it never rewrites.
+        """
         start = getattr(g, _REQUEST_START_ATTR, None)
         duration_ms = (time.perf_counter() - start) * 1000.0 if start else 0.0
         logging_config.log_request(
@@ -154,19 +161,29 @@ def register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(404)
     def _not_found(error: HTTPException) -> tuple[str, int]:
+        """A calm "not found" page. Not logged as a bug — a stale bookmark, a
+        mistyped week, or a deleted facility all land here legitimately."""
         return _render_error("error.page.not_found", 404), 404
 
     @app.errorhandler(403)
     def _forbidden(error: HTTPException) -> tuple[str, int]:
+        """A calm "not allowed" page, e.g. a rejected CSRF token."""
         return _render_error("error.page.forbidden", 403), 403
 
     @app.errorhandler(500)
     def _server_error(error: Exception) -> tuple[str, int]:
+        """A real bug: log the traceback for us, show the friendly page to her."""
         _log_traceback(error)
         return _render_error("error.page.server", 500), 500
 
     @app.errorhandler(Exception)
     def _unhandled(error: Exception) -> HTTPException | tuple[str, int]:
+        """Catch-all so no exception can ever escape as a stack trace.
+
+        Passes deliberate ``abort(...)`` calls straight through and treats
+        only genuinely unexpected exceptions as 500s — see the comment below
+        for why returning the HTTPException matters rather than re-raising it.
+        """
         # An HTTPException carries its own status (e.g. abort(400)) and is not a
         # bug — return it unchanged so Flask sends its own response. (Re-raising
         # it here does NOT fall back to the default rendering: an exception

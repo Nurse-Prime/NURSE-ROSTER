@@ -78,6 +78,12 @@ TEST_WEEK_START = datetime.date(2026, 5, 31)
 
 @pytest.fixture
 def week_start() -> datetime.date:
+    """The fixed Sunday every weekly test builds on (2026-05-31).
+
+    A constant, never ``today()``: the engine rejects a week that does not
+    start on a Sunday (validation), and a suite whose dates move would pass or
+    fail depending on the day it was run.
+    """
     return TEST_WEEK_START
 
 

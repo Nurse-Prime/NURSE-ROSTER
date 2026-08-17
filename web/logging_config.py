@@ -114,6 +114,14 @@ class JsonFormatter(logging.Formatter):
     """
 
     def format(self, record: logging.LogRecord) -> str:
+        """Serialise one record to a JSON line, dropping any field not whitelisted.
+
+        Allow-list, never deny-list: an ``extra`` key nobody vetted is
+        discarded rather than printed, so a future ``logger.info(...,
+        extra={"nurse": name})`` cannot leak a person's name into the logs by
+        accident (§8). That is why unknown keys are skipped silently instead
+        of raising — the safe behaviour must also be the effortless one.
+        """
         payload: dict[str, Any] = {
             "ts": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
             "level": record.levelname,
