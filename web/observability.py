@@ -17,17 +17,26 @@ so the app factory stays a thin assembly:
 3. **Sentry** (§8 [T2]) — *opt-in*. If ``SENTRY_DSN`` is set we initialise the
    SDK; if it is unset this is completely inert (and the SDK need not even be
    installed). The import is lazy and guarded so type-checking and a normal local
-   run never require the package.
+   run never require the package. Exceptions reach Sentry through *one* explicit
+   call (:func:`_capture_to_sentry`) rather than an integration hook — see that
+   function for why the Flask integration alone would never fire here.
 """
 
 import os
 import time
 import uuid
+from typing import TYPE_CHECKING
 
 from flask import Flask, Response, g, render_template, request
 from werkzeug.exceptions import HTTPException
 
 from web import logging_config
+
+if TYPE_CHECKING:
+    # Types only — the runtime import stays optional (see init_sentry). When
+    # sentry-sdk is absent these resolve to Any via the pyproject override, so
+    # type-checking works with or without the package installed.
+    from sentry_sdk.types import Event, Hint
 
 # Request-scoped keys on ``g``. Names are namespaced to avoid colliding with the
 # app's own ``g.lang`` / ``g.owner_id`` / ``g.csrf_token``.
@@ -52,19 +61,55 @@ def init_sentry() -> bool:
         # ignore_missing_imports override for sentry_sdk.* in pyproject.toml.
         import sentry_sdk
         from sentry_sdk.integrations.flask import FlaskIntegration
+        from sentry_sdk.integrations.logging import LoggingIntegration
     except ImportError:
         # DSN set but the SDK isn't installed — log loudly, don't crash the app.
         logging_config.logger.warning("SENTRY_DSN set but sentry-sdk not installed")
         return False
     sentry_sdk.init(
         dsn=dsn,
-        integrations=[FlaskIntegration()],
+        integrations=[
+            FlaskIntegration(),
+            # ``event_level=None`` turns OFF the logging integration's default of
+            # promoting every ERROR record to a Sentry event. Left at its default
+            # it would raise an event for _log_traceback's ``logger.error`` while
+            # _capture_to_sentry raises another for the same exception — one bug,
+            # two alerts. Breadcrumbs stay on (``level`` keeps its INFO default),
+            # so an event still arrives carrying the request/solve/audit lines
+            # that preceded it.
+            LoggingIntegration(event_level=None),
+        ],
         # Don't attach request bodies/headers to events — they can carry the
         # email, password, or session cookie we are careful never to log (§8).
         send_default_pii=False,
         environment=os.environ.get("ENV", "development"),
+        # Which deploy broke. Render exposes the running commit as
+        # RENDER_GIT_COMMIT; unset locally, and Sentry simply records no release.
+        release=os.environ.get("RENDER_GIT_COMMIT") or None,
+        # Sentry builds the event's URL itself, from the request — our log
+        # redaction cannot reach it, so it is scrubbed on the way out.
+        before_send=_scrub_event,
     )
     return True
+
+
+def _scrub_event(event: "Event", _hint: "Hint") -> "Event":
+    """Strip a nurse's name out of a Sentry event before it leaves the process (§8).
+
+    ``send_default_pii=False`` already keeps bodies, headers and cookies off the
+    event, but not the URL — and one route names a nurse in the path (see
+    :func:`web.logging_config.redact_path`, the single source of that rule). The
+    transaction gets the same treatment, since it is derived from the same path.
+    """
+    request_data = event.get("request")
+    if isinstance(request_data, dict):
+        url = request_data.get("url")
+        if isinstance(url, str):
+            request_data["url"] = logging_config.redact_path(url)
+    transaction = event.get("transaction")
+    if isinstance(transaction, str):
+        event["transaction"] = logging_config.redact_path(transaction)
+    return event
 
 
 def register_request_logging(app: Flask) -> None:
@@ -139,7 +184,8 @@ def _log_traceback(error: BaseException) -> None:
 
     The traceback is for us, never the user. ``exc_info`` makes the JSON
     formatter attach the rendered traceback to the log line; ``request_id`` lets
-    us join it to the request log entry for the same request.
+    us join it to the request log entry for the same request. The same exception
+    is then forwarded to Sentry, so a crash raises an alert as well as a log line.
     """
     logging_config.logger.error(
         "unhandled exception",
@@ -147,9 +193,44 @@ def _log_traceback(error: BaseException) -> None:
         extra={
             "event": "error",
             "request_id": getattr(g, _REQUEST_ID_ATTR, "-"),
-            "path": request.path if request else "-",
+            # Redacted for the same reason log_request redacts: one route carries
+            # a nurse's name in the URL, and a 500 there must not log it.
+            "path": logging_config.redact_path(request.path) if request else "-",
         },
     )
+    _capture_to_sentry(error)
+
+
+def _capture_to_sentry(error: BaseException) -> None:
+    """Forward a 500's exception to Sentry explicitly (§8 [T2]).
+
+    This call is deliberate, not redundant. Sentry's ``FlaskIntegration`` learns
+    about crashes by subscribing to Flask's ``got_request_exception`` signal, and
+    Flask does **not** send that signal for an exception that has a registered
+    error handler — which is exactly what :func:`register_error_handlers`
+    installs. So the integration alone would never see a real bug here, and
+    installing a DSN would buy silence. Capturing at the one place we already
+    catch is the honest fix.
+
+    Safe in every configuration: with no ``SENTRY_DSN`` the SDK holds a
+    non-recording client and both calls below are no-ops, and with the optional
+    package absent we return before touching it. Never raises — a failure to
+    report an error must not become a second error inside the error handler.
+    """
+    try:
+        import sentry_sdk
+    except ImportError:
+        return  # optional dependency (see init_sentry); the log line still has it
+    try:
+        # The one id that joins all three views of an incident: what the nurse
+        # reads on the error page as "Reference:", what the JSON log line
+        # carries, and now what the Sentry event is tagged with.
+        sentry_sdk.set_tag("request_id", getattr(g, _REQUEST_ID_ATTR, "-"))
+        sentry_sdk.capture_exception(error)
+    except Exception:  # noqa: BLE001 — reporting a crash must never cause one
+        # We are already inside the error handler; the traceback is safely in the
+        # log above, so degrade to a note rather than losing the friendly page.
+        logging_config.logger.warning("could not report an exception to Sentry")
 
 
 def _render_error(message_key: str, status: int) -> str:

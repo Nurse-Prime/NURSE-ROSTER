@@ -2470,7 +2470,7 @@ def test_generate_logs_the_solve_stats(
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
+    handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
         client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
@@ -2504,7 +2504,7 @@ def test_generate_logs_a_refused_week(
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
+    handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
         resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
@@ -2534,7 +2534,7 @@ def test_generate_logs_a_solver_timeout(
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
+    handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
         resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})

@@ -15,6 +15,7 @@ import json
 import logging
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from flask import Flask
@@ -46,7 +47,14 @@ class _ListHandler(logging.Handler):
 
 @pytest.fixture
 def captured_logs() -> Iterator[list[logging.LogRecord]]:
-    """Records emitted on the structured ``web`` logger during the test."""
+    """Records emitted on the structured ``web`` logger during the test.
+
+    ``configure_logging`` is what raises the logger to INFO, and it normally runs
+    as a side effect of building an app. Calling it here (it is idempotent) means
+    a test that logs *without* building one still sees its records, rather than
+    silently capturing nothing because INFO was below the default level.
+    """
+    logging_config.configure_logging()
     handler = _ListHandler()
     logger = logging_config.logger
     logger.addHandler(handler)
@@ -54,6 +62,17 @@ def captured_logs() -> Iterator[list[logging.LogRecord]]:
         yield handler.records
     finally:
         logger.removeHandler(handler)
+
+
+def _fields(record: logging.LogRecord) -> dict[str, Any]:
+    """The structured ``extra`` fields attached to a record, as a plain dict.
+
+    ``LogRecord`` declares no attributes for our own fields, so reading them as
+    ``record.event`` is invisible to the type checker. Going through
+    ``__dict__`` keeps the assertions type-checked and reads the record exactly
+    the way :class:`~web.logging_config.JsonFormatter` does.
+    """
+    return record.__dict__
 
 
 def _app() -> Flask:
@@ -70,6 +89,14 @@ def _app() -> Flask:
     @app.route("/boom")
     def _boom() -> str:
         raise RuntimeError("synthetic failure for the test")
+
+    # A crash on a URL shaped like the one route that names a nurse. The real
+    # one (/facility/<f>/team/<nurse>/edit) needs a database; this exercises the
+    # same redaction on the same URL shape without one. The production paths
+    # themselves are covered by test_redact_path_removes_only_the_nurse_segment.
+    @app.route("/team/<nurse>/edit")
+    def _boom_nurse(nurse: str) -> str:
+        raise RuntimeError("synthetic failure on a nurse-named URL")
 
     return app
 
@@ -122,12 +149,13 @@ def test_request_log_emits_identifiers_not_pii(
     record = request_lines[-1]
 
     # The fields we DO log: identifiers and request metadata.
-    assert record.event == "request"
-    assert record.method == "GET"
-    assert record.path == "/offline"
-    assert record.status == 200
-    assert hasattr(record, "request_id")
-    assert hasattr(record, "duration_ms")
+    fields = _fields(record)
+    assert fields["event"] == "request"
+    assert fields["method"] == "GET"
+    assert fields["path"] == "/offline"
+    assert fields["status"] == 200
+    assert "request_id" in fields
+    assert "duration_ms" in fields
 
     # The true privacy surface is the SERIALISED line — what actually leaves the
     # process. Assert the rendered JSON contains only whitelisted keys and no
@@ -182,15 +210,16 @@ def test_log_audit_serialises_uuid_and_identifiers(
         facility_id=7,
         week="2026-05-31",
     )
-    audit = [r for r in captured_logs if r.getMessage() == "audit"][-1]
-    assert audit.event == "audit"
-    assert audit.action == "roster.generate"
-    assert audit.owner_id == str(owner)  # UUID rendered as a string
-    assert audit.facility_id == 7
-    assert audit.week == "2026-05-31"
+    record = [r for r in captured_logs if r.getMessage() == "audit"][-1]
+    audit = _fields(record)
+    assert audit["event"] == "audit"
+    assert audit["action"] == "roster.generate"
+    assert audit["owner_id"] == str(owner)  # UUID rendered as a string
+    assert audit["facility_id"] == 7
+    assert audit["week"] == "2026-05-31"
 
     # And the rendered JSON line is clean and parseable.
-    line = logging_config.JsonFormatter().format(audit)
+    line = logging_config.JsonFormatter().format(record)
     assert json.loads(line)["action"] == "roster.generate"
 
 
@@ -198,6 +227,176 @@ def test_sentry_inert_without_dsn(monkeypatch: pytest.MonkeyPatch) -> None:
     """With no SENTRY_DSN, init_sentry does nothing and reports it stayed inert."""
     monkeypatch.delenv("SENTRY_DSN", raising=False)
     assert observability.init_sentry() is False
+
+
+# ---------------------------------------------------------------------------
+# Sentry delivery (§8 [T2]). These exist because the obvious wiring is silently
+# wrong: Flask does NOT send ``got_request_exception`` for an exception that has
+# a registered error handler, and web.observability registers a catch-all one —
+# so Sentry's FlaskIntegration never sees a real bug here. Measured on this
+# stack: a catch-all handler takes the integration from 1 event to 0. The fix is
+# the explicit capture in _capture_to_sentry, and these tests hold it in place.
+# ---------------------------------------------------------------------------
+
+# Host is a reserved .invalid name and before_send drops every event, so nothing
+# is ever delivered and no test touches the network.
+_FAKE_DSN = "https://public@o0.ingest.example.invalid/1"
+
+
+@pytest.fixture
+def sentry_events(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[dict[str, Any]]]:
+    """Events the *shipped* Sentry config would send, recorded offline.
+
+    Sentry is initialised through the app's own :func:`init_sentry`, not a
+    hand-rolled ``sentry_sdk.init``, so these tests assert against the real
+    production configuration. ``before_send`` then records each event and returns
+    ``None``, which drops it before any transport runs. The global client is
+    reset afterwards so no later test inherits a recording one.
+    """
+    sentry_sdk = pytest.importorskip("sentry_sdk")
+    monkeypatch.setenv("SENTRY_DSN", _FAKE_DSN)
+    assert observability.init_sentry() is True
+    # Unset before any app is built: create_app calls init_sentry() again, and a
+    # re-init would replace the client and discard the recorder installed below.
+    monkeypatch.delenv("SENTRY_DSN")
+
+    events: list[dict[str, Any]] = []
+    # Chain, don't replace: the shipped before_send is the PII scrubber, so
+    # recording must happen after it to assert on what would really be sent.
+    scrub = sentry_sdk.get_client().options["before_send"]
+
+    def _record(event: dict[str, Any], hint: object) -> None:
+        events.append(scrub(event, hint))
+        return None  # drop it — recording is all these tests need
+
+    sentry_sdk.get_client().options["before_send"] = _record
+    try:
+        yield events
+    finally:
+        sentry_sdk.get_global_scope().set_client(None)
+
+
+def test_unhandled_exception_reaches_sentry_tagged_with_request_id(
+    sentry_events: list[dict[str, Any]],
+) -> None:
+    """A crash raises exactly one Sentry event, tagged with the id on the page.
+
+    *That* it arrives at all is the explicit capture doing its job (the Flask
+    integration is blind here — see the section note). That exactly **one**
+    arrives is ``LoggingIntegration(event_level=None)`` doing its: at the SDK's
+    default, _log_traceback's ERROR line raises a second event for the same bug
+    (measured on this stack: 2 events, DedupeIntegration does not merge them).
+    """
+    response = _app().test_client().get("/boom")
+
+    assert response.status_code == 500
+    assert len(sentry_events) == 1
+    event = sentry_events[0]
+    assert event["exception"]["values"][0]["type"] == "RuntimeError"
+    # The id the nurse reads off the error page as "Reference:" is the id on the
+    # event, so a reported problem finds its traceback in a single lookup.
+    request_id = event["tags"]["request_id"]
+    assert request_id and request_id != "-"
+    assert request_id in response.get_data(as_text=True)
+
+
+def test_error_log_alone_raises_no_sentry_event(
+    sentry_events: list[dict[str, Any]],
+) -> None:
+    """An ERROR log line is a breadcrumb, not an alert of its own.
+
+    The guard against re-introducing the duplicate: if someone restores the
+    logging integration's default event_level, this fails.
+    """
+    try:
+        raise ValueError("a logged error with no explicit capture")
+    except ValueError as exc:
+        logging_config.logger.error("unhandled exception", exc_info=exc)
+
+    assert sentry_events == []
+
+
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        # The one leaking route, both its plain and its per-department form.
+        (
+            "/facility/Aranos/team/Sr%20Maria%20Nangolo/edit",
+            "/facility/Aranos/team/-/edit",
+        ),
+        (
+            "/facility/Aranos/d/OPD/team/Maria/edit",
+            "/facility/Aranos/d/OPD/team/-/edit",
+        ),
+        # A future /team/<nurse>/... action is covered the day it is added.
+        ("/facility/Aranos/team/Maria/archive", "/facility/Aranos/team/-/archive"),
+        # ...but the real non-name routes at that position are left alone.
+        ("/facility/Aranos/team/add", "/facility/Aranos/team/add"),
+        ("/facility/Aranos/team", "/facility/Aranos/team"),
+        # Everything else passes through untouched, including the facility name
+        # (an institution, not a person — deliberately still logged).
+        ("/facility/Aranos/week/2026-05-31", "/facility/Aranos/week/2026-05-31"),
+    ],
+)
+def test_redact_path_removes_only_the_nurse_segment(path: str, expected: str) -> None:
+    """A nurse's name never survives into a log line; route shape does (§8)."""
+    assert logging_config.redact_path(path) == expected
+
+
+def test_request_log_never_writes_a_nurse_name(
+    captured_logs: list[logging.LogRecord],
+) -> None:
+    """The redaction is applied inside log_request, so no caller can forget it."""
+    logging_config.log_request(
+        request_id="abc123",
+        method="POST",
+        path="/facility/Aranos/team/Sr%20Maria%20Nangolo/edit",
+        status=302,
+        duration_ms=12.3,
+        owner_id=uuid.UUID("11111111-2222-3333-4444-555555555555"),
+    )
+
+    record = captured_logs[-1]
+    line = logging_config.JsonFormatter().format(record)
+    assert "Maria" not in line
+    assert "Nangolo" not in line
+    assert json.loads(line)["path"] == "/facility/Aranos/team/-/edit"
+
+
+def test_sentry_event_url_is_scrubbed_of_the_nurse_name(
+    sentry_events: list[dict[str, Any]],
+) -> None:
+    """Sentry builds the event URL itself, so it gets scrubbed on the way out.
+
+    ``send_default_pii=False`` covers bodies, headers and cookies but not the
+    URL — without the before_send hook a crash on the nurse-edit page would ship
+    her name to a third-party service.
+    """
+    response = _app().test_client().get("/team/Sr%20Maria%20Nangolo/edit")
+
+    assert response.status_code == 500
+    assert len(sentry_events) == 1
+    url = sentry_events[0]["request"]["url"]
+    assert "Maria" not in url and "Nangolo" not in url
+    assert url.endswith("/team/-/edit")
+
+
+def test_sentry_records_the_release_and_keeps_pii_off(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Which deploy broke is recorded; request bodies/headers never are."""
+    sentry_sdk = pytest.importorskip("sentry_sdk")
+    monkeypatch.setenv("SENTRY_DSN", _FAKE_DSN)
+    monkeypatch.setenv("RENDER_GIT_COMMIT", "abc123def456")
+    try:
+        assert observability.init_sentry() is True
+        options = sentry_sdk.get_client().options
+        assert options["release"] == "abc123def456"
+        # Bodies and headers carry the email, password, or session cookie that the
+        # log formatter's allow-list is built to keep out (§8) — same rule here.
+        assert options["send_default_pii"] is False
+    finally:
+        sentry_sdk.get_global_scope().set_client(None)
 
 
 # ---------------------------------------------------------------------------
