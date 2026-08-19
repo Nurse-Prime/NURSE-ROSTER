@@ -5,7 +5,7 @@
  * online-only. Strategy: cache-first for static assets (CSS, icons, manifest);
  * network-first for page navigations, falling back to a cached offline page
  * when the network is unreachable. Bump CACHE_VERSION to retire an old cache. */
-const CACHE_VERSION = "roster-v6";
+const CACHE_VERSION = "roster-v7";
 const SHELL = [
   "/static/style.css",
   "/static/fonts/source-serif-4-latin.woff2",

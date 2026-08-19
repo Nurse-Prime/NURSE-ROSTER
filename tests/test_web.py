@@ -545,6 +545,40 @@ def test_generate_get_rehydrates_off_marks_from_query(client: FlaskClient) -> No
     )
 
 
+def test_generate_grid_offers_a_row_select_per_nurse(client: FlaskClient) -> None:
+    """Each nurse's name in the off-grid is a control that selects her whole
+    week, so a full week of leave is two taps instead of ~21."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert page.count('class="row-select"') == 7  # the seeded team
+    assert re.search(r'<button[^>]*class="row-select"[^>]*data-row="RN1"', page)
+
+
+def test_generate_grid_has_a_bulk_action_bar(client: FlaskClient) -> None:
+    """The bar that appears once cells are selected is server-rendered and
+    starts hidden — the JS only toggles it, so no-JS loses nothing it had."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert 'id="bulkBar"' in page
+    assert re.search(r'<div[^>]*id="bulkBar"[^>]*hidden', page)
+
+
+def test_generate_leave_sheet_offers_requested_off(client: FlaskClient) -> None:
+    """Bulk-marking requested days off matters as much as leave, so the sheet
+    offers it alongside the leave types (it was leave-only before)."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert 'data-type="requested"' in page
+    assert "Requested day off" in page
+
+
+def test_generate_row_select_carries_the_nurse_name_not_an_index(
+    client: FlaskClient,
+) -> None:
+    """The row control keys off the name the cells already carry, so the two
+    can never drift apart (the cells' data-nurse is the submit key)."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    for nurse_name, _rank in _TEAM:
+        assert f'data-row="{nurse_name}"' in page
+
+
 def test_generate_get_rejects_malformed_off_param(client: FlaskClient) -> None:
     # Off values only ever come from links this app built itself, so a
     # malformed one is tampering — the same clean 400 as the POST parser.

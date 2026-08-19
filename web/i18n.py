@@ -800,10 +800,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     "generate.tap_help": {
         "en": (
             "Tap a day once for a requested day off, twice for leave. "
+            "Tap a name to pick her whole week at once. "
             "Normal rest days are added for you."
         ),
         "af": (
             "Tik 'n dag een keer vir 'n versoekte afdag, twee keer vir verlof. "
+            "Tik 'n naam om haar hele week gelyk te kies. "
             "Gewone rusdae word vir jou bygevoeg."
         ),
     },
@@ -820,6 +822,26 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "leave.workshop": {"en": "Workshop", "af": "Werkswinkel"},
     "leave.remove": {"en": "Not off — remove", "af": "Nie af nie — verwyder"},
+    "leave.requested_off": {
+        "en": "Requested day off",
+        "af": "Versoekte afdag",  # review
+    },
+    # --- selecting several days at once on the off-grid ---
+    "bulk.select_row": {
+        "en": "Select the whole week for {name}",
+        "af": "Kies die hele week vir {name}",  # review
+    },
+    "bulk.selected_one": {"en": "1 day selected", "af": "1 dag gekies"},  # review
+    "bulk.selected": {"en": "{n} days selected", "af": "{n} dae gekies"},  # review
+    "bulk.apply": {"en": "Mark these days…", "af": "Merk hierdie dae…"},  # review
+    "bulk.mark_one": {
+        "en": "Mark 1 day as…",
+        "af": "Merk 1 dag as…",  # review
+    },
+    "bulk.mark_many": {
+        "en": "Mark {n} days as…",
+        "af": "Merk {n} dae as…",  # review
+    },
     "leave.short.annual": {"en": "Annual", "af": "Jaarliks"},
     "leave.short.vacation": {"en": "Vac", "af": "Vak"},
     "leave.short.sick": {"en": "Sick", "af": "Siek"},
