@@ -358,6 +358,36 @@ def remove_nurse(conn: Connection, department_id: int, name: str) -> None:
         raise KeyError(f"department {department_id} has no nurse named {name!r}")
 
 
+def remove_nurses(conn: Connection, department_id: int, names: list[str]) -> list[str]:
+    """Remove several nurses from a department's team at once; return who went.
+
+    The bulk sibling of :func:`remove_nurse`, shaped exactly like
+    :func:`delete_rosters`: one transaction, one statement, and ``RETURNING``
+    makes it self-reporting so the caller's flash count and audit trail reflect
+    what the database did rather than what a form claimed — a double submit
+    yields a shorter list, never an error. Names not on the team are simply
+    absent from the result (they may have been removed in another tab), and an
+    empty input touches nothing.
+
+    Unlike the single-nurse version this does NOT raise for an unknown name:
+    the caller is a multi-select whose selection can legitimately go stale. An
+    unknown *department* still raises ``KeyError`` — that is a routing bug, not
+    a stale selection. Past rosters keep their name snapshots either way (see
+    :func:`remove_nurse`).
+    """
+    _require_department(conn, department_id)
+    if not names:
+        return []
+    with conn.transaction():
+        rows = conn.execute(
+            "DELETE FROM nurse "
+            "WHERE department_id = %s AND name = ANY(%s) "
+            "RETURNING name",
+            (department_id, names),
+        ).fetchall()
+    return sorted(str(row[0]) for row in rows)
+
+
 def update_nurse(
     conn: Connection,
     department_id: int,

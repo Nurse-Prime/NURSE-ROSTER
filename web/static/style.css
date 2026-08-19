@@ -601,6 +601,30 @@ p { text-wrap: pretty; }
 .person-link .person-name { flex: 1; font-weight: 600; }
 .person-link .chev { color: var(--color-ink-faint); }
 
+/* Selection mode on the team list. .card-select is only styled inside .card,
+   which the team list does not use — without this the checkbox row would lose
+   the row geometry and the 44px tap target of the .person-link it replaces. */
+.person-row .card-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-min);
+  padding: var(--space-3) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.person-row .card-select:hover,
+.person-row .card-select:active { background: var(--surface-hover); }
+.person-row .card-select input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: var(--color-primary);
+}
+.person-row .card-select .person-name { flex: 1; font-weight: 600; }
+
 /* ===========================================================================
    Roster grid — the validated colour-coded week. Shift shows as a small tinted
    tag (block-palette), so colour reads as an accent, not a flood.

@@ -333,6 +333,13 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Team so far: {n}",
         "af": "Span tot dusver: {n}",  # review
     },
+    "team.select": {"en": "Select", "af": "Kies"},  # review
+    "team.select_all": {"en": "Select all", "af": "Kies almal"},  # review
+    "team.clear_all": {"en": "Clear all", "af": "Ontkies almal"},  # review
+    "team.remove_selected": {
+        "en": "Remove selected…",
+        "af": "Verwyder gekose…",  # review
+    },
     "saved_weeks.heading": {"en": "Saved weeks", "af": "Gestoorde weke"},
     "saved_weeks.count": {"en": "saved", "af": "gestoor"},
     "saved_weeks.empty": {
@@ -1297,6 +1304,80 @@ _CATALOG: dict[str, dict[str, str]] = {
     "weeks_delete.confirm_button": {
         "en": "Delete {n} weeks",
         "af": "Skrap {n} weke",  # review
+    },
+    # --- bulk remove staff (selection mode on the team page) ---
+    "team_delete.title": {
+        "en": "Remove selected staff",
+        "af": "Verwyder gekose personeel",  # review
+    },
+    "team_delete.warning": {
+        "en": (
+            "This removes the people below from your team. This cannot be "
+            "undone — you would have to add them again."
+        ),
+        "af": (
+            "Dit verwyder die mense hieronder uit jou span. Dit kan nie "
+            "ontdoen word nie — jy sal hulle weer moet byvoeg."
+        ),  # review
+    },
+    "team_delete.rosters_note": {
+        "en": (
+            "Rosters you have already generated keep their names, so past "
+            "weeks stay an accurate record of who worked."
+        ),
+        "af": (
+            "Roosters wat jy reeds geskep het behou hul name, so vorige weke "
+            "bly 'n akkurate rekord van wie gewerk het."
+        ),  # review
+    },
+    "team_delete.carry_note": {
+        "en": (
+            "Removing someone clears the carry-over she was set up with. Once "
+            "you have generated weeks, the days-in-a-row count is matched by "
+            "name — so if you add her back, use exactly the same spelling, or "
+            "it starts at zero. To correct a name, edit her instead of "
+            "removing and adding her again."
+        ),
+        "af": (
+            "Om iemand te verwyder wis die oordrag waarmee sy opgestel is. "
+            "Sodra jy weke geskep het, word die telling van dae "
+            "agtereenvolgens volgens naam gepas — as jy haar dus terugvoeg, "
+            "gebruik presies dieselfde spelling, anders begin dit by nul. Om "
+            "'n naam reg te stel, wysig haar eerder as om haar te verwyder en "
+            "weer by te voeg."
+        ),  # review
+    },
+    "team_delete.no_rn_left": {
+        "en": (
+            "This leaves no Registered Nurse on the team. A week cannot be "
+            "generated without at least one — the senior in-charge (SRN) does "
+            "not count, because she works office hours outside the floor."
+        ),
+        "af": (
+            "Dit laat geen Geregistreerde Verpleegkundige in die span nie. 'n "
+            "Week kan nie geskep word sonder ten minste een nie — die senior "
+            "in bevel (SRN) tel nie, want sy werk kantoorure buite die vloer."
+        ),  # review
+    },
+    "team_delete.confirm_button_one": {
+        "en": "Remove 1 person",
+        "af": "Verwyder 1 persoon",  # review
+    },
+    "team_delete.confirm_button": {
+        "en": "Remove {n} people",
+        "af": "Verwyder {n} mense",  # review
+    },
+    "flash.nurses_removed_one": {
+        "en": "1 person removed from the team.",
+        "af": "1 persoon uit die span verwyder.",  # review
+    },
+    "flash.nurses_removed": {
+        "en": "{n} people removed from the team.",
+        "af": "{n} mense uit die span verwyder.",  # review
+    },
+    "flash.no_nurses_selected": {
+        "en": "Nobody was selected.",
+        "af": "Niemand is gekies nie.",  # review
     },
     "flash.weeks_deleted_one": {
         "en": "1 week deleted. You can generate it again whenever you're ready.",
