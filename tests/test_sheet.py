@@ -554,3 +554,78 @@ def test_marks_ride_a_second_no_js_submit_into_the_engine(
     stored = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY2))
     conn.close()
     assert stored.grid["RN1"][0] is ShiftState.LEAVE  # Sunday is her leave day
+
+
+# ---------------------------------------------------------------------------
+# The mid-run joiner's card (ruling 2026-08-20, extending engine spec §10)
+# ---------------------------------------------------------------------------
+
+
+def test_a_nurse_added_after_the_first_week_is_still_asked(
+    client: FlaskClient, db: str
+) -> None:
+    """The seeded Aranos ward already has a week; a transfer-in has no history."""
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    conn.close()
+
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+
+    assert 'name="last_off:Late Joiner"' in body
+    assert 'name="last_off:RN1"' not in body  # already rostered — never re-asked
+
+
+def test_the_joiners_answer_is_stored_on_a_ward_that_has_weeks(
+    client: FlaskClient, db: str
+) -> None:
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    conn.close()
+
+    client.post(
+        "/facility/Aranos/sheet/carry-over",
+        data={"last_off:Late Joiner": "4"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, 1)["Late Joiner"] == 4
+    conn.close()
+
+
+def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
+    client: FlaskClient, db: str
+) -> None:
+    """Derived history is the tool's own record — a hand answer never wins."""
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    before = store.load_carry_over_streaks(conn, 1)["RN1"]
+    conn.close()
+
+    client.post(
+        "/facility/Aranos/sheet/carry-over",
+        data={"last_off:RN1": "6", "last_off:Late Joiner": "4"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    after = store.load_carry_over_streaks(conn, 1)
+    conn.close()
+    assert after["RN1"] == before  # untouched
+    assert after["Late Joiner"] == 4  # the joiner in the same POST still lands
+
+
+def test_an_unanswered_joiner_is_named_in_the_warnings(
+    client: FlaskClient, db: str
+) -> None:
+    """The 'assumed fresh' warning must reach warm wards too — before this it
+    only ever rendered at cold start, so a skipped joiner was silent."""
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    conn.close()
+
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+
+    warning = body.split("assumed to start fresh")[0][-200:]
+    assert "Late Joiner" in warning
+    assert "RN1" not in warning  # she has real history; nothing is assumed

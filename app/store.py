@@ -487,6 +487,27 @@ def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, i
     return {_as_str(r[0]): _as_int(r[1]) for r in rows}
 
 
+def names_ever_rostered(conn: Connection, department_id: int) -> set[str]:
+    """Every nurse name that appears in any stored week for this department.
+
+    "Has derived history": a name in here has been through the seam at least
+    once, so her streak comes from a grid the tool itself produced. A name *not*
+    in here has never been rostered, so the only record of the days she has
+    already worked is the onboarding answer (engine spec §10, extended by the
+    2026-08-20 ruling from "the first week" to "any nurse with no stored
+    history" — a mid-run transfer is exactly the person who arrives partway
+    through a run).
+    """
+    _require_department(conn, department_id)
+    rows = conn.execute(
+        "SELECT DISTINCT rn.nurse_name FROM roster_nurse rn "
+        "JOIN roster r ON r.id = rn.roster_id "
+        "WHERE r.department_id = %s",
+        (department_id,),
+    ).fetchall()
+    return {_as_str(r[0]) for r in rows}
+
+
 def set_carry_over_streaks(
     conn: Connection, department_id: int, streaks: dict[str, int]
 ) -> None:

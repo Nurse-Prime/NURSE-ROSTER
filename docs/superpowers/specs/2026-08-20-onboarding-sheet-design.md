@@ -385,7 +385,13 @@ step is countable.
 
 ---
 
-## Open question
+## Open question — resolved 2026-08-20
+
+> **Resolved:** Primus ruled that engine spec §10 extends to any nurse with no
+> stored history, not only to a cold-start ward. Built the same day; the
+> reasoning and the arithmetic that made it more urgent than this section
+> assumed are in `docs/decisions/008-carry-over-is-per-nurse-not-per-facility.md`.
+> The original question is kept below as written.
 
 **A nurse added after the first roster gets no carry-over question.** `cold_start` is
 `not store.list_roster_weeks(...)`, so a nurse added in week 5 silently defaults to

@@ -762,3 +762,72 @@ def test_generate_respects_the_standing_declaration(
     result = service.generate_week(conn, department_id, week_start)
     assert isinstance(result, RosterOutput)  # declared: generates + persists
     assert store.load_roster(conn, department_id, week_start)
+
+
+# ---------------------------------------------------------------------------
+# The mid-run joiner's seam (ruling 2026-08-20, extending engine spec §10)
+# ---------------------------------------------------------------------------
+
+
+def test_a_nurse_who_joins_mid_run_carries_her_entered_streak(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """A nurse added after the first week has no ending streak to carry forward.
+
+    Before this ruling her carry_over silently defaulted to 0 — "walks in
+    fresh" — so the engine could lawfully hand her six more days on top of a
+    real run: eleven straight on the ward, the exact failure in project brief
+    §2. Her onboarding answer is the only record of those days, so it is read
+    for any nurse the tool has never rostered, not only at cold start.
+    """
+    department_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
+    store.save_roster(
+        conn, department_id, _output(_week(0), {n.name: 0 for n in base_nurses})
+    )
+
+    joiner = Nurse(name="RN_Late", rank=Rank.RN)
+    store.add_nurses(conn, department_id, [joiner])
+    store.set_carry_over_streaks(conn, department_id, {"RN_Late": 6})
+
+    week1 = service.generate_week(conn, department_id, _week(1))
+
+    assert isinstance(week1, RosterOutput)
+    # A 6-day streak leaves no legal working day on Sunday — H7 must rest her.
+    assert not week1.grid["RN_Late"][0].is_working
+
+
+def test_a_rostered_nurses_derived_streak_beats_a_stale_entered_one(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """The prior week is authoritative for anyone it covers.
+
+    The stored answer is a cold-start fact with no expiry, so once the tool has
+    actually rostered her it must never win over what the tool itself produced —
+    otherwise an old onboarding tap silently re-enters the seam years later.
+    """
+    department_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
+    store.save_roster(
+        conn, department_id, _output(_week(0), {n.name: 0 for n in base_nurses})
+    )
+    # A stale answer claiming a 6-day run for someone the prior week ended at 0.
+    store.set_carry_over_streaks(conn, department_id, {"EN_1": 6})
+
+    seam = service._seam_inputs_for(
+        conn, store.load_department(conn, department_id), _week(1)
+    )
+
+    assert seam.carry_over["EN_1"] == 0  # derived history wins, always
+
+
+def test_the_joiner_seam_leaves_cold_start_untouched(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """With no stored week at all the cold-start branch is still the one used."""
+    department_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
+    store.set_carry_over_streaks(conn, department_id, {"EN_1": 4})
+
+    seam = service._seam_inputs_for(
+        conn, store.load_department(conn, department_id), _week(0)
+    )
+
+    assert seam.carry_over == {"EN_1": 4}  # zeros dropped, exactly as before

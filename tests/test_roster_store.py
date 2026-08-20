@@ -295,3 +295,38 @@ def test_add_nurses_rejects_a_name_repeated_within_the_batch(
 def test_add_nurses_on_an_unknown_department_raises(conn: store.Connection) -> None:
     with pytest.raises(KeyError):
         store.add_nurses(conn, 999, [Nurse(name="C. Saul", rank=Rank.EN)])
+
+
+# ---------------------------------------------------------------------------
+# names_ever_rostered: who already has derived history (ruling 2026-08-20)
+# ---------------------------------------------------------------------------
+
+
+def test_names_ever_rostered_is_empty_before_the_first_week(
+    conn: store.Connection,
+) -> None:
+    assert store.names_ever_rostered(conn, 1) == set()
+
+
+def test_names_ever_rostered_spans_every_stored_week(conn: store.Connection) -> None:
+    """A nurse rostered once has derived history, even if she is absent since."""
+    store.save_roster(conn, 1, _output(_SUN, streak=0))
+    later = RosterOutput(
+        week_start=_SUN + datetime.timedelta(days=7),
+        grid={"B. Naris": list(_WORK_WEEK)},
+        weekly_hours={"B. Naris": 55},
+        ending_streak={"B. Naris": 0},
+        coverage=[],
+        warnings=[],
+    )
+    store.save_roster(conn, 1, later)
+
+    assert store.names_ever_rostered(conn, 1) == {"A. Martin", "B. Naris"}
+
+
+def test_names_ever_rostered_is_department_scoped(conn: store.Connection) -> None:
+    """Another ward's history must never make a nurse here look established."""
+    store.save_combined_facility(conn, OWNER, "Other HC", [Nurse("B. Naris", Rank.RN)])
+    store.save_roster(conn, 2, _output(_SUN, streak=0))
+
+    assert store.names_ever_rostered(conn, 1) == set()

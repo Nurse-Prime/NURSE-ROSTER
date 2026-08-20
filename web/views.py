@@ -366,16 +366,19 @@ def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
 def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturnValue:
     """Store the tapped last-off answers from the card stack (spec §10 / H7).
 
-    Cold start only: once a roster exists the streak carries forward from the
-    stored week, so a late POST is ignored rather than allowed to overwrite
-    derived history with a stale hand answer.
+    Answerable for any nurse the tool has never rostered — everyone at cold
+    start, and the transfer-in afterwards (ruling 2026-08-20, extending spec
+    §10). A nurse who appears in a stored week is filtered out here rather than
+    trusted: her streak is derived from that week, and letting a hand answer
+    overwrite it is how a stale onboarding tap silently re-enters the seam.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(name, department)
-    if not store.list_roster_weeks(conn, fac.id):
-        store.set_carry_over_streaks(
-            conn, fac.id, _streaks_from_last_off_form(fac, request.form)
-        )
+    rostered = store.names_ever_rostered(conn, fac.id)
+    posted = _streaks_from_last_off_form(fac, request.form)
+    store.set_carry_over_streaks(
+        conn, fac.id, {n: s for n, s in posted.items() if n not in rostered}
+    )
     return redirect(_unit_url("pages.sheet", fac))
 
 
@@ -547,8 +550,10 @@ def _sheet_context(
     else:
         state = "roster" if stored is not None else "team"
 
-    # The carry-over question is a cold-start question only: from week 2 the
-    # tool derives the streak from the week it generated (spec §10). An
+    # The carry-over question is asked of any nurse the tool has never rostered
+    # — everyone at cold start, and the transfer-in afterwards (ruling
+    # 2026-08-20, extending spec §10). Once a nurse appears in a stored week her
+    # streak is derived from it and the question is meaningless for her. An
     # unanswered nurse stores 0, and load_carry_over_streaks never omits a
     # name, so "answered" is truthiness — the same zero-is-unanswered
     # convention app/service.py applies when it reads this for the engine.
@@ -558,9 +563,8 @@ def _sheet_context(
         else []
     )
 
-    cold_start = not store.list_roster_weeks(conn, fac.id)
     answered = store.load_carry_over_streaks(conn, fac.id) if fac.nurses else {}
-    unanswered = [n for n in fac.nurses if not answered.get(n.name)]
+    unanswered = _nurses_without_history(conn, fac, answered)
     seam = _seam_saturday(datetime.date.today())
 
     return {
@@ -574,12 +578,10 @@ def _sheet_context(
         "blank_lines": _BLANK_NAME_LINES,
         "floor": STATUTORY_LIMITS.coverage_floor,
         "bar_message": _bar_message(fac, state, week),
-        "show_carry": cold_start and bool(unanswered),
-        # Only meaningful while the streak is still a hand answer: from week 2
-        # it is derived from the stored week, so nobody is "assumed" anything.
-        "carry_warning": (
-            _assumed_fresh_warning(fac, answered) if cold_start else None
-        ),
+        "show_carry": bool(unanswered),
+        # Names only nurses with no derived history: anyone the tool has already
+        # rostered is not "assumed" anything — her streak is a fact it produced.
+        "carry_warning": _assumed_fresh_warning(unanswered),
         "carry_cards_list": [
             {"nurse": n, "chips": _last_off_chips(seam, None, g.lang)}
             for n in unanswered
@@ -647,7 +649,26 @@ def _more_nurses_needed(fac: ResolvedUnit) -> int:
     return max(0, 2 * STATUTORY_LIMITS.coverage_floor - len(floor_nurses))
 
 
-def _assumed_fresh_warning(fac: ResolvedUnit, answered: dict[str, int]) -> str | None:
+def _nurses_without_history(
+    conn: store.Connection, fac: ResolvedUnit, answered: dict[str, int]
+) -> list[Nurse]:
+    """Nurses with neither a stored streak nor an appearance in any stored week.
+
+    The only nurses the carry-over question can still say anything about:
+    everyone else either answered it, or has been rostered — and a rostered
+    nurse's streak comes from the grid the tool itself produced (ruling
+    2026-08-20). At cold start nothing is rostered, so this is simply everyone
+    unanswered, identical to the behaviour before the ruling.
+    """
+    if not fac.nurses:
+        return []
+    rostered = store.names_ever_rostered(conn, fac.id)
+    return [
+        n for n in fac.nurses if not answered.get(n.name) and n.name not in rostered
+    ]
+
+
+def _assumed_fresh_warning(without_history: list[Nurse]) -> str | None:
     """Name every nurse whose last-off went unanswered (design 2026-08-20 §3).
 
     An unanswered nurse is stored as streak 0 — "walks in fresh" — which is the
@@ -656,10 +677,11 @@ def _assumed_fresh_warning(fac: ResolvedUnit, answered: dict[str, int]) -> str |
     days can lawfully be handed six more. Skipping stays allowed (decision 7);
     surfaced where she signs, it can still be caught.
     """
-    skipped = [n.name for n in fac.nurses if not answered.get(n.name)]
-    if not skipped:
+    if not without_history:
         return None
-    return i18n.translate("warn.assumed_fresh", g.lang).format(names=", ".join(skipped))
+    return i18n.translate("warn.assumed_fresh", g.lang).format(
+        names=", ".join(n.name for n in without_history)
+    )
 
 
 def _week_warnings(
