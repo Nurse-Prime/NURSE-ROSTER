@@ -61,13 +61,18 @@
               <span class="lab">{{ t(cell.label_key) }}</span>
             </div>
           {% else %}
-            <div
+            {# A real <button>: the marking cell is a control, so it must be
+               reachable by keyboard, not only by tap. type="button" because it
+               sits inside the team form and must never submit it. #}
+            <button
+              type="button"
               class="day-col cell io"
               data-nurse="{{ nurse.name }}"
               data-date="{{ iso }}"
               data-label="{{ day_name }} {{ day_num }}"
+              aria-label="{{ nurse.name }} — {{ day_name }} {{ day_num }}"
               {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
-            >&middot;</div>
+            >&middot;</button>
           {% endif %}
         {% endfor %}
         <div class="hrs-col">

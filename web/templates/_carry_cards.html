@@ -15,8 +15,12 @@
           <span class="rank-prefix">{{ card.nurse.rank.value }}</span> {{ card.nurse.name }}
           <span class="carry-count">{{ loop.index }} {{ t('carry.of') }} {{ cards|length }}</span>
         </p>
-        <p class="carry-q">{{ t('field.last_off') }}</p>
-        <div class="lastoff-row" role="radiogroup" aria-labelledby="c{{ loop.index0 }}">
+        <p class="carry-q" id="q{{ loop.index0 }}">{{ t('field.last_off') }}</p>
+        <div
+          class="lastoff-row"
+          role="radiogroup"
+          aria-labelledby="c{{ loop.index0 }} q{{ loop.index0 }}"
+        >
           {% for chip in card.chips %}
             <label class="lastoff-chip">
               <input type="radio" name="last_off:{{ card.nurse.name }}" value="{{ chip.value }}" />
@@ -29,7 +33,7 @@
         </div>
         {# Skipping stays allowed (decision 7) — and is named in the warnings
            on the finished sheet, so it is never silent. #}
-        <button type="button" class="btn btn-secondary carry-skip" data-skip>
+        <button type="button" class="btn btn-secondary carry-skip" data-skip hidden>
           {{ t('carry.skip_her') }}
         </button>
       </section>

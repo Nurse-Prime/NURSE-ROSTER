@@ -155,9 +155,17 @@
   color: var(--color-ink-muted);
 }
 
+.sheet-row .row-select:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
 .sheet-row .row-select {
   display: block;
   width: 100%;
+  /* Afrikaans runs ~20% longer and Namibian names are not short — a name
+     wraps rather than pushing the seven day columns off the screen. */
+  overflow-wrap: anywhere;
+  touch-action: manipulation;
   min-height: var(--tap-min);
   padding: 0;
   border: 0;
@@ -175,9 +183,30 @@
   min-height: var(--tap-min);
   font-size: 0.75rem;
 }
+.sheet-row button.cell {
+  padding: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.75rem;
+}
 .sheet-row .cell.io {
   color: var(--color-ink-faint);
   cursor: pointer;
+  /* Tapped repeatedly, one thumb: no 300ms double-tap-to-zoom delay, and a
+     deliberate tap highlight rather than the browser's grey flash. */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: var(--color-primary-tint);
+}
+.sheet-row .cell.io:hover {
+  background: var(--surface-hover);
+}
+.sheet-row .cell.io:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 .sheet-row .cell.is-selected {
   box-shadow: inset 0 0 0 2px var(--color-primary);
@@ -193,7 +222,9 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) 0;
+  /* Notched phones: the bar is the one live control and must never sit under
+     the home indicator. */
+  padding: var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));
   background: var(--color-bg);
   border-top: 1px solid var(--color-border);
 }
@@ -204,6 +235,13 @@
 }
 .sheet-bar .btn {
   min-height: var(--tap-min);
+}
+
+/* The marking sheet slides over the register; scrolling it must not chain
+   through to the page underneath (the register is long, so it would). */
+#markMenu .sheet {
+  overscroll-behavior: contain;
+  padding-bottom: calc(var(--space-6) + env(safe-area-inset-bottom));
 }
 
 /* --- the carry-over card stack (design §3) -------------------------------- */

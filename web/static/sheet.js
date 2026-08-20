@@ -27,6 +27,9 @@
       }
     }
 
+    stack.querySelectorAll("[data-skip]").forEach(function (btn) {
+      btn.hidden = false; // dead without JS, so it stays hidden until now
+    });
     stack.addEventListener("change", function (event) {
       if (!event.target.matches('input[type="radio"]')) return;
       advance();
@@ -81,6 +84,7 @@
   var title = document.getElementById("markTitle");
   var overlay = document.getElementById("genOverlay");
   var active = null;
+  var opener = null; // where focus returns when the menu closes
   var selection = [];
 
   function paint(cell) {
@@ -103,16 +107,26 @@
     }
   }
 
-  function openMenu(targets, label) {
+  function openMenu(targets, label, from) {
     active = targets;
+    opener = from || null;
     title.textContent = label;
     menu.hidden = false;
+    var first = menu.querySelector(".sheet-opt");
+    if (first) first.focus();
   }
 
   function closeMenu() {
+    var restore = opener;
     active = null;
+    opener = null;
     menu.hidden = true;
+    if (restore) restore.focus();
   }
+
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && !menu.hidden) closeMenu();
+  });
 
   // Tapping a name marks her whole week at once — it pays for itself on any
   // leave entry, which is almost always a run of days.
@@ -122,7 +136,7 @@
         return cell.dataset.nurse === btn.dataset.row;
       });
       selection.forEach(paint);
-      openMenu(selection, btn.dataset.row + " — " + I18N.whatLeave);
+      openMenu(selection, btn.dataset.row + " — " + I18N.whatLeave, btn);
     });
   });
 
@@ -130,7 +144,7 @@
     render(cell);
     cell.addEventListener("click", function () {
       selection = [cell];
-      openMenu(selection, cell.dataset.nurse + " · " + cell.dataset.label);
+      openMenu(selection, cell.dataset.nurse + " · " + cell.dataset.label, cell);
     });
   });
 

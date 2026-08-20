@@ -156,7 +156,7 @@
      double-tap means zoom. Server-rendered and hidden so it carries its
      translated copy; without JS the sheet still generates, unmarked. #}
   <div class="sheet-backdrop no-print" id="markMenu" hidden>
-    <div class="sheet" role="dialog" aria-modal="true">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="markTitle">
       <div class="sheet-title" id="markTitle">{{ t('leave.prompt') }}</div>
       <button class="sheet-opt" type="button" data-type="requested">{{ t('leave.requested_off') }}</button>
       <button class="sheet-opt" type="button" data-type="annual">{{ t('leave.annual') }}</button>
