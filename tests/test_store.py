@@ -349,6 +349,56 @@ def test_remove_nurse_unknown_department_raises(conn: store.Connection) -> None:
         store.remove_nurse(conn, 999, "C.C. Saul")
 
 
+# --- removing several nurses at once (bulk delete, team page) --------------
+
+
+def test_remove_nurses_removes_exactly_the_given_names(
+    conn: store.Connection,
+) -> None:
+    """Only the listed nurses go; the rest of the team survives."""
+    did = _save_unit(conn, "F")
+
+    removed = store.remove_nurses(conn, did, ["C.C. Saul", "A.M. Uukongo"])
+
+    assert removed == ["A.M. Uukongo", "C.C. Saul"]  # sorted, regardless of input
+    names = {n.name for n in store.load_department(conn, did).nurses}
+    assert names == {"J.P. Fillipus"}
+
+
+def test_remove_nurses_ignores_unknown_names(conn: store.Connection) -> None:
+    """A nurse already gone (double submit) shrinks the result, never errors."""
+    did = _save_unit(conn, "F")
+
+    removed = store.remove_nurses(conn, did, ["C.C. Saul", "Nobody"])
+
+    assert removed == ["C.C. Saul"]
+
+
+def test_remove_nurses_empty_input_is_a_noop(conn: store.Connection) -> None:
+    did = _save_unit(conn, "F")
+    assert store.remove_nurses(conn, did, []) == []
+    assert len(store.load_department(conn, did).nurses) == 3
+
+
+def test_remove_nurses_is_department_scoped(conn: store.Connection) -> None:
+    """The same name in another department is untouched (tenant safety)."""
+    did_a = _save_unit(conn, "A")
+    did_b = _save_unit(conn, "B")
+
+    assert store.remove_nurses(conn, did_a, ["C.C. Saul"]) == ["C.C. Saul"]
+
+    assert "C.C. Saul" not in {
+        n.name for n in store.load_department(conn, did_a).nurses
+    }
+    assert "C.C. Saul" in {n.name for n in store.load_department(conn, did_b).nurses}
+
+
+def test_remove_nurses_unknown_department_raises(conn: store.Connection) -> None:
+    """Removing from a missing department fails clearly, not silently."""
+    with pytest.raises(KeyError):
+        store.remove_nurses(conn, 999, ["C.C. Saul"])
+
+
 def test_update_nurse_changes_rank(conn: store.Connection) -> None:
     """A rank correction (EN -> RN) survives a reload."""
     did = _save_unit(conn, "F")

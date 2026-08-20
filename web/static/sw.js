@@ -5,7 +5,7 @@
  * online-only. Strategy: cache-first for static assets (CSS, icons, manifest);
  * network-first for page navigations, falling back to a cached offline page
  * when the network is unreachable. Bump CACHE_VERSION to retire an old cache. */
-const CACHE_VERSION = "roster-v7"; // v7: Organic landing — retire the cached old landing.css
+const CACHE_VERSION = "roster-v8"; // v8: bulk-actions style.css — v7 was the Organic landing
 const SHELL = [
   "/static/style.css",
   "/static/fonts/source-serif-4-latin.woff2",

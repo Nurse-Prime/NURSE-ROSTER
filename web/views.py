@@ -51,7 +51,7 @@ from engine import (
 )
 from web import auth, directory, i18n
 from web.db import get_connection
-from web.display import day_presence, group_by_rank, legend, roster_rows
+from web.display import day_presence, group_by_rank, legend, order_by_rank, roster_rows
 from web.logging_config import log_audit, log_infeasible, log_solve, log_solve_timeout
 
 bp = Blueprint("pages", __name__)
@@ -311,11 +311,91 @@ def team(name: str, department: str | None = None) -> str:
 
     Lifted off the hub (which now just links here) so the hub stays focused on the
     one job — generating the week — instead of scrolling past the whole roster.
+
+    ``?select=1`` re-renders the same list in selection mode — checkboxes in a
+    form targeting the bulk remove — and ``&all=1`` renders every box
+    pre-checked. Same server-rendered selection as the weeks page: no
+    JavaScript, so it works on any phone (checklist §11).
     """
     fac = _resolve_department_or_404(name, department)
+    preselect_all = request.args.get("all") == "1"
     return render_template(
-        "team.html", facility=fac, team_groups=group_by_rank(fac.nurses)
+        "team.html",
+        facility=fac,
+        team_groups=group_by_rank(fac.nurses),
+        select_mode=request.args.get("select") == "1" or preselect_all,
+        preselect_all=preselect_all,
     )
+
+
+@bp.route("/facility/<name>/team/delete", methods=["GET", "POST"])
+@bp.route("/facility/<name>/d/<department>/team/delete", methods=["GET", "POST"])
+def team_delete(name: str, department: str | None = None) -> ResponseReturnValue:
+    """Remove several nurses from the team at once, after one confirm page.
+
+    The same GET-confirm/POST-commit shape as :func:`weeks_delete`: the
+    selection form submits by GET, so the choice arrives as repeated ``nurses``
+    params, and the confirm page re-carries the surviving set as hidden fields
+    for the POST. Names no longer on the team are dropped rather than erroring
+    (they may have gone in another tab); an empty surviving selection bounces
+    back with a flash, never an empty confirm. The POST removes in one
+    transaction and audits/flash-counts what the database reports removed, not
+    what the form claimed.
+
+    Unlike a week, a person is not regenerable in one tap — so the confirm page
+    also carries the two consequences she cannot see from the list: the
+    carry-over streak reset (why :func:`store.rename_nurse` exists) and, when it
+    applies, that the removal would leave no RN for the engine's H3 precheck.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(name, department)
+    raw = (
+        request.form.getlist("nurses")
+        if request.method == "POST"
+        else request.args.getlist("nurses")
+    )
+    selected = set(raw)
+    # Rank order, not selection order: the confirm page must read like the
+    # grouped list she selected from (the weeks page's newest-first reasoning).
+    existing = [n for n in order_by_rank(fac.nurses) if n.name in selected]
+
+    if request.method != "POST":
+        if not existing:
+            flash(i18n.translate("flash.no_nurses_selected", g.lang), "warning")
+            return redirect(_unit_url("pages.team", fac, select="1"))
+        # H3's hard remnant is "at least one RN on the team", checked at
+        # precheck before the solver runs; the SRN is deliberately excluded
+        # (she works 4-7 outside the floor) — same expression as the refusal
+        # hint in :func:`generate`.
+        going = {n.name for n in existing}
+        leaves_no_rn = not any(
+            n.rank is Rank.RN for n in fac.nurses if n.name not in going
+        )
+        return render_template(
+            "team_delete.html",
+            facility=fac,
+            nurses=existing,
+            leaves_no_rn=leaves_no_rn,
+            confirm_label=_team_confirm_label(len(existing)),
+        )
+
+    removed = store.remove_nurses(conn, fac.id, [n.name for n in existing])
+    if not removed:
+        flash(i18n.translate("flash.no_nurses_selected", g.lang), "warning")
+        return redirect(_unit_url("pages.team", fac))
+    for _name in removed:
+        _audit("nurse.remove", fac.id)  # the name itself is never logged
+    key = "flash.nurses_removed_one" if len(removed) == 1 else "flash.nurses_removed"
+    flash(i18n.translate(key, g.lang).format(n=len(removed)), "success")
+    return redirect(_unit_url("pages.team", fac))
+
+
+def _team_confirm_label(n: int) -> str:
+    """The confirm button copy — the catalog has no plural machinery, so the
+    singular is its own key (mirrors :func:`_bulk_confirm_label`)."""
+    if n == 1:
+        return i18n.translate("team_delete.confirm_button_one", g.lang)
+    return i18n.translate("team_delete.confirm_button", g.lang).format(n=n)
 
 
 @bp.route("/facility/<name>/weeks")

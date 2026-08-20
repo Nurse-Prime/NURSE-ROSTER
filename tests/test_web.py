@@ -547,6 +547,40 @@ def test_generate_get_rehydrates_off_marks_from_query(client: FlaskClient) -> No
     )
 
 
+def test_generate_grid_offers_a_row_select_per_nurse(client: FlaskClient) -> None:
+    """Each nurse's name in the off-grid is a control that selects her whole
+    week, so a full week of leave is two taps instead of ~21."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert page.count('class="row-select"') == 7  # the seeded team
+    assert re.search(r'<button[^>]*class="row-select"[^>]*data-row="RN1"', page)
+
+
+def test_generate_grid_has_a_bulk_action_bar(client: FlaskClient) -> None:
+    """The bar that appears once cells are selected is server-rendered and
+    starts hidden — the JS only toggles it, so no-JS loses nothing it had."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert 'id="bulkBar"' in page
+    assert re.search(r'<div[^>]*id="bulkBar"[^>]*hidden', page)
+
+
+def test_generate_leave_sheet_offers_requested_off(client: FlaskClient) -> None:
+    """Bulk-marking requested days off matters as much as leave, so the sheet
+    offers it alongside the leave types (it was leave-only before)."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    assert 'data-type="requested"' in page
+    assert "Requested day off" in page
+
+
+def test_generate_row_select_carries_the_nurse_name_not_an_index(
+    client: FlaskClient,
+) -> None:
+    """The row control keys off the name the cells already carry, so the two
+    can never drift apart (the cells' data-nurse is the submit key)."""
+    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
+    for nurse_name, _rank in _TEAM:
+        assert f'data-row="{nurse_name}"' in page
+
+
 def test_generate_get_rejects_malformed_off_param(client: FlaskClient) -> None:
     # Off values only ever come from links this app built itself, so a
     # malformed one is tampering — the same clean 400 as the POST parser.
@@ -2447,6 +2481,180 @@ def test_weeks_delete_confirm_nested_departmental_route_responds(
     resp = client.get(f"{base}/weeks/delete?weeks={_SUNDAY}")
     assert resp.status_code == 200
     assert "Sun 31 May 2026" in resp.get_data(as_text=True)
+
+
+# --- bulk remove staff (selection mode on the team page) --------------------
+
+
+def test_team_page_offers_select_when_there_is_a_team(client: FlaskClient) -> None:
+    body = client.get("/facility/Aranos/team").get_data(as_text=True)
+    assert "team?select=1" in body
+
+
+def test_team_select_mode_renders_checkboxes_and_form(client: FlaskClient) -> None:
+    """Selection mode swaps the edit links for checkboxes, as the weeks page
+    does — server-rendered, so it works with no JavaScript (checklist §11)."""
+    body = client.get("/facility/Aranos/team?select=1").get_data(as_text=True)
+    assert body.count('type="checkbox"') == 7  # the seeded team
+    assert 'href="/facility/Aranos/team/RN1/edit"' not in body  # not links now
+    assert "/facility/Aranos/team/delete" in body  # the form target
+    assert "Select all" in body
+    assert "Cancel" in body
+
+
+def test_team_select_all_prechecks_every_box_and_offers_clear(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/team?select=1&all=1").get_data(as_text=True)
+    assert body.count("checked") == 7
+    assert "Clear all" in body
+    assert "Select all" not in body
+
+
+def test_team_page_without_team_offers_no_select(client: FlaskClient) -> None:
+    """An empty team has nothing to select — the toggle would be noise."""
+    assert _run(client.application.config["DATABASE_URL"], "add-facility", "Empty") == 0
+    body = client.get("/facility/Empty/team").get_data(as_text=True)
+    assert "select=1" not in body
+
+
+def test_team_select_mode_with_zero_nurses_shows_empty_state(
+    client: FlaskClient,
+) -> None:
+    """``?select=1`` forced on an empty team renders the empty state, not a
+    selection form with nothing to select."""
+    assert _run(client.application.config["DATABASE_URL"], "add-facility", "Empty") == 0
+    body = client.get("/facility/Empty/team?select=1").get_data(as_text=True)
+    assert 'type="checkbox"' not in body
+
+
+def test_team_delete_confirm_lists_only_nurses_still_on_the_team(
+    client: FlaskClient,
+) -> None:
+    """A name that raced away is dropped, not an error."""
+    resp = client.get("/facility/Aranos/team/delete?nurses=RN1&nurses=EN1&nurses=Ghost")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "RN1" in body
+    assert "EN1" in body
+    assert "Ghost" not in body
+    # The POST form re-carries exactly the confirmed set as hidden inputs.
+    assert body.count('name="nurses"') == 2
+    assert "Remove 2 people" in body
+
+
+def test_team_delete_confirm_single_nurse_uses_singular_copy(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/team/delete?nurses=RN1").get_data(as_text=True)
+    assert "Remove 1 person" in body
+    assert "Remove 1 people" not in body
+
+
+def test_team_delete_confirm_warns_about_the_carry_over_reset(
+    client: FlaskClient,
+) -> None:
+    """Remove + re-add resets the consecutive-days streak the seam check needs
+    (the reason store.rename_nurse exists) — she must be told before, not after."""
+    body = client.get("/facility/Aranos/team/delete?nurses=RN1").get_data(as_text=True)
+    assert "carry-over" in body
+    assert "cannot be undone" in body
+    # The precise claim matters: once weeks are stored the streak is recovered
+    # from the prior roster BY NAME (app/service._seam_inputs), so the hazard is
+    # a changed spelling, not re-adding as such. Copy that says "starts at zero"
+    # flatly is wrong for every facility past its first week.
+    assert "same spelling" in body
+
+
+def test_team_delete_confirm_warns_when_no_registered_nurse_would_remain(
+    client: FlaskClient,
+) -> None:
+    """Removing every RN leaves a team the engine must refuse (spec H3's hard
+    remnant: at least one RN on the team, checked at precheck). Say so here,
+    not at generate time. The SRN does not count — she sits outside the floor."""
+    body = client.get("/facility/Aranos/team/delete?nurses=RN1&nurses=RN2").get_data(
+        as_text=True
+    )
+    assert "Registered Nurse" in body
+
+
+def test_team_delete_confirm_no_rn_warning_absent_when_an_rn_survives(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/facility/Aranos/team/delete?nurses=RN1").get_data(as_text=True)
+    assert "Registered Nurse" not in body
+
+
+def test_team_delete_confirm_empty_selection_bounces_back(
+    client: FlaskClient,
+) -> None:
+    """Nothing selected returns to selection mode with a flash — never an
+    error page or an empty confirm."""
+    resp = client.get("/facility/Aranos/team/delete")
+    assert resp.status_code == 302
+    assert "/facility/Aranos/team?select=1" in resp.headers["Location"]
+
+
+def test_team_delete_unknown_facility_is_404(client: FlaskClient) -> None:
+    resp = client.get("/facility/Nope/team/delete?nurses=RN1")
+    assert resp.status_code == 404
+
+
+def test_team_bulk_delete_post_removes_selected_and_flashes_count(
+    client: FlaskClient,
+) -> None:
+    """The full round trip: two of seven go, the rest of the team survives."""
+    resp = client.post(
+        "/facility/Aranos/team/delete",
+        data={"nurses": ["EN1", "EN4"]},
+        follow_redirects=True,
+    )
+
+    assert resp.status_code == 200
+    assert "2 people removed" in resp.get_data(as_text=True)
+    body = client.get("/facility/Aranos/team").get_data(as_text=True)
+    assert "EN1" not in body
+    assert "EN4" not in body
+    assert "EN2" in body
+
+
+def test_team_bulk_delete_post_single_nurse_uses_singular_flash(
+    client: FlaskClient,
+) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/delete",
+        data={"nurses": ["EN1"]},
+        follow_redirects=True,
+    )
+    assert "1 person removed" in resp.get_data(as_text=True)
+
+
+def test_team_bulk_delete_post_with_nothing_selected_bounces_back(
+    client: FlaskClient,
+) -> None:
+    resp = client.post("/facility/Aranos/team/delete", data={})
+    assert resp.status_code == 302
+
+
+def test_team_bulk_delete_leaves_past_rosters_intact(client: FlaskClient) -> None:
+    """Roster rows are name snapshots with no FK to the team — a removed
+    nurse must not erase the week she actually worked."""
+    client.post("/facility/Aranos/team/delete", data={"nurses": ["RN1"]})
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 200
+
+
+def test_team_delete_confirm_nested_departmental_route_responds(
+    client: FlaskClient,
+) -> None:
+    """The department-nested variant of the confirm route resolves the same."""
+    _make_departmental(client, "KH", "ICU")
+    base = "/facility/KH/d/ICU"
+    for nurse_name, rank in _TEAM:
+        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+
+    resp = client.get(f"{base}/team/delete?nurses=RN1")
+    assert resp.status_code == 200
+    assert "RN1" in resp.get_data(as_text=True)
 
 
 def test_home_lists_facilities_flat(client: FlaskClient) -> None:
