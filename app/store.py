@@ -341,6 +341,47 @@ def add_nurse(conn: Connection, department_id: int, nurse: Nurse) -> None:
         ) from exc
 
 
+def add_nurses(conn: Connection, department_id: int, nurses: list[Nurse]) -> None:
+    """Add a whole team to a department in one transaction (the sheet's single submit).
+
+    All-or-nothing on purpose: a partially-saved team leaves the in-charge unsure
+    who actually landed, and she cannot tell from a list she has not seen yet.
+    Raises ``KeyError`` if the department is unknown (like :func:`add_nurse`) and
+    ``ValueError`` naming the offending nurse if a name is repeated within the
+    batch or already taken in the department; nothing is inserted when it raises.
+    """
+    _require_department(conn, department_id)
+    seen: set[str] = set()
+    for nurse in nurses:
+        if nurse.name in seen:
+            raise ValueError(f"{nurse.name!r} appears twice in this team")
+        seen.add(nurse.name)
+    try:
+        with conn.transaction():
+            _insert_nurses(conn, department_id, nurses)
+    except psycopg.errors.UniqueViolation as exc:
+        raise ValueError(
+            f"this department already has a nurse named "
+            f"{_duplicate_name(conn, department_id, nurses)!r}"
+        ) from exc
+
+
+def _duplicate_name(conn: Connection, department_id: int, nurses: list[Nurse]) -> str:
+    """The batch name Postgres rejected, recovered by asking which one exists.
+
+    The unique-violation detail is not guaranteed to carry the value, so the
+    already-stored team is consulted instead — the transaction has rolled back
+    by now, so this reads the department as it was before the failed insert.
+    Falls back to the first name in the batch if nothing matches, keeping the
+    message useful rather than empty.
+    """
+    existing = {n.name for n in _load_nurses(conn, department_id)}
+    for nurse in nurses:
+        if nurse.name in existing:
+            return nurse.name
+    return nurses[0].name if nurses else ""
+
+
 def remove_nurse(conn: Connection, department_id: int, name: str) -> None:
     """Remove one nurse from a department's current team.
 
