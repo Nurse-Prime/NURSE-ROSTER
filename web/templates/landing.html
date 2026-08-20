@@ -8,6 +8,8 @@
    mechanism, one source of truth). All motion is CSS in landing.css, gated
    behind prefers-reduced-motion; this page ships no JavaScript. #}
 
+{% block theme_color %}#f5ead8{% endblock %}
+
 {% block font_preload %}
   {# The landing speaks Caprasimo (display) + Figtree (body) — preload those
      instead of the app's serif. Caveat (the form's handwriting) is decorative
@@ -48,11 +50,11 @@
 {% endblock %}
 
 {% block topbar %}
-  <nav class="nav">
-    <span class="nav-brand">
+  <nav class="nav" aria-label="{{ t('landing.nav.label') }}">
+    <a class="nav-brand" href="{{ url_for('pages.home') }}">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 2a2 2 0 0 0-2 2v5H4a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h5v5a2 2 0 0 0 2 2h2a2 2 0 0 0 2-2v-5h5a2 2 0 0 0 2-2v-2a2 2 0 0 0-2-2h-5V4a2 2 0 0 0-2-2z"/></svg>
       Off-On Duty
-    </span>
+    </a>
     <a href="#how">{{ t('landing.how.title') }}</a>
     <a href="#rules">{{ t('landing.nav.rules') }}</a>
     <a href="#faq">{{ t('landing.nav.faq') }}</a>
@@ -121,12 +123,12 @@
                 <span class="form-org">{{ t('landing.form.org') }}</span>
                 <div class="form-title">{{ t('landing.form.title') }}</div>
               </div>
-              <span class="form-no">Form&nbsp;OD·7</span>
+              <span class="form-no">{{ t('landing.form.no') }}</span>
             </div>
             <div class="form-fields">
               <span class="ff"><b>{{ t('landing.form.facility') }}</b><i>Aranos&nbsp;H.C.</i></span>
-              <span class="ff"><b>{{ t('landing.form.ward') }}</b><i>General</i></span>
-              <span class="ff"><b>{{ t('landing.form.week_ending') }}</b><i>13&nbsp;Jun</i></span>
+              <span class="ff"><b>{{ t('landing.form.ward') }}</b><i>{{ t('landing.form.ward_value') }}</i></span>
+              <span class="ff"><b>{{ t('landing.form.week_ending') }}</b><i>{{ t('landing.form.week_value') }}</i></span>
             </div>
             <div class="mr" aria-hidden="true">
               <span></span>
@@ -150,7 +152,7 @@
             <div class="form-stamp" aria-hidden="true">
               <span>{{ t('landing.form.stamp') }}</span>
               <span class="big">✓</span>
-              <span>Act 11/2007</span>
+              <span>{{ t('landing.form.act') }}</span>
             </div>
           </figure>
         </div>
@@ -315,7 +317,7 @@
 
     <footer>
       <p>&copy; {{ current_year }} Off-On Duty</p>
-      <nav>
+      <nav aria-label="{{ t('landing.footer.nav.label') }}">
         <a href="{{ url_for('pages.privacy') }}">{{ t('footer.privacy') }}</a>
         <a href="{{ url_for('pages.terms') }}">{{ t('footer.terms') }}</a>
       </nav>

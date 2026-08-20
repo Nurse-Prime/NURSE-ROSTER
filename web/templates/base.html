@@ -44,7 +44,9 @@
 
     <!-- PWA: installable to a phone home screen, runs full-screen (build-plan W4). -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#0f766e" />
+    <!-- App teal by default; the landing overrides with its warm-paper ground
+         so mobile browser chrome matches the page it sits above. -->
+    <meta name="theme-color" content="{% block theme_color %}#0f766e{% endblock %}" />
     <link
       rel="apple-touch-icon"
       href="{{ url_for('static', filename='icons/apple-touch-icon.png') }}"
