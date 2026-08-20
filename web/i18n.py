@@ -1095,6 +1095,17 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "action.go_back": {"en": "Go back and adjust", "af": "Gaan terug en pas aan"},
     # --- roster grid ---
+    # --- the sheet: the off-duty register as the interface (design 2026-08-20) ---
+    "sheet.title": {"en": "Off Duty Register", "af": "Afdiensregister"},  # review
+    "sheet.institution": {"en": "Institution", "af": "Instelling"},  # review
+    "sheet.branch": {"en": "Branch", "af": "Tak"},  # review
+    "sheet.week_ending": {"en": "Week ending", "af": "Week eindig"},  # review
+    "col.name_and_rank": {"en": "Name and Rank", "af": "Naam en Rang"},  # review
+    "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
+    "sheet.say_type_names": {
+        "en": "Type each name and tap her rank.",
+        "af": "Tik elke naam en tik haar rang.",  # review
+    },
     "col.nurse": {"en": "Nurse", "af": "Verpleegkundige"},
     "col.hrs": {"en": "Hrs", "af": "Ure"},
     "legend.heading": {"en": "Key", "af": "Sleutel"},

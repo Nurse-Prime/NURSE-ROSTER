@@ -1,0 +1,75 @@
+{# The register's left column has two forms: empty entry lines (State 1) and
+   saved rank bands (State 2+). They render for different reasons and change for
+   different reasons, so they live apart. #}
+
+{% macro name_entry_lines(ranks, count, entered=none) %}
+  {% for i in range(count) %}
+    {% set line = entered[i] if entered and i < entered|length else none %}
+    <div class="sheet-row is-entry" data-line="{{ i }}">
+      <div class="name-col">
+        <input
+          class="name-input"
+          type="text"
+          name="name-{{ i }}"
+          value="{{ line.name if line else '' }}"
+          autocomplete="off"
+          aria-label="{{ t('field.name') }}"
+        />
+        <div class="rank-pick" role="radiogroup" aria-label="{{ t('field.rank') }}">
+          {% for r in ranks %}
+            <label class="rank-chip">
+              <input
+                type="radio"
+                name="rank-{{ i }}"
+                value="{{ r.value }}"
+                {% if line and line.rank and line.rank.value == r.value %}checked{% endif %}
+              />
+              <span>{{ r.value }}</span>
+            </label>
+          {% endfor %}
+        </div>
+      </div>
+      {# The seven day columns stay in the grid so the entry line is the same
+         width as a saved row — she can see what is coming (design §2). #}
+      {% for _ in range(7) %}<div class="day-col is-locked" aria-hidden="true"></div>{% endfor %}
+    </div>
+  {% endfor %}
+{% endmacro %}
+
+{% macro rank_band_rows(team_groups, days, off_map=none, cells_for=none) %}
+  {% for rank, nurses in team_groups %}
+    {# Rank bands separated by a labelled row, exactly like form 9-1/0037. #}
+    <div class="rank-sep">{{ rank }}</div>
+    {% for nurse in nurses %}
+      <div class="sheet-row">
+        <div class="name-col">
+          <button
+            type="button"
+            class="row-select"
+            data-row="{{ nurse.name }}"
+            aria-label="{{ t('bulk.select_row').format(name=nurse.name) }}"
+          ><span class="rank-prefix">{{ rank }}</span> {{ nurse.name }}</button>
+        </div>
+        {% for day_name, day_num, iso in days %}
+          {% set cell = cells_for.get(nurse.name)[loop.index0] if cells_for and cells_for.get(nurse.name) else none %}
+          {% set preserved = (off_map or {}).get(nurse.name ~ "|" ~ iso) %}
+          {% if cell %}
+            {# State 4: the engine's own answer. Never colour alone — every cell
+               carries its text label (checklist §11). #}
+            <div class="day-col cell cell-{{ cell.css_class }}" title="{{ t(cell.title_key) }}">
+              <span class="lab">{{ t(cell.label_key) }}</span>
+            </div>
+          {% else %}
+            <div
+              class="day-col cell io"
+              data-nurse="{{ nurse.name }}"
+              data-date="{{ iso }}"
+              data-label="{{ day_name }} {{ day_num }}"
+              {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
+            >&middot;</div>
+          {% endif %}
+        {% endfor %}
+      </div>
+    {% endfor %}
+  {% endfor %}
+{% endmacro %}

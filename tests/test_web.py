@@ -33,7 +33,7 @@ from engine import (
     SolverTimedOut,
     SolveStats,
 )
-from tests.conftest import OWNER
+from tests.conftest import _TEAM, OWNER, _run
 from web import auth, create_app, i18n, logging_config
 from web.views import (
     _last_off_chips,
@@ -48,55 +48,6 @@ _STATIC = Path(web.__file__).resolve().parent / "static"
 _SUNDAY = "2026-05-31"  # matches conftest.TEST_WEEK_START
 _SUNDAY2 = "2026-06-07"  # the Sundays after _SUNDAY, for multi-week tests
 _SUNDAY3 = "2026-06-14"
-# Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
-# ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
-# >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
-# zero slack. This is a DELIBERATE trade (measured 2026-07-14): at zero slack
-# H10 leaves CP-SAT no placement freedom and each seeded solve finishes in
-# ~1.4s; any surplus nurse triggers a 15–30s phase-B polish per solve and
-# multiplies this file's wall-clock several-fold (~8 min → ~46 min measured
-# with one extra EN). The boundary is not a decay risk — the hard rules
-# (H10/H8/H9) cannot bend under time pressure. If a boundary flake ever
-# appears, the fix is a test-scoped solver-budget knob, not fixture growth;
-# a test needing headroom grows its own team locally instead.
-_TEAM = [
-    ("SRN1", "SRN"),
-    ("RN1", "RN"),
-    ("RN2", "RN"),
-    ("EN1", "EN"),
-    ("EN2", "EN"),
-    ("EN3", "EN"),
-    ("EN4", "EN"),
-]
-
-
-def _run(path: str, *args: str) -> int:
-    """Invoke the CLI as the shell would; return the exit code."""
-    return cli.main(["--db", path, *args])
-
-
-@pytest.fixture
-def db(dsn: str) -> str:
-    """The per-test clean database, seeded with one facility, a team, one week."""
-    assert _run(dsn, "add-facility", "Aranos") == 0
-    for name, rank in _TEAM:
-        assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
-    assert _run(dsn, "generate", "Aranos", "--week", _SUNDAY) == 0
-    return dsn
-
-
-@pytest.fixture
-def client(db: str) -> FlaskClient:
-    """A Flask test client wired to the seeded database.
-
-    CSRF token enforcement is off here so tests can POST without first fetching a
-    token; the token mechanism has its own dedicated tests. The Origin guard stays
-    on (it does not depend on this flag).
-    """
-    app = create_app(db)
-    app.config["CSRF_PROTECT"] = False
-    app.config["LOGIN_DISABLED"] = True  # the login wall has dedicated tests
-    return app.test_client()
 
 
 def _save_extra_week(db: str, week: str) -> None:

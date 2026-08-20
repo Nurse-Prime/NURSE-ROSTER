@@ -304,6 +304,93 @@ def facility(name: str, department: str | None = None) -> str:
     )
 
 
+# A starting ward's worth of empty name lines; sheet.js reveals more as they
+# fill, and the form parser reads however many actually come back.
+_BLANK_NAME_LINES = 6
+
+
+@bp.route("/facility/<name>/sheet")
+@bp.route("/facility/<name>/d/<department>/sheet")
+def sheet(name: str, department: str | None = None) -> str:
+    """The register — one screen, four states (design 2026-08-20).
+
+    Replaces the facility -> nurse_add xN -> carry_over -> generate -> roster
+    cycle. The state is derived from stored data alone, never from a wizard step
+    held in session: an in-charge interrupted mid-task returns to exactly where
+    her ward actually is.
+    """
+    fac = _resolve_department_or_404(name, department)
+    return render_template("sheet.html", **_sheet_context(fac))
+
+
+def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
+    """Everything sheet.html renders, for both the GET and the POST re-renders.
+
+    One builder so an error re-render can never drift away from the happy path
+    (the same reason :func:`_generate_context` exists).
+
+    The state is read off the *selected* week, not off "has this ward ever been
+    rostered": a returning in-charge opens on the next unrostered week with the
+    columns live (design 2026-08-20 §2, "from week 2 onward she starts at State
+    2"), and only lands on the finished register when the week she is looking at
+    actually has one.
+    """
+    conn = get_connection()
+    week = _selected_week(conn, fac.id)
+    stored = _stored_roster_or_none(conn, fac.id, week)
+    if not fac.nurses:
+        state = "empty"
+    else:
+        state = "roster" if stored is not None else "team"
+    return {
+        "facility": fac,
+        "state": state,
+        "ranks": _RANKS,
+        "team_groups": group_by_rank(fac.nurses),
+        "days": _sheet_days(week),
+        "week": week,
+        "week_end": week + datetime.timedelta(days=6),
+        "blank_lines": _BLANK_NAME_LINES,
+        "floor": STATUTORY_LIMITS.coverage_floor,
+        # Explicit Nones rather than absent keys: an undefined in Jinja is
+        # silently falsy, which hides a typo in a template that must never
+        # quietly drop a nurse's typing.
+        "error": None,
+        "entered": None,
+        "off_map": None,
+        "cells_for": None,
+        **extra,
+    }
+
+
+def _stored_roster_or_none(
+    conn: store.Connection, department_id: int, week: datetime.date
+) -> store.StoredRoster | None:
+    """The saved roster for this week, or ``None`` when it has not been generated."""
+    try:
+        return store.load_roster(conn, department_id, week)
+    except KeyError:
+        return None
+
+
+def _sheet_days(week: datetime.date) -> list[tuple[str, int, str]]:
+    """(day name, date number, ISO date) for the register's seven columns.
+
+    The same shape :func:`_generate_context` already builds, so the marking form
+    posts identical ``off`` values and :func:`_parse_off_entries` needs no second
+    parser.
+    """
+    day_names = i18n.day_names(g.lang)
+    return [
+        (
+            day_names[i],
+            (week + datetime.timedelta(days=i)).day,
+            (week + datetime.timedelta(days=i)).isoformat(),
+        )
+        for i in range(len(day_names))
+    ]
+
+
 @bp.route("/facility/<name>/team")
 @bp.route("/facility/<name>/d/<department>/team")
 def team(name: str, department: str | None = None) -> str:
