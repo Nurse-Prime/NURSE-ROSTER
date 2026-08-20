@@ -64,6 +64,7 @@ def precheck_week(
     floor_nurses = [n for n in nurses if n.rank is not Rank.SRN]
 
     def presences(nurse: Nurse) -> int:
+        """This nurse's block-presences once her own days off are deducted."""
         return _presences(_DAYS_PER_WEEK - len(off.get(nurse.name, set())))
 
     if allow_short_staffed:
@@ -179,6 +180,16 @@ def team_summary(nurses: Sequence[Nurse], floor: int) -> TeamSummary:
 
 
 def _presences(workable_days: int) -> int:
+    """Block-presences a nurse can supply on a legal week of ``workable_days``.
+
+    "Presence" is a body in one half-day block, so a 7-7 counts twice and a
+    half counts once — the unit the coverage floor is measured in. The lookup
+    is H10's own table (see ``_PRESENCES_BY_WORKABLE_DAYS``), so this is the
+    *most* a rule-respecting week can contribute, never an estimate. An
+    out-of-range count falls back to the full standard week, which keeps the
+    precheck conservative: it can only ever over-state supply, so it never
+    refuses a week that was actually staffable.
+    """
     return _PRESENCES_BY_WORKABLE_DAYS.get(workable_days, _STANDARD_PRESENCES)
 
 

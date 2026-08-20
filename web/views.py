@@ -77,16 +77,29 @@ class ResolvedUnit:
     department: store.StoredDepartment
     parent: store.StoredFacility
 
+    # The three fields below delegate to the department on purpose: a roster is
+    # always a *department's* roster, so "the unit's id/name/team" is never the
+    # parent building's. Delegating (rather than copying) means templates
+    # written against a bare StoredDepartment keep working unchanged.
+
     @property
     def id(self) -> int:
+        """The **department** id — what every store call for a roster expects.
+
+        Not the facility id: those are two independent sequences, and passing
+        the wrong one would silently address a different unit. Facility-scoped
+        calls take ``.parent.id`` explicitly (see :func:`facility_delete`).
+        """
         return self.department.id
 
     @property
     def name(self) -> str:
+        """The department's own name (the ward), not the building's."""
         return self.department.name
 
     @property
     def nurses(self) -> list[Nurse]:
+        """The team rostered on this unit — each department has its own."""
         return self.department.nurses
 
     @property
@@ -1028,6 +1041,12 @@ def department_new(name: str) -> ResponseReturnValue:
     dept_name = request.form.get("name", "").strip()
 
     def reshow(error: str) -> str:
+        """Re-render the form with an error, keeping the name already typed.
+
+        Fields are passed explicitly rather than by splatting the form, for the
+        same reason as :func:`facility_new`'s twin: a posted key colliding with
+        a keyword like ``error`` would crash the handler.
+        """
         return render_template(
             "department_new.html",
             facility=facility_row,
@@ -1280,6 +1299,12 @@ def nurse_edit(
     new_name = request.form.get("nurse_name", "").strip() or nurse
 
     def reshow(error: str) -> str:
+        """Re-render the edit form with an error, showing the nurse as stored.
+
+        ``nurse=current`` is the pre-edit record deliberately: a rename that
+        was rejected (blank or duplicate) must leave the form showing who she
+        still is, not the name that failed to save.
+        """
         return render_template(
             "nurse_edit.html", facility=fac, nurse=current, ranks=_RANKS, error=error
         )

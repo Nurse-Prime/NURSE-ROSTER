@@ -14,6 +14,13 @@ _WEEK = datetime.date(2026, 7, 19)  # a Sunday
 
 
 def _input(**kwargs: object) -> RosterInput:
+    """A minimal RosterInput, with ``kwargs`` overriding any default field.
+
+    Built field-by-field rather than from conftest's ``make_input`` so a test
+    can assert on the *defaults themselves* — notably that
+    ``allow_short_staffed`` is False unless a test sets it, which is the
+    guarantee the whole declared-mode feature rests on.
+    """
     base: dict[str, object] = dict(
         week_start=_WEEK,
         nurses=[Nurse(name="R.N. Amakali", rank=Rank.RN)],
@@ -45,6 +52,12 @@ def test_coverage_summary_flags_below_floor_blocks() -> None:
 
 
 def _tiny_team() -> list[Nurse]:
+    """The 1 RN + 3 EN ward from spec H4 — 28 block-presences against 42 needed.
+
+    Too thin to staff 3-per-block legally, but thick enough to put one body on
+    every block, which is exactly the gap short-staffed mode was ruled in to
+    cover (2026-07-17/18).
+    """
     return [
         Nurse(name="R.N. Amakali", rank=Rank.RN),
         Nurse(name="E.N. Beukes", rank=Rank.EN),
@@ -54,6 +67,7 @@ def _tiny_team() -> list[Nurse]:
 
 
 def _declared_input() -> RosterInput:
+    """The tiny team with the standing declaration switched on — the mode's subject."""
     return _input(nurses=_tiny_team(), allow_short_staffed=True)
 
 

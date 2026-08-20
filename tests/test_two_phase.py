@@ -46,6 +46,7 @@ def _two_rn_team() -> list[Nurse]:
 
 
 def _pairs(schedule: list[ShiftState]) -> int:
+    """In-week back-to-back 7-7 count — the quantity phase A must prove minimal."""
     return sum(
         schedule[d] is ShiftState.FULL and schedule[d + 1] is ShiftState.FULL
         for d in range(6)

@@ -267,6 +267,13 @@ def test_a_nurses_own_split_request_is_not_warned(valid_input: RosterInput) -> N
 
 
 def test_unforced_week_has_no_split_warning(valid_input: RosterInput) -> None:
+    """A comfortable week must cost nothing for H8's forced-split exemption.
+
+    The exemption is only allowed to fire when a week is otherwise infeasible.
+    A healthy week that came back with a split warning would mean phase A had
+    stopped proving the minimum and started handing out splits the solver
+    could have avoided.
+    """
     result = solve_week(valid_input)
     assert isinstance(result, RosterOutput)
     assert not any("split" in w for w in result.warnings), result.warnings

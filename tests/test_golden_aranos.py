@@ -36,10 +36,20 @@ def roster() -> RosterOutput:
 
 
 def _srn_name() -> str:
+    """The SRN's name, so the coverage assertions below can exclude her.
+
+    She works a fixed 4-7 outside the clinical floor count (spec §1), so
+    counting her would make every block look one body better staffed than it is.
+    """
     return next(n.name for n in aranos_input().nurses if n.rank == Rank.SRN)
 
 
 def test_aranos_week_is_feasible(roster: RosterOutput) -> None:
+    """The real Aranos week must produce a roster at all — the v1 proof milestone.
+
+    Everything below re-derives one hard rule from this same grid, so if this
+    fails first the rest are noise.
+    """
     assert len(roster.grid) == 18  # 1 SRN + 5 RN + 12 EN
 
 

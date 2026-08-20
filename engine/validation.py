@@ -14,6 +14,12 @@ class InvalidRosterInput(ValueError):
     """Raised when RosterInput is malformed. `problems` lists every issue found."""
 
     def __init__(self, problems: list[str]) -> None:
+        """Build the exception from every problem found, not just the first.
+
+        ``problems`` is kept as a list so a caller (the web form) can render
+        them individually, while ``str(exc)`` gives the same set as one
+        bulleted message for the CLI. One pass, one fix-list.
+        """
         self.problems = problems
         body = "\n  - ".join(problems)
         super().__init__(f"Invalid roster input:\n  - {body}")
