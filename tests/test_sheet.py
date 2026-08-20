@@ -6,11 +6,16 @@ seeds "Aranos" with a team and one generated week; tests that need a *cold* ward
 create their own facility alongside it.
 """
 
+import datetime
+
+import pytest
 from flask.testing import FlaskClient
 
-from app import store
-from engine import Nurse, Rank
+from app import service, store
+from engine import Nurse, Rank, RosterOutput, ShiftState
 from tests.conftest import OWNER
+
+_SUNDAY2 = "2026-06-07"  # the Sunday after the seeded week
 
 
 def _cold_facility(db: str, name: str = "Gobabis") -> int:
@@ -208,3 +213,155 @@ def test_no_fresh_warning_once_every_nurse_is_answered(
     body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
 
     assert "assumed to start fresh" not in body
+
+
+# ---------------------------------------------------------------------------
+# Marking and generating, in place (design 2026-08-20 §2, States 2 → 4)
+# ---------------------------------------------------------------------------
+
+_SUNDAY = "2026-05-31"  # == conftest.TEST_WEEK_START
+
+
+def test_generating_from_the_sheet_fills_the_same_screen(
+    client: FlaskClient, db: str
+) -> None:
+    """The seeded Aranos ward generates its second week without leaving the sheet."""
+    response = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={"week": _SUNDAY2},
+        follow_redirects=True,
+    )
+
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Off Duty Register" in body  # on the same screen
+    assert "cell-full" in body  # and the grid filled with the engine's answer
+
+
+def test_the_engines_warnings_are_shown_on_the_sheet(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that says "legal" while the engine flagged a problem is a silent
+    failure (engine spec §7, checklist §7) — this is the regression guard.
+
+    Warnings are recomputed from the stored grid at view time, exactly as the
+    roster page does, so this asserts against a real solved week rather than a
+    stubbed warning list.
+    """
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+
+    assert "Sunday duty" in body  # every real week raises this one
+
+
+def test_the_solve_quality_note_rides_the_redirect(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The note is about the solve run, not the grid — flash or it is lost."""
+    note = "The solver ran out of time arranging the shifts for this week."
+    canned = RosterOutput(
+        week_start=datetime.date.fromisoformat(_SUNDAY2),
+        grid={"RN1": [ShiftState.REST] * 7},
+        weekly_hours={"RN1": 0},
+        ending_streak={"RN1": 0},
+        coverage=[],
+        warnings=[],
+        quality_note=note,
+    )
+    monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
+
+    response = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={"week": _SUNDAY2},
+        follow_redirects=True,
+    )
+
+    assert note in response.get_data(as_text=True)
+
+
+def test_an_already_generated_week_is_never_overwritten(
+    client: FlaskClient, db: str
+) -> None:
+    response = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+
+    assert response.status_code == 200
+    assert "already done" in response.get_data(as_text=True)
+
+
+def test_an_infeasible_week_refuses_on_the_sheet(client: FlaskClient, db: str) -> None:
+    """The honest refusal renders on the register, not on a separate screen."""
+    dept_id = _cold_facility(db, "Tiny")
+    _save_team(db, dept_id, ("Solo", Rank.EN))  # one nurse cannot staff a week
+
+    response = client.post("/facility/Tiny/sheet/generate", data={"week": _SUNDAY2})
+
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Off Duty Register" in body  # refused on the register, not elsewhere
+    assert "escalate to your matron" in body  # the honest reason, in her language
+    assert "cell-full" not in body  # and emphatically no roster
+
+
+def test_marks_survive_a_refused_generate(client: FlaskClient, db: str) -> None:
+    """Adjusting one mark must never mean re-entering the whole grid."""
+    dept_id = _cold_facility(db, "Tiny")
+    _save_team(db, dept_id, ("Solo", Rank.EN))
+
+    response = client.post(
+        "/facility/Tiny/sheet/generate",
+        data={"week": _SUNDAY2, "off": [f"Solo|{_SUNDAY2}|requested"]},
+    )
+
+    assert 'data-state="requested"' in response.get_data(as_text=True)
+
+
+def test_a_malformed_off_value_is_a_clean_400(client: FlaskClient) -> None:
+    response = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={"week": _SUNDAY2, "off": ["nonsense"]},
+    )
+    assert response.status_code == 400
+
+
+def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -> None:
+    """Empty → team → carry-over → generate, with plain form posts only
+    (design §7: she loses convenience, never capability)."""
+    dept_id = _cold_facility(db, "Karasburg")
+
+    # 1. the blank register
+    assert client.get("/facility/Karasburg/sheet").status_code == 200
+
+    # 2. the whole team in one submit
+    team = [("SRN1", "SRN"), ("RN1", "RN"), ("RN2", "RN")] + [
+        (f"EN{i}", "EN") for i in range(1, 5)
+    ]
+    client.post(
+        "/facility/Karasburg/sheet",
+        data={
+            key: value
+            for i, (name, rank) in enumerate(team)
+            for key, value in ((f"name-{i}", name), (f"rank-{i}", rank))
+        },
+        follow_redirects=True,
+    )
+    conn = store.connect(db)
+    assert len(store.load_department(conn, dept_id).nurses) == len(team)
+    conn.close()
+
+    # 3. the carry-over cards, posted all at once (the no-JS fallback)
+    client.post(
+        "/facility/Karasburg/sheet/carry-over",
+        data={f"last_off:{name}": "2" for name, _ in team},
+        follow_redirects=True,
+    )
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, dept_id)["RN1"] == 2
+    conn.close()
+
+    # 4. generate, landing back on the same sheet with the grid filled
+    body = client.post(
+        "/facility/Karasburg/sheet/generate",
+        data={"week": _SUNDAY2},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "Off Duty Register" in body
+    assert "cell-full" in body

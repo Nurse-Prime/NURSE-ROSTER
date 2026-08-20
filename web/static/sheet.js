@@ -67,4 +67,134 @@
     });
     reveal();
   }
+
+  // --- cell marking: the paper's own codes, one tap ------------------------
+  // Replaces the old double-tap cycle, which had no visual affordance and
+  // collides with pinch-zoom on a phone (design §4). The posted field names
+  // are exactly what _parse_off_entries already reads — no second parser.
+  var I18N = window.SHEET_I18N;
+  var menu = document.getElementById("markMenu");
+  var genForm = document.getElementById("genForm");
+  var cells = Array.prototype.slice.call(document.querySelectorAll(".cell.io"));
+  if (!I18N || !menu || !genForm || cells.length === 0) return;
+
+  var title = document.getElementById("markTitle");
+  var overlay = document.getElementById("genOverlay");
+  var active = null;
+  var selection = [];
+
+  function paint(cell) {
+    cell.classList.toggle("is-selected", selection.indexOf(cell) !== -1);
+  }
+
+  function render(cell) {
+    var state = cell.dataset.state || "";
+    cell.classList.remove("is-off", "is-leave");
+    if (state === "requested") {
+      cell.classList.add("is-off");
+      cell.innerHTML = '<span class="lab"></span>';
+      cell.firstChild.textContent = I18N.off;
+    } else if (state === "leave") {
+      cell.classList.add("is-leave");
+      cell.innerHTML = '<span class="lab"></span>';
+      cell.firstChild.textContent = I18N.short[cell.dataset.leave] || I18N.leave;
+    } else {
+      cell.textContent = "\u00b7";
+    }
+  }
+
+  function openMenu(targets, label) {
+    active = targets;
+    title.textContent = label;
+    menu.hidden = false;
+  }
+
+  function closeMenu() {
+    active = null;
+    menu.hidden = true;
+  }
+
+  // Tapping a name marks her whole week at once — it pays for itself on any
+  // leave entry, which is almost always a run of days.
+  document.querySelectorAll(".sheet-row .row-select").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      selection = cells.filter(function (cell) {
+        return cell.dataset.nurse === btn.dataset.row;
+      });
+      selection.forEach(paint);
+      openMenu(selection, btn.dataset.row + " — " + I18N.whatLeave);
+    });
+  });
+
+  cells.forEach(function (cell) {
+    render(cell);
+    cell.addEventListener("click", function () {
+      selection = [cell];
+      openMenu(selection, cell.dataset.nurse + " · " + cell.dataset.label);
+    });
+  });
+
+  menu.querySelectorAll(".sheet-opt").forEach(function (opt) {
+    opt.addEventListener("click", function () {
+      (active || []).forEach(function (cell) {
+        var type = opt.dataset.type;
+        cell.dataset.state = type === "" ? "" : type === "requested" ? "requested" : "leave";
+        cell.dataset.leave = type === "requested" || type === "" ? "" : type;
+        render(cell);
+        cell.classList.remove("is-selected");
+      });
+      selection = [];
+      closeMenu();
+    });
+  });
+  menu.addEventListener("click", function (event) {
+    if (event.target === menu) {
+      selection.forEach(function (cell) {
+        cell.classList.remove("is-selected");
+      });
+      selection = [];
+      closeMenu();
+    }
+  });
+
+  // On submit, serialise the marked cells into hidden `off` inputs. The
+  // server-rendered ones (the no-JS path) are dropped first so a mark cleared
+  // in the page cannot come back from the previous render.
+  genForm.addEventListener("submit", function () {
+    genForm.querySelectorAll('input[name="off"]').forEach(function (input) {
+      input.remove();
+    });
+    cells.forEach(function (cell) {
+      var state = cell.dataset.state || "";
+      if (!state) return;
+      var input = document.createElement("input");
+      input.type = "hidden";
+      input.name = "off";
+      input.value =
+        cell.dataset.nurse +
+        "|" +
+        cell.dataset.date +
+        "|" +
+        (state === "leave" ? "leave:" + (cell.dataset.leave || "sick") : "requested");
+      genForm.appendChild(input);
+    });
+    if (overlay) overlay.hidden = false;
+    // The disable must NOT happen while the submit event is dispatching: a
+    // submitter disabled at form-data-construction time is dropped from the
+    // POST (found live 2026-07-14). One tick later the form is serialised.
+    setTimeout(function () {
+      genForm.querySelectorAll('button[type="submit"]').forEach(function (b) {
+        b.disabled = true;
+      });
+    }, 0);
+  });
+
+  // Restored from the bfcache, the overlay would still be up and the button
+  // still disabled — reset both.
+  window.addEventListener("pageshow", function () {
+    if (overlay) overlay.hidden = true;
+    genForm.querySelectorAll('button[type="submit"]').forEach(function (b) {
+      b.disabled = false;
+    });
+  });
 })();

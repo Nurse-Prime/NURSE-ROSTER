@@ -40,7 +40,8 @@
 
 .sheet-row {
   display: grid;
-  grid-template-columns: minmax(9rem, 1.6fr) repeat(7, minmax(2.6rem, 1fr));
+  grid-template-columns:
+    minmax(9rem, 1.6fr) repeat(7, minmax(2.6rem, 1fr)) minmax(2.5rem, 0.7fr);
   align-items: stretch;
   border-top: 1px solid var(--border-subtle);
 }
@@ -76,6 +77,14 @@
 }
 .name-col-head {
   font-weight: 600;
+}
+.sheet-row .hrs-col {
+  display: grid;
+  place-items: center;
+  border-left: 1px solid var(--border-subtle);
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
 }
 .rank-prefix {
   color: var(--color-ink-muted);

@@ -32,11 +32,12 @@
       {# The seven day columns stay in the grid so the entry line is the same
          width as a saved row — she can see what is coming (design §2). #}
       {% for _ in range(7) %}<div class="day-col is-locked" aria-hidden="true"></div>{% endfor %}
+      <div class="hrs-col is-locked" aria-hidden="true"></div>
     </div>
   {% endfor %}
 {% endmacro %}
 
-{% macro rank_band_rows(team_groups, days, off_map=none, cells_for=none) %}
+{% macro rank_band_rows(team_groups, days, off_map=none, cells_for=none, hours_for=none) %}
   {% for rank, nurses in team_groups %}
     {# Rank bands separated by a labelled row, exactly like form 9-1/0037. #}
     <div class="rank-sep">{{ rank }}</div>
@@ -69,6 +70,10 @@
             >&middot;</div>
           {% endif %}
         {% endfor %}
+        <div class="hrs-col">
+          {%- set hours = (hours_for or {}).get(nurse.name) -%}
+          {{ t('hours.office') if hours == 'office' else (hours or '') }}
+        </div>
       </div>
     {% endfor %}
   {% endfor %}
