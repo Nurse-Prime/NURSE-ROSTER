@@ -35,6 +35,15 @@ class Rank(Enum):
 
 
 class LeaveType(Enum):
+    """The kinds of formal leave a nurse can be booked off for.
+
+    All five make a day equally unavailable — the engine treats them
+    identically when pinning cells (H2). The distinction is kept because the
+    in-charge accounts for them separately on the paper register, and it is
+    what the grid shows her when she reads a rest day back. No scheduling rule
+    branches on the type in v1.
+    """
+
     ANNUAL = "annual"
     VACATION = "vacation"
     SICK = "sick"
@@ -97,6 +106,23 @@ class ShiftState(Enum):
 
 @dataclass(frozen=True)
 class Nurse:
+    """One member of the team, as the engine needs to know her.
+
+    Deliberately three fields: the roster only ever asks "who is she, what may
+    she legally do, and is she a midwife" — so nothing else about a real person
+    is collected or stored (checklist §6 T1, "collect only the data you
+    actually need"). ``name`` is the identity everywhere: it keys the grid, the
+    carry-over streaks, and the week seam across stored weeks, which is why
+    renaming a nurse migrates her name through past rosters rather than
+    creating a new person (see ``app.store.rename_nurse``).
+
+    ``rank`` is the only field any hard rule reads — it decides who satisfies
+    the RN floor (H3) and who is exempt from the decision variables at all
+    (the SRN's 4-7 is pre-set, spec §1). ``is_midwife`` is carried but unused
+    by v1's rules: the maternity midwife floor is parked until maternity is
+    big enough to roster on its own (spec §9).
+    """
+
     name: str
     rank: Rank
     is_midwife: bool = True  # default true per spec §1 inputs table
@@ -294,5 +320,12 @@ class InfeasibleResult:
     reason_params: dict[str, object] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
+        """Reject a refusal whose key the web layer could not translate.
+
+        A typo'd key would silently fall through to the English fallback and
+        an Afrikaans reader would get an untranslated refusal — a quiet
+        failure. Failing loudly at construction keeps the engine's vocabulary
+        and the i18n catalog in step (both are checked by tests/test_i18n.py).
+        """
         if self.reason_key not in REASON_KEYS:
             raise ValueError(f"Unknown reason_key: {self.reason_key!r}")

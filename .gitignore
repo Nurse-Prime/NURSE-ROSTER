@@ -33,6 +33,9 @@ media/
 *.sqlite
 *.sqlite3
 
+# Local Supabase dumps taken before a migration — real nurse data, never committed
+_db-backups/
+
 # Editor settings — local to each developer
 .vscode/
 

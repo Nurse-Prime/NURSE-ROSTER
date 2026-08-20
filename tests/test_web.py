@@ -1562,6 +1562,12 @@ def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None
 
 
 def _client_for(dsn: str) -> FlaskClient:
+    """A test client with the login wall and CSRF off, for direct POSTs.
+
+    ``LOGIN_DISABLED`` makes every request act as the fixed dev owner, so
+    these tests exercise the pages rather than re-testing sign-in — that is
+    ``test_auth.py``'s job, and it runs with the wall ON.
+    """
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
@@ -1901,6 +1907,12 @@ def _add_tiny_team(db: str, facility: str) -> None:
 
 
 def _declare_short_staffed(db: str, facility: str) -> None:
+    """Turn on the facility's standing short-staffed declaration, via the store.
+
+    Set directly rather than through the settings form: these tests are about
+    what the *refusal page* does once a facility has declared, and the toggle
+    itself is covered by its own test.
+    """
     conn = store.connect(db)
     fac = store.load_facility_by_name(conn, OWNER, facility)
     store.set_short_staffed(conn, fac.id, True)
@@ -2328,6 +2340,12 @@ def test_weeks_bulk_delete_audits_each_deleted_week(client: FlaskClient) -> None
     records: list[logging.LogRecord] = []
 
     class _Capture(logging.Handler):
+        """Collect the app's own log records — ``caplog`` cannot see them.
+
+        The structured ``web`` logger does not propagate to root (so JSON
+        lines are not double-printed), and pytest's ``caplog`` hooks root.
+        """
+
         def emit(self, record: logging.LogRecord) -> None:
             records.append(record)
 
@@ -2472,7 +2490,7 @@ def test_generate_logs_the_solve_stats(
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
+    handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
         client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
@@ -2506,7 +2524,7 @@ def test_generate_logs_a_refused_week(
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
+    handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
         resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
@@ -2536,7 +2554,7 @@ def test_generate_logs_a_solver_timeout(
 
     records: list[logging.LogRecord] = []
     handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
+    handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
         resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})

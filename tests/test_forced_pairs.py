@@ -20,6 +20,11 @@ WEEK = datetime.date(2026, 7, 19)  # a Sunday
 
 
 def _solve(team: list[Nurse]) -> RosterOutput | object:
+    """Solve a free week for ``team``: no pins, no leave, no carry-over.
+
+    Everything is left empty so any adjacent-full pair in the result is forced
+    by RN supply alone (H9's exemption), not by something a test set up.
+    """
     return solve_week(
         RosterInput(
             week_start=WEEK,
@@ -32,6 +37,11 @@ def _solve(team: list[Nurse]) -> RosterOutput | object:
 
 
 def _pairs(schedule: list[ShiftState]) -> int:
+    """Count in-week back-to-back 7-7 days in one nurse's row (H9).
+
+    In-week only — the seam pair (last Saturday + this Sunday) is not visible
+    in a single week's grid and is asserted separately.
+    """
     return sum(
         schedule[d] is ShiftState.FULL and schedule[d + 1] is ShiftState.FULL
         for d in range(6)

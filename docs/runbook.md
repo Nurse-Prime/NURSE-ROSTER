@@ -27,6 +27,7 @@ The app **refuses to boot** with `ENV=production` unless every required secret i
 | `SUPABASE_SERVICE_ROLE_KEY` | **yes (new)** | Admin key for in-app account deletion. Supabase → Settings → API → `service_role`. Secret; server-side only. |
 | `CANONICAL_HOST` | yes | `off-on-duty.com` — single-host canonicalisation |
 | `SENTRY_DSN` | optional (new) | If set, enables Sentry error tracking. Inert when unset. |
+| `RENDER_GIT_COMMIT` | set by Render | The running commit, recorded as the Sentry `release` so an alert names the deploy that broke. Nothing to configure — Render injects it. |
 
 Secrets live **only** in Render's secret store, never in the repo (`.env.example` documents each).
 

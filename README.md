@@ -13,6 +13,8 @@ An engine that automatically generates a fair, legally-compliant weekly day-shif
 | [docs/nurse-roster-project-brief.md](docs/nurse-roster-project-brief.md) | What the product is, who it's for, why |
 | [docs/nurse-roster-engine-v1-spec_2.md](docs/nurse-roster-engine-v1-spec_2.md) | The exact scheduling rules the engine must enforce |
 | [docs/production-quality-checklist.md](docs/production-quality-checklist.md) | The tiered quality bar (T0–T3) |
+| [docs/rule-index.md](docs/rule-index.md) | **Start here to read the code.** Every rule H1–H10 / S3–S17 mapped to the function that implements it, plus the vocabulary and the two-phase solve |
+| [docs/decisions/](docs/decisions/) | Why things are the way they are — one short file per decision |
 
 ---
 
@@ -80,37 +82,53 @@ All four must pass clean before every commit.
 nurse-roster/
 ├── engine/          # Standalone scheduling module — no UI, no DB, no payments
 │   ├── __init__.py  # Public API: solve_week, render_roster, data types
-│   ├── config.py    # FacilityConfig dataclass (coverage targets, hour caps)
+│   ├── config.py    # LegalLimits: the statutory envelope (60h, 6 days, floor of 3)
 │   ├── model.py     # Data types + NUM_DAYS: Nurse, ShiftState, RosterInput/Output
 │   ├── pins.py      # One source of truth: requests + leave → pinned cells (H2)
-│   ├── constraints.py  # Hard constraints H1–H7 (one function each)
-│   ├── objective.py    # Soft constraints S1–S9 + penalty weights
+│   ├── constraints.py  # Hard constraints H1–H10 (one function each)
+│   ├── capacity.py     # Pre-solve refusal arithmetic + read-only team facts
+│   ├── objective.py    # Soft constraints S3, S7–S17 + penalty weights
 │   ├── validation.py   # Input validation: reject malformed weeks up front
-│   ├── solver.py       # Orchestrator: builds the CP-SAT model and runs it
+│   ├── solver.py       # Orchestrator: two-phase CP-SAT solve + refusal diagnosis
+│   ├── warnings.py     # Coverage summary + the warnings on a finished roster
 │   └── render.py       # Plain-text roster renderer (presentation only)
 ├── app/             # Application layer — imports engine, never the reverse
 │   ├── store.py     # Postgres persistence: facilities, teams, generated rosters
 │   ├── service.py   # generate_week(): closes the week seam, then persists
 │   ├── cli.py       # `python -m app` command-line interface
 │   └── __main__.py  # Entry point for `python -m app`
-├── web/             # Web interface (W1) — imports app, never the reverse
-│   ├── __init__.py  # create_app(): the Flask app factory
-│   ├── views.py     # Read-only pages: facilities, team, roster grid
+├── web/             # Web interface — imports app, never the reverse
+│   ├── __init__.py  # create_app(): the Flask app factory + login wall
+│   ├── views.py     # Every page and endpoint (browse, generate, team, account)
+│   ├── auth.py      # Supabase Auth (GoTrue) client + Flask session plumbing
 │   ├── display.py   # One source of truth: ShiftState → cell colour/icon/label
+│   ├── i18n.py      # English/Afrikaans catalog (no dependency)
+│   ├── directory.py # Namibia's Master Facility List, for the name typeahead
+│   ├── logging_config.py  # JSON structured logging + audit/solve events
+│   ├── observability.py   # Request ids, friendly error pages, optional Sentry
 │   ├── db.py        # Per-request Postgres connection (Flask g)
-│   ├── templates/   # Jinja templates (base, facilities, facility, roster)
-│   └── static/      # Mobile-first stylesheet
+│   ├── templates/   # Jinja templates
+│   └── static/      # Mobile-first stylesheet, icons, service worker (PWA)
 ├── samples/         # Real-facility input transcriptions
 │   └── aranos.py    # aranos_input() — confirmed Aranos week (build-plan M8)
 ├── examples/
 │   └── run_aranos.py  # `python -m examples.run_aranos` → solve + print a roster
+├── scripts/
+│   └── build_facility_directory.py  # Regenerate the bundled facility directory
 ├── supabase/        # Database schema: SQL migrations + local-stack config
-├── tests/           # 191 tests: engine, persistence, service, CLI, web
-├── docs/            # Source-of-truth documents + build-plan.md
+├── tests/           # 539 tests: engine, persistence, service, CLI, web, auth
+├── docs/            # Source-of-truth documents, rule-index.md, build-plan.md
 ├── pyproject.toml   # Tool config (black, ruff, mypy)
 ├── requirements.txt         # Runtime: ortools, flask, psycopg
 └── requirements-dev.txt     # Dev: black, ruff, mypy, pytest, pytest-cov
 ```
+
+**Reading order for a newcomer.** Start with [docs/rule-index.md](docs/rule-index.md)
+for the vocabulary and where each rule lives, then `engine/model.py` (the shapes),
+`engine/constraints.py` (the hard rules), and `engine/solver.py` (how a week is
+actually solved). The dependency direction is strict and one-way:
+`web/` → `app/` → `engine/`. The engine knows nothing about Flask, Postgres, or
+accounts — you could delete both layers above it and it would still generate rosters.
 
 ---
 
@@ -122,8 +140,9 @@ and generates weeks from the command line. Set up the team once, then generate a
 automatically inherits the previous week's consecutive-day streaks.
 
 ```bash
-# 1. Create a facility (optionally tune coverage with --target/--floor).
-#    The legal limits (hours cap, max consecutive days) are fixed law, not settings.
+# 1. Create a facility. There is nothing to configure: the staffing floor, the
+#    hours cap, and the max consecutive days are all fixed law supplied by the
+#    engine, not per-facility settings.
 python -m app add-facility "Aranos HC"
 
 # 2. Add the team (one SRN, the RNs, the ENs)
@@ -152,8 +171,20 @@ python -m app show "Aranos HC" --week 2026-05-31
 ```
 
 `generate` prints the roster (or a plain-language "this week cannot be staffed
-legally, and here is why") and saves a legal result. Exit codes: `0` success,
-`1` infeasible week, `2` usage/data error.
+legally, and here is why") and saves a legal result.
+
+Exit codes — a refused week is a *valid answer*, so it is kept distinct from an
+error a script should retry or a bug:
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | The week cannot be staffed legally (a real answer, no roster produced) |
+| `2` | Usage or data error the user can fix |
+| `3` | The solver ran out of time — the week may still be solvable, so retry |
+| `4` | Unexpected internal or database error |
+
+A nurse never sees a Python traceback: every path above prints a plain sentence.
 
 ---
 

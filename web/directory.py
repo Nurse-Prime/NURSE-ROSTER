@@ -20,6 +20,15 @@ _DATA = Path(__file__).resolve().parent / "data" / "facilities_directory.json"
 
 
 class Facility(NamedTuple):
+    """One facility from the national Master Facility List.
+
+    Reference data about a *building*, not about this app's users — it has no
+    owner, no team, and no rosters, and is never written to. Do not confuse it
+    with :class:`app.store.StoredFacility`, which is a facility a nurse-in-charge
+    actually created and owns. Every field but ``name`` is optional because the
+    national list itself has gaps.
+    """
+
     name: str
     type: str | None
     region: str | None

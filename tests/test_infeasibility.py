@@ -319,12 +319,24 @@ def test_leave_crushed_week_is_refused_with_supply_message() -> None:
 
 
 def _ten_nurse_team() -> list[Nurse]:
+    """3 RNs + 7 ENs — comfortably staffable, so no refusal comes from thin supply."""
     return [Nurse(f"RN_{i}", Rank.RN) for i in range(1, 4)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
     ]
 
 
 def test_carry_forces_rest_claims_sunday_only() -> None:
+    """The per-day scan may claim a forced rest ONLY for a 6-day streak on Sunday.
+
+    Guards the PR #59 rollback. That release also claimed Monday was forced
+    for a 5-day streak (the "Monday trap"), which was true only while H8
+    banned split rest days. Once H8 gained its forced-split exemption
+    (2026-07-17), resting Sunday *alone* legally resets a streak — Sat 19:00
+    to Mon 07:00 clears H7's 36 continuous hours — so those weeks generate
+    with a split warning instead of being refused. A diagnosis that still
+    claimed Monday would refuse weeks the solver can actually staff, which is
+    the one failure mode this product must never have.
+    """
     from engine.config import STATUTORY_LIMITS
     from engine.solver import _carry_forces_rest
 

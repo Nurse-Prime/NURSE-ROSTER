@@ -102,6 +102,14 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _dispatch(conn: store.Connection, args: argparse.Namespace) -> int:
+    """Route the parsed command to its handler and return that handler's exit code.
+
+    A plain if-chain rather than a lookup table: argparse has already rejected
+    any unknown command, so the chain is exhaustive by construction and reads
+    as the command list itself. The trailing ``raise`` is unreachable in
+    practice and exists so a subcommand added to the parser but not wired here
+    fails loudly instead of silently returning success.
+    """
     command: str = args.command
     if command == "init-dev-owner":
         return _cmd_init_dev_owner(conn)
@@ -132,14 +140,27 @@ def _dispatch(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_init_dev_owner(conn: store.Connection) -> int:
-    # P2 scaffolding (local development only): creates the fixed dev owner that
-    # every facility belongs to until P3 brings real Supabase Auth logins.
+    """``init-dev-owner`` — create the local dev account all CLI data belongs to.
+
+    Local development only. Real users get a Supabase Auth account through the
+    web sign-up; the CLI is a dev/admin tool with no login of its own, so it
+    acts as one fixed owner id unless ``--owner`` names another. Idempotent —
+    safe to re-run against an already-seeded database.
+    """
     store.ensure_dev_owner(conn)
     print(f"Dev owner {store.DEV_OWNER_ID} is ready.")
     return _OK
 
 
 def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``add-facility NAME`` — create a facility and its single roster unit.
+
+    A CLI-created facility is always a *clinic* (kind ``combined``): the
+    facility and its one department are created together, which is what
+    ``_resolve_department`` expects everywhere below. Hospitals that roster
+    several wards separately are a web-only feature — the CLI has no way to
+    say which ward a later command means.
+    """
     name: str = args.name
     # There is nothing to configure here anymore (2026-07-14 standard-week
     # ruling): the legal envelope, including the staffing floor, is fixed law
@@ -179,6 +200,14 @@ def _resolve_department(
 
 
 def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``add-nurse FACILITY NAME --rank {SRN,RN,EN}`` — add one nurse to the team.
+
+    Rank is required because it is the only field a hard rule reads: an RN
+    satisfies the per-block Registered-Nurse floor (H3) and an EN cannot, and
+    the single SRN is rostered on a fixed 4-7 outside the floor count entirely.
+    Midwife status defaults on (spec §1) and is carried for a future maternity
+    rule; ``--no-midwife`` clears it.
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     nurse = Nurse(
         name=args.name,
@@ -191,6 +220,13 @@ def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``remove-nurse FACILITY NAME`` — take a nurse off the current team.
+
+    Past rosters keep her row: stored weeks hold the name as a snapshot, so
+    removing someone who has left never rewrites history the matron already
+    signed. To *rename* rather than replace someone, use ``rename-nurse`` —
+    a remove + re-add would silently reset her carry-over streak to zero.
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     store.remove_nurse(conn, department.id, args.name)
     print(f"Removed {args.name} from {department.name!r}.")
@@ -198,6 +234,15 @@ def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``rename-nurse FACILITY OLD NEW`` — rename a nurse, keeping her history.
+
+    Names are the identity that ties a nurse to her stored weeks, so the store
+    migrates the new name across past rosters and her carry-over streak. That
+    matters for correctness, not tidiness: the week seam is matched by name, so
+    a rename that lost it would reset her consecutive-day count to zero and
+    could put her past the legal 6 days in a row (H7) — the exact bug this
+    product exists to prevent.
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     store.rename_nurse(conn, department.id, args.old_name, args.new_name)
     print(
@@ -208,6 +253,16 @@ def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_update_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``update-nurse FACILITY NAME [--rank R] [--midwife|--no-midwife]``.
+
+    Fixes a mistyped rank or midwife flag in place, keeping the nurse's
+    identity (and therefore her streak and stored weeks) untouched. Both flags
+    are optional and ``None`` means "leave as is", so a rank-only edit cannot
+    accidentally clear the midwife flag. Changing a rank changes what the
+    solver may do with her from the *next* generated week onward — an EN
+    promoted to RN starts counting toward the H3 floor; already-stored weeks
+    are not re-solved.
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     rank = Rank(args.rank) if args.rank else None
     store.update_nurse(
@@ -224,6 +279,12 @@ def _cmd_update_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_list_facilities(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``list-facilities`` — every facility this owner has, as ``id<TAB>name``.
+
+    Tab-separated so the output pipes into ``cut``/``awk`` cleanly. An empty
+    list is a normal state (a fresh database), not an error, so it prints the
+    next step and still exits 0.
+    """
     facilities = store.list_facilities(conn, args.owner)
     if not facilities:
         print("No facilities yet. Create one with:  add-facility <NAME>")
@@ -234,6 +295,14 @@ def _cmd_list_facilities(conn: store.Connection, args: argparse.Namespace) -> in
 
 
 def _cmd_team(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``team FACILITY`` — print the current team with ranks and midwife flags.
+
+    The quick way to check what the solver will be given before generating:
+    team size and RN count are what decide whether a week can be staffed at
+    all (see ``engine.capacity.precheck_week``). Nurses come back name-ordered
+    from the store, not rank-grouped — rank grouping is a presentation choice
+    the web grid makes (``web.display.group_by_rank``).
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     print(f"{department.name} — {len(department.nurses)} staff")
     for nurse in department.nurses:
@@ -243,6 +312,15 @@ def _cmd_team(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``generate FACILITY --week SUNDAY [--off ...] [--leave ...]`` — the main job.
+
+    Runs the engine through :func:`app.service.generate_week`, which also
+    closes the week seam (last week's ending streaks become this week's
+    carry-over) and persists a legal result. A refused week is a *valid
+    answer*, not a failure: it prints the plain-language reason and exits
+    ``1`` so a script can tell "cannot be staffed legally" apart from a
+    usage error (``2``) or a timeout (``3``).
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     requests = [_parse_off(spec) for spec in args.off or []]
     leave = [_parse_leave(spec) for spec in args.leave or []]
@@ -253,6 +331,15 @@ def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
 
 
 def _cmd_show(conn: store.Connection, args: argparse.Namespace) -> int:
+    """``show FACILITY --week SUNDAY`` — reprint a week that was already saved.
+
+    Reads the stored grid only; it never re-solves, so the printout is exactly
+    the roster that was approved. That also means it shows less than
+    ``generate`` did: coverage and warnings are derived facts recomputed at
+    display time (spec §7) and are not persisted, so this uses the leaner
+    :func:`_render_stored_roster`. Raises ``KeyError`` — a clean "no such
+    week" message and exit ``2`` — if that week was never generated.
+    """
     department = _resolve_department(conn, args.owner, args.facility)
     roster = store.load_roster(conn, department.id, args.week)
     print(_render_stored_roster(department.name, roster))
@@ -298,6 +385,13 @@ def _parse_leave(spec: str) -> LeaveEntry:
 
 
 def _iso_date(text: str, spec: str) -> datetime.date:
+    """Parse one date out of an ``--off``/``--leave`` spec, quoting the whole spec.
+
+    Separate from :func:`_date_arg` (which argparse calls for ``--week``)
+    because the error has to name the field the date came from: "'2026-13-01'
+    in 'A. Martin:2026-13-01:2026-06-05' is not a valid date" tells the user
+    which of three dates to fix, where a bare date would not.
+    """
     try:
         return datetime.date.fromisoformat(text)
     except ValueError:
@@ -307,6 +401,12 @@ def _iso_date(text: str, spec: str) -> datetime.date:
 
 
 def _leave_type(text: str) -> LeaveType:
+    """Parse a leave type, listing the valid ones when it is unrecognised.
+
+    The allowed set is generated from :class:`engine.LeaveType` rather than
+    written out, so adding a leave kind to the engine updates this message
+    automatically instead of leaving the CLI quietly behind.
+    """
     try:
         return LeaveType(text)
     except ValueError:
@@ -330,6 +430,15 @@ def _message(exc: Exception) -> str:
 
 
 def _render_stored_roster(facility_name: str, roster: store.StoredRoster) -> str:
+    """Lay a *stored* week out as text: the grid, paid hours, ending streak.
+
+    Deliberately leaner than :func:`engine.render_roster`, and not a
+    duplicate of it. That renderer takes a fresh ``RosterOutput``, which
+    carries coverage and warnings; a stored week has neither, because both are
+    derivable from the grid and so are recomputed at display time rather than
+    persisted (spec §7). Rendering only what was actually saved keeps this
+    printout unable to disagree with the database.
+    """
     name_w = max(len("Nurse"), *(len(name) for name in roster.grid))
     days = " ".join(d.center(_CELL) for d in _DAY_NAMES)
     header = f"{'Nurse':<{name_w}}  {days}  {'Hrs':>4}  {'Streak':>6}"
@@ -356,6 +465,21 @@ def _render_stored_roster(facility_name: str, roster: store.StoredRoster) -> str
 
 
 def _build_parser() -> argparse.ArgumentParser:
+    """Define every command, flag, and default — the CLI's contract in one place.
+
+    Two global options apply to all subcommands: ``--db`` (Postgres URL,
+    defaulting to ``$DATABASE_URL`` then the local Supabase stack) and
+    ``--owner`` (the account data belongs to, defaulting to the dev owner).
+
+    Note what is *absent*: there is no flag for the staffing floor, coverage
+    target, or hours cap. Those are fixed law supplied by the engine's
+    ``STATUTORY_LIMITS`` (the 2026-07-14 standard-week ruling removed the last
+    configurable one), so making them settable here would create a second
+    source of truth for a rule that must have exactly one.
+
+    Rank choices are generated from :class:`engine.Rank`, so the accepted
+    values can never drift from the enum the solver reads.
+    """
     parser = argparse.ArgumentParser(
         prog="roster", description="Generate and store weekly nurse rosters."
     )

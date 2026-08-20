@@ -1,3 +1,18 @@
+"""The legal envelope — Namibian Labour Act limits, in one place.
+
+This is the smallest module in the engine and the one with the least room for
+opinion: it holds the numbers the law fixes, so no rule elsewhere has to
+hard-code them. Every scheduling rule that needs a legal number reads it from
+:data:`STATUTORY_LIMITS` rather than repeating a literal (checklist §1 T0:
+"configuration is data, not hard-coded scattered through the logic").
+
+Nothing here is a facility setting. The 2026-07-14 standard-week ruling removed
+the last configurable value (the coverage target), so what remains is law that
+applies identically to every ward in the country. A facility cannot opt out of
+it; the only thing a facility may declare is short-staffed mode, which relaxes
+*our own* safety floors H3/H4 and never touches the law tier below.
+"""
+
 from dataclasses import dataclass
 
 

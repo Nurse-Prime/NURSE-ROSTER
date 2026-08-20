@@ -50,6 +50,13 @@ class CarryOverGapError(Exception):
     def __init__(
         self, last_stored_week: datetime.date, requested_week: datetime.date
     ) -> None:
+        """Record both week-starts so the caller can name the gap and recover.
+
+        The web layer uses them to point the form at the first week that *is*
+        contiguous and explain why it moved (see ``web.views.generate``), which
+        is why the dates are attributes and not just interpolated into the
+        message.
+        """
         self.last_stored_week = last_stored_week
         self.requested_week = requested_week
         super().__init__(
