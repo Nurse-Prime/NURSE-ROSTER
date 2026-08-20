@@ -2,6 +2,7 @@
 {% from "_icons.html" import icon %}
 {% from "_sheet_rows.html" import name_entry_lines, rank_band_rows with context %}
 {% from "_carry_cards.html" import carry_cards with context %}
+{% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
@@ -12,6 +13,9 @@
      (design 2026-08-20 §1). #}
   <header class="sheet-head">
     <h1>{{ t('sheet.title') }}</h1>
+    {# Which ward this register belongs to — the same crumb every unit page
+       carries, so the printed sheet handed to the matron is unambiguous. #}
+    <p class="muted">{{ unit_name(facility) }}</p>
     <dl class="form-fields">
       <div>
         <dt>{{ t('sheet.institution') }}</dt>

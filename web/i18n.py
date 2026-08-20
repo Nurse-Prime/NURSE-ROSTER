@@ -512,21 +512,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Skep die eerste week hieronder — dit vat een tik.",
     },
     # --- first-run onboarding guide ---
-    "onboard.title": {"en": "Get started", "af": "Kom ons begin"},
-    "onboard.lead": {
-        "en": "Three steps to your first roster.",
-        "af": "Drie stappe na jou eerste rooster.",
-    },
-    "onboard.step_team": {"en": "Add your team", "af": "Voeg jou span by"},
-    "onboard.step_carry": {
-        "en": "Review starting days",
-        "af": "Hersien begindae",
-    },
-    "onboard.step_generate": {
-        "en": "Generate your first roster",
-        "af": "Skep jou eerste rooster",
-    },
-    "onboard.edit_team": {"en": "View / edit", "af": "Bekyk / wysig"},
     "action.generate_first": {
         "en": "Generate first roster",
         "af": "Skep eerste rooster",

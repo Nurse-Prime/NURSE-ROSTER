@@ -423,3 +423,26 @@ def test_a_declared_facility_is_never_told_it_is_too_thin(
 
     assert "more needed" not in body
     assert "Generate — week ending" in body
+
+
+# ---------------------------------------------------------------------------
+# The sheet becomes the hub (design 2026-08-20 §8)
+# ---------------------------------------------------------------------------
+
+
+def test_a_teamless_facility_opens_straight_on_the_sheet(
+    client: FlaskClient, db: str
+) -> None:
+    """Three walls before any value is the framing this rebuild removes."""
+    _cold_facility(db)
+
+    response = client.get("/facility/Gobabis")
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/facility/Gobabis/sheet")
+
+
+def test_a_facility_with_a_team_still_opens_on_its_hub(client: FlaskClient) -> None:
+    """The returning-user hub is untouched — only the empty case redirects."""
+    response = client.get("/facility/Aranos")
+    assert response.status_code == 200

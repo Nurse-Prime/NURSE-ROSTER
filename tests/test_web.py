@@ -634,11 +634,11 @@ def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
     resp = client.post("/facility/new", data={"name": "Outapi"})
     assert resp.status_code == 302
     assert "/facility/Outapi" in resp.headers["Location"]
-    # The new (empty) facility shows on its hub (Team tile at 0) and home list;
-    # the empty-team message itself lives on the Team page.
-    page = client.get("/facility/Outapi")
+    # A brand-new facility has no team, so its hub sends her to the register —
+    # the one screen where the work starts (design 2026-08-20 §8).
+    page = client.get("/facility/Outapi", follow_redirects=True)
     assert page.status_code == 200
-    assert "0 staff" in page.get_data(as_text=True)
+    assert "Off Duty Register" in page.get_data(as_text=True)
     assert "No nurses yet" in client.get("/facility/Outapi/team").get_data(as_text=True)
     assert b"Outapi" in client.get("/").data
 
@@ -686,9 +686,11 @@ def test_create_combined_facility_lands_on_the_roster_hub(
         data={"name": "Outapi", "kind": "combined"},
     )
     assert resp.status_code == 302
-    hub = client.get("/facility/Outapi").get_data(as_text=True)
+    # Combined → the roster unit itself, which (teamless) opens on its register;
+    # departmental → the departments landing. The distinction is what's tested.
+    hub = client.get("/facility/Outapi", follow_redirects=True).get_data(as_text=True)
     assert "/facility/Outapi/departments/new" not in hub  # not the landing
-    assert "/facility/Outapi/team" in hub  # the roster hub
+    assert "Off Duty Register" in hub  # the roster unit's own screen
 
 
 def test_create_departmental_facility_lands_on_departments_landing(
@@ -864,6 +866,12 @@ def test_nested_pages_emit_nested_links_never_broken_flat_ones(
     exist. Prove every emitted unit link is the real nested one instead.
     """
     _make_departmental(client, "KH", "ICU")
+    # A teamless ward opens on the register instead of the hub (design
+    # 2026-08-20 §8); this test is about link *shape*, so give it a team.
+    client.post(
+        "/facility/KH/d/ICU/team/add",
+        data={"nurse_name": "RN1", "rank": "RN"},
+    )
 
     hub = client.get("/facility/KH/d/ICU").get_data(as_text=True)
     # The always-present hub tiles carry the nested prefix.
@@ -986,6 +994,7 @@ def test_settings_legal_note_says_fixed_by_law(client: FlaskClient) -> None:
 # unit is a ward of a departmental facility, never for a combined one.
 _UNIT_PAGES = (
     "",
+    "/sheet",
     "/team",
     "/weeks",
     "/settings",
@@ -999,6 +1008,10 @@ def test_departmental_pages_carry_a_facility_breadcrumb(client: FlaskClient) -> 
     """Every ward page names both levels — 'KH / ICU' — with the facility name
     linking back up to the departments landing (spec: header consistency)."""
     _make_departmental(client, "KH", "ICU")
+    client.post(  # a teamless ward redirects off its hub — see _UNIT_PAGES
+        "/facility/KH/d/ICU/team/add",
+        data={"nurse_name": "RN1", "rank": "RN"},
+    )
     for path in _UNIT_PAGES:
         body = client.get(f"/facility/KH/d/ICU{path}").get_data(as_text=True)
         assert 'class="unit-crumb"' in body, path
@@ -1261,30 +1274,33 @@ def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
     assert "07 Jun" in body
 
 
-def test_hub_shows_onboarding_guide_when_no_roster_yet(dsn: str) -> None:
-    # A brand-new facility (no team, no roster) shows the first-run guide, and the
-    # generate hero is withheld until a team exists (step 1 comes first).
+def test_a_brand_new_facility_goes_straight_to_the_register(dsn: str) -> None:
+    """Replaces test_hub_shows_onboarding_guide_when_no_roster_yet: the
+    three-step checklist it asserted was retired by the 2026-08-20 rebuild —
+    "three walls before value" is exactly what the register removes. What is
+    still worth guarding is that a brand-new facility lands somewhere she can
+    work, not on an empty hub."""
     assert _run(dsn, "add-facility", "Fresh") == 0
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
-    body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
-    assert "onboarding" in body  # the first-run checklist
-    assert "coverage-strip" not in body  # nothing to preview yet
-    assert "btn-hero" not in body  # no team yet → generate is not offered
+    resp = app.test_client().get("/facility/Fresh")
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/facility/Fresh/sheet")
 
 
-def test_hub_offers_generate_once_team_exists(dsn: str) -> None:
-    # With a team but still no roster, the onboarding guide marks step 1 done and
-    # the generate hero appears (step 3 becomes actionable).
+def test_hub_offers_the_register_once_a_team_exists(dsn: str) -> None:
+    # With a team but still no roster, the hub renders and its one hero action
+    # opens the register (the checklist that used to sit here is gone).
     assert _run(dsn, "add-facility", "Fresh") == 0
     assert _run(dsn, "add-nurse", "Fresh", "RN1", "--rank", "RN") == 0
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
     body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
-    assert "onboarding" in body and "is-done" in body  # step 1 ticked
-    assert "btn-hero" in body  # generate now offered
+    assert "coverage-strip" not in body  # no week to preview yet
+    assert "btn-hero" in body
+    assert "/facility/Fresh/sheet" in body
 
 
 def test_roster_page_shows_coverage_strip_and_print(client: FlaskClient) -> None:
@@ -1540,7 +1556,9 @@ def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None
         data={"name": "SplatTest", "error": "boom"},
     )
     assert resp.status_code != 500
-    assert client.get("/facility/SplatTest").status_code == 200  # created cleanly
+    assert (  # created cleanly (a teamless facility opens on the register)
+        client.get("/facility/SplatTest", follow_redirects=True).status_code == 200
+    )
 
 
 # --- B1: cold-start carry-over -----------------------------------------------

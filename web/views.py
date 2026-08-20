@@ -262,7 +262,7 @@ def set_language(code: str) -> ResponseReturnValue:
 
 @bp.route("/facility/<name>")
 @bp.route("/facility/<name>/d/<department>")
-def facility(name: str, department: str | None = None) -> str:
+def facility(name: str, department: str | None = None) -> ResponseReturnValue:
     """The facility hub (design brief 4.2).
 
     At the flat ``/facility/<name>`` URL a **departmental** facility shows the
@@ -282,6 +282,10 @@ def facility(name: str, department: str | None = None) -> str:
             )
 
     dept = _resolve_department_or_404(name, department)
+    if not dept.nurses:
+        # A ward with no team has nothing to hub: send her to the register,
+        # which is where the work actually starts (design 2026-08-20 §8).
+        return redirect(_unit_url("pages.sheet", dept))
     weeks = store.list_roster_weeks(conn, dept.id)
     latest = store.load_roster(conn, dept.id, weeks[0]) if weeks else None
     presence = day_presence(latest.grid) if latest is not None else []
