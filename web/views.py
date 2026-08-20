@@ -357,6 +357,24 @@ def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
     return render_template("sheet.html", **_sheet_context(fac))
 
 
+@bp.route("/facility/<name>/sheet/carry-over", methods=["POST"])
+@bp.route("/facility/<name>/d/<department>/sheet/carry-over", methods=["POST"])
+def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturnValue:
+    """Store the tapped last-off answers from the card stack (spec §10 / H7).
+
+    Cold start only: once a roster exists the streak carries forward from the
+    stored week, so a late POST is ignored rather than allowed to overwrite
+    derived history with a stale hand answer.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(name, department)
+    if not store.list_roster_weeks(conn, fac.id):
+        store.set_carry_over_streaks(
+            conn, fac.id, _streaks_from_last_off_form(fac, request.form)
+        )
+    return redirect(_unit_url("pages.sheet", fac))
+
+
 @dataclass(frozen=True)
 class _TeamLine:
     """One row of the sheet's name-entry column, as submitted."""
@@ -404,6 +422,17 @@ def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
         state = "empty"
     else:
         state = "roster" if stored is not None else "team"
+
+    # The carry-over question is a cold-start question only: from week 2 the
+    # tool derives the streak from the week it generated (spec §10). An
+    # unanswered nurse stores 0, and load_carry_over_streaks never omits a
+    # name, so "answered" is truthiness — the same zero-is-unanswered
+    # convention app/service.py applies when it reads this for the engine.
+    cold_start = not store.list_roster_weeks(conn, fac.id)
+    answered = store.load_carry_over_streaks(conn, fac.id) if fac.nurses else {}
+    unanswered = [n for n in fac.nurses if not answered.get(n.name)]
+    seam = _seam_saturday(datetime.date.today())
+
     return {
         "facility": fac,
         "state": state,
@@ -414,6 +443,11 @@ def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
         "week_end": week + datetime.timedelta(days=6),
         "blank_lines": _BLANK_NAME_LINES,
         "floor": STATUTORY_LIMITS.coverage_floor,
+        "show_carry": cold_start and bool(unanswered),
+        "carry_cards_list": [
+            {"nurse": n, "chips": _last_off_chips(seam, None, g.lang)}
+            for n in unanswered
+        ],
         # Explicit Nones rather than absent keys: an undefined in Jinja is
         # silently falsy, which hides a typo in a template that must never
         # quietly drop a nurse's typing.

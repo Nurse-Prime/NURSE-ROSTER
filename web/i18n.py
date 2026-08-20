@@ -1102,6 +1102,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     "sheet.week_ending": {"en": "Week ending", "af": "Week eindig"},  # review
     "col.name_and_rank": {"en": "Name and Rank", "af": "Naam en Rang"},  # review
     "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
+    "carry.of": {"en": "of", "af": "van"},  # review
+    "carry.skip_her": {"en": "Skip her", "af": "Slaan haar oor"},  # review
     "sheet.say_type_names": {
         "en": "Type each name and tap her rank.",
         "af": "Tik elke naam en tik haar rang.",  # review

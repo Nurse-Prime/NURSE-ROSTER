@@ -9,6 +9,7 @@ create their own facility alongside it.
 from flask.testing import FlaskClient
 
 from app import store
+from engine import Nurse, Rank
 from tests.conftest import OWNER
 
 
@@ -105,3 +106,69 @@ def test_a_duplicate_name_is_reported_and_nothing_is_saved(
     names = [n.name for n in store.load_department(conn, dept_id).nurses]
     conn.close()
     assert names == ["A. Eiman"]  # C. Saul rolled back with the failure
+
+
+# ---------------------------------------------------------------------------
+# The carry-over card stack (design 2026-08-20 §3)
+# ---------------------------------------------------------------------------
+
+
+def _save_team(db: str, dept_id: int, *nurses: tuple[str, Rank]) -> None:
+    conn = store.connect(db)
+    store.add_nurses(conn, dept_id, [Nurse(name=n, rank=r) for n, r in nurses])
+    conn.close()
+
+
+def test_carry_cards_appear_once_the_team_is_saved(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    assert "When was she last off?" in body
+    assert 'name="last_off:A. Eiman"' in body
+
+
+def test_a_tapped_chip_stores_the_documented_streak(
+    client: FlaskClient, db: str
+) -> None:
+    """A chip's value IS the stored streak: Wednesday → 3 (spec §10)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "3"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, dept_id)["A. Eiman"] == 3
+    conn.close()
+
+
+def test_carry_cards_never_appear_once_a_roster_exists(client: FlaskClient) -> None:
+    """The seeded `db` fixture already generated a week — streaks now carry forward."""
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "When was she last off?" not in body
+
+
+def test_a_late_carry_over_post_cannot_overwrite_derived_history(
+    client: FlaskClient, db: str
+) -> None:
+    """Once a week is stored the streak is derived; a stale POST must not win."""
+    conn = store.connect(db)
+    before = store.load_carry_over_streaks(conn, 1)
+    conn.close()
+
+    client.post(
+        "/facility/Aranos/sheet/carry-over",
+        data={"last_off:RN1": "6"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, 1) == before
+    conn.close()

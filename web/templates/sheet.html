@@ -1,9 +1,11 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_sheet_rows.html" import name_entry_lines, rank_band_rows with context %}
+{% from "_carry_cards.html" import carry_cards with context %}
 {% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
+  <script src="{{ url_for('static', filename='sheet.js') }}" defer></script>
 {% endblock %}
 {% block content %}
   {# Form 9-1/0037's header, filled from stored data — no new input is asked for
@@ -31,6 +33,16 @@
       <span class="ico">{{ icon("alert", 22) }}</span>
       <span>{{ error }}</span>
     </div>
+  {% endif %}
+
+  {# Cold start only: once a roster exists the streak carries forward and this
+     never appears again — which is what makes a tap per nurse acceptable. #}
+  {% if show_carry %}
+    {{ carry_cards(
+         carry_cards_list,
+         url_for('pages.sheet_carry_over', **facility.url_kwargs),
+         csrf_token()
+       ) }}
   {% endif %}
 
   <form
