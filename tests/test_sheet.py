@@ -365,3 +365,61 @@ def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -
     ).get_data(as_text=True)
     assert "Off Duty Register" in body
     assert "cell-full" in body
+
+
+# ---------------------------------------------------------------------------
+# The one live control: a sentence about her ward, never a verb (design §6)
+# ---------------------------------------------------------------------------
+
+
+def test_a_thin_team_is_told_how_many_more_are_needed(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    assert "more needed" in body
+    assert "every shift needs 3 on the floor" in body
+
+
+def test_an_empty_sheet_says_what_to_type(client: FlaskClient, db: str) -> None:
+    _cold_facility(db)
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    assert "Type each name and tap her rank" in body
+
+
+def test_a_ready_team_is_offered_the_week_by_name(client: FlaskClient) -> None:
+    """The seeded ward: enough staff, next week unrostered — the bar names it."""
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "Generate — week ending Sat 13 Jun" in body
+
+
+def test_a_finished_week_says_share_it(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "Share with the matron" in body
+
+
+def test_a_declared_facility_is_never_told_it_is_too_thin(
+    client: FlaskClient, db: str
+) -> None:
+    """The whole point of the declaration is that a 1-RN + 3-EN ward may try
+    (spec H4's declared-facility exemption) — the bar must not withhold it."""
+    conn = store.connect(db)
+    facility_id, dept_id = store.save_combined_facility(conn, OWNER, "Bethanie", [])
+    store.set_short_staffed(conn, facility_id, True)
+    conn.close()
+    _save_team(
+        db,
+        dept_id,
+        ("A. Eiman", Rank.RN),
+        ("C. Saul", Rank.EN),
+        ("D. Nangolo", Rank.EN),
+        ("E. Shikongo", Rank.EN),
+    )
+
+    body = client.get("/facility/Bethanie/sheet").get_data(as_text=True)
+
+    assert "more needed" not in body
+    assert "Generate — week ending" in body

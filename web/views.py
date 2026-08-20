@@ -569,6 +569,7 @@ def _sheet_context(
         "week_end": week + datetime.timedelta(days=6),
         "blank_lines": _BLANK_NAME_LINES,
         "floor": STATUTORY_LIMITS.coverage_floor,
+        "bar_message": _bar_message(fac, state, week),
         "show_carry": cold_start and bool(unanswered),
         # Only meaningful while the streak is still a hand answer: from week 2
         # it is derived from the stored week, so nobody is "assumed" anything.
@@ -595,6 +596,51 @@ def _sheet_context(
         "warnings": _week_warnings(conn, fac, stored) if stored is not None else [],
         **extra,
     }
+
+
+def _bar_message(fac: ResolvedUnit, state: str, week: datetime.date) -> str:
+    """The one sentence in the sticky bar — the whole "what do I do now"
+    mechanism (design 2026-08-20 §6).
+
+    Derived from stored state, never from a wizard step, so an in-charge
+    interrupted mid-task returns to a bar that still describes her actual ward
+    (PRODUCT.md: one thumb, poor light, stolen moments between shifts).
+    """
+    if state == "empty":
+        return i18n.translate("sheet.say_type_names", g.lang)
+    if state == "roster":
+        return i18n.translate("sheet.say_share", g.lang)
+    needed = _more_nurses_needed(fac)
+    if needed:
+        return i18n.translate("sheet.say_more_needed", g.lang).format(
+            n=needed, floor=STATUTORY_LIMITS.coverage_floor
+        )
+    return i18n.translate("sheet.say_generate", g.lang).format(
+        date=(week + datetime.timedelta(days=6)).strftime("%a %d %b")
+    )
+
+
+def _more_nurses_needed(fac: ResolvedUnit) -> int:
+    """How many more floor nurses the precheck will insist on, or 0.
+
+    Mirrors :func:`engine.capacity.precheck_week`'s *arithmetic* only — the bar
+    must never promise a team size the precheck then refuses, nor withhold
+    generate from a team the precheck would accept. The SRN works 4-7 outside
+    the floor count, so she never counts toward it (engine spec §1).
+
+    A facility under the standing short-staffed declaration is prechecked on a
+    different, much lower certainty (>= 1 RN and >= 14 block-presences, one
+    body per block), because the declaration exists precisely so a team like
+    1 RN + 3 EN can still be handed a thin-but-legal week rather than refused.
+    """
+    floor_nurses = [n for n in fac.nurses if n.rank is not Rank.SRN]
+    if fac.parent.short_staffed:
+        # 7 block-presences per nurse on a standard week, 14 blocks in a week.
+        needed = max(0, 2 - len(floor_nurses))
+        if not any(n.rank is Rank.RN for n in floor_nurses):
+            needed = max(needed, 1)  # an all-EN ward is refused, declared or not
+        return needed
+    return max(0, 2 * STATUTORY_LIMITS.coverage_floor - len(floor_nurses))
 
 
 def _assumed_fresh_warning(fac: ResolvedUnit, answered: dict[str, int]) -> str | None:

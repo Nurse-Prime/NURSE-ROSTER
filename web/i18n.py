@@ -1111,6 +1111,18 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "carry.of": {"en": "of", "af": "van"},  # review
     "carry.skip_her": {"en": "Skip her", "af": "Slaan haar oor"},  # review
+    "sheet.say_more_needed": {
+        "en": "{n} more needed — every shift needs {floor} on the floor.",
+        "af": "{n} meer nodig — elke skof benodig {floor} op die vloer.",  # review
+    },
+    "sheet.say_generate": {
+        "en": "Generate — week ending {date}",
+        "af": "Skep — week eindig {date}",  # review
+    },
+    "sheet.say_share": {
+        "en": "Share with the matron",
+        "af": "Deel met die matrone",  # review
+    },
     "sheet.say_type_names": {
         "en": "Type each name and tap her rank.",
         "af": "Tik elke naam en tik haar rang.",  # review
