@@ -16,6 +16,7 @@ from web.display import (
 
 
 def _nurse(name: str, rank: Rank) -> Nurse:
+    """A nurse for ordering/grouping tests — only name and rank matter here."""
     return Nurse(name=name, rank=rank)
 
 

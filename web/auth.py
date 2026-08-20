@@ -55,6 +55,13 @@ class AuthError(Exception):
     """
 
     def __init__(self, key: str) -> None:
+        """Carry the i18n key as both the exception message and ``.key``.
+
+        Templates read ``.key`` to translate; logs and tracebacks get the same
+        string via the base message. Deliberately no raw upstream text: a
+        GoTrue error can name internals, and "invalid_credentials" must reach
+        the nurse as her own language's "wrong email or password".
+        """
         super().__init__(key)
         self.key = key
 
@@ -86,6 +93,13 @@ class AuthClient:
     """A minimal client for the four GoTrue endpoints this app uses."""
 
     def __init__(self, base_url: str, anon_key: str) -> None:
+        """Point the client at a Supabase project's GoTrue endpoints.
+
+        The **anon** key is the public, RLS-respecting one — safe to hold on
+        every request. Its elevated sibling (the service-role key, which
+        bypasses Row-Level Security) lives only in :class:`AdminClient`, so a
+        bug in the everyday sign-in path can never reach it.
+        """
         self._auth_url = base_url.rstrip("/") + "/auth/v1"
         self._headers = {"apikey": anon_key}
 
@@ -156,6 +170,14 @@ class AuthClient:
             pass
 
     def _post(self, path: str, payload: dict[str, str]) -> dict[str, Any]:
+        """POST to a GoTrue endpoint, turning every failure into an AuthError.
+
+        The single funnel all four public methods share, so no caller has to
+        repeat the error handling. Three failure modes collapse to one
+        translatable key: the network is unreachable, the response is not JSON,
+        or the status is >= 400 (mapped by :func:`_error_key`). Nothing raw
+        from upstream escapes — an ``httpx`` traceback must never reach a nurse.
+        """
         try:
             response = httpx.post(
                 self._auth_url + path,
@@ -184,6 +206,14 @@ class AdminClient:
     """
 
     def __init__(self, base_url: str, service_role_key: str) -> None:
+        """Point the client at GoTrue's admin endpoints, with the elevated key.
+
+        The service-role key must be sent as *both* ``apikey`` and a bearer
+        token — GoTrue's admin routes check the role in the Authorization
+        header, not just the api key. This key bypasses Row-Level Security and
+        can act on any account, which is why it is confined to this class and
+        the one destructive method below.
+        """
         self._admin_url = base_url.rstrip("/") + "/auth/v1/admin"
         # The service-role key authorises as both apikey and bearer — GoTrue's
         # admin endpoints require the elevated role in the Authorization header.

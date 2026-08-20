@@ -21,6 +21,12 @@ _PASSWORD = "a-fine-password"
 
 
 def _fresh_email() -> str:
+    """A never-before-used address for each sign-up.
+
+    These tests hit the **real** local GoTrue service, whose ``auth.users``
+    table is not truncated between tests the way the app's own tables are — so
+    a reused address would fail as "email already exists" on the second run.
+    """
     return f"nurse-{uuid.uuid4().hex[:12]}@example.com"
 
 
@@ -34,6 +40,7 @@ def app(dsn: str) -> Flask:
 
 @pytest.fixture
 def client(app: Flask) -> FlaskClient:
+    """A browser against the login-gated app — no signed-in session yet."""
     return app.test_client()
 
 
