@@ -172,3 +172,39 @@ def test_a_late_carry_over_post_cannot_overwrite_derived_history(
     conn = store.connect(db)
     assert store.load_carry_over_streaks(conn, 1) == before
     conn.close()
+
+
+def test_skipped_nurses_are_named_in_the_warnings_on_the_sheet(
+    client: FlaskClient, db: str
+) -> None:
+    """An unanswered nurse stores 0 — "starts fresh" — the most permissive
+    assumption available, and the exact door back to an 11-day run (design §3)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "3"},  # C. Saul deliberately skipped
+        follow_redirects=True,
+    )
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    warning = body.split("assumed to start fresh")[0][-200:]
+    assert "C. Saul" in warning
+    assert "A. Eiman" not in warning  # she was answered, so she is not named
+
+
+def test_no_fresh_warning_once_every_nurse_is_answered(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "3", "last_off:C. Saul": "2"},
+        follow_redirects=True,
+    )
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    assert "assumed to start fresh" not in body

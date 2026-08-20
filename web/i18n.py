@@ -1102,6 +1102,13 @@ _CATALOG: dict[str, dict[str, str]] = {
     "sheet.week_ending": {"en": "Week ending", "af": "Week eindig"},  # review
     "col.name_and_rank": {"en": "Name and Rank", "af": "Naam en Rang"},  # review
     "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
+    "warn.assumed_fresh": {
+        "en": "{names} — assumed to start fresh on Sunday. Check before you sign.",
+        "af": (
+            "{names} — word aanvaar as vars aan die begin van Sondag. "
+            "Kontroleer voor jy teken."  # review
+        ),
+    },
     "carry.of": {"en": "of", "af": "van"},  # review
     "carry.skip_her": {"en": "Skip her", "af": "Slaan haar oor"},  # review
     "sheet.say_type_names": {

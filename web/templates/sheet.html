@@ -28,6 +28,19 @@
     </dl>
   </header>
 
+  {# The engine's warnings and this one render in the same place, under the
+     register where she signs — a page that says only "legal" while a warning
+     was raised is a silent failure (engine spec §7, checklist §7). #}
+  {% if carry_warning or warnings %}
+    <section class="warnings">
+      <h2>{{ t('warnings.heading') }}</h2>
+      <ul class="warnings-list">
+        {% if carry_warning %}<li>{{ carry_warning }}</li>{% endif %}
+        {% for w in warnings or [] %}<li>{{ w }}</li>{% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
   {% if error %}
     <div class="banner-warn">
       <span class="ico">{{ icon("alert", 22) }}</span>

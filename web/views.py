@@ -444,6 +444,11 @@ def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
         "blank_lines": _BLANK_NAME_LINES,
         "floor": STATUTORY_LIMITS.coverage_floor,
         "show_carry": cold_start and bool(unanswered),
+        # Only meaningful while the streak is still a hand answer: from week 2
+        # it is derived from the stored week, so nobody is "assumed" anything.
+        "carry_warning": (
+            _assumed_fresh_warning(fac, answered) if cold_start else None
+        ),
         "carry_cards_list": [
             {"nurse": n, "chips": _last_off_chips(seam, None, g.lang)}
             for n in unanswered
@@ -457,6 +462,21 @@ def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
         "cells_for": None,
         **extra,
     }
+
+
+def _assumed_fresh_warning(fac: ResolvedUnit, answered: dict[str, int]) -> str | None:
+    """Name every nurse whose last-off went unanswered (design 2026-08-20 §3).
+
+    An unanswered nurse is stored as streak 0 — "walks in fresh" — which is the
+    most permissive assumption available and, left silent, re-opens the
+    >6-consecutive-day run H7 exists to prevent: a nurse who really worked five
+    days can lawfully be handed six more. Skipping stays allowed (decision 7);
+    surfaced where she signs, it can still be caught.
+    """
+    skipped = [n.name for n in fac.nurses if not answered.get(n.name)]
+    if not skipped:
+        return None
+    return i18n.translate("warn.assumed_fresh", g.lang).format(names=", ".join(skipped))
 
 
 def _stored_roster_or_none(
