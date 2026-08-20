@@ -309,18 +309,80 @@ def facility(name: str, department: str | None = None) -> str:
 _BLANK_NAME_LINES = 6
 
 
-@bp.route("/facility/<name>/sheet")
-@bp.route("/facility/<name>/d/<department>/sheet")
-def sheet(name: str, department: str | None = None) -> str:
+@bp.route("/facility/<name>/sheet", methods=["GET", "POST"])
+@bp.route("/facility/<name>/d/<department>/sheet", methods=["GET", "POST"])
+def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
     """The register — one screen, four states (design 2026-08-20).
 
     Replaces the facility -> nurse_add xN -> carry_over -> generate -> roster
     cycle. The state is derived from stored data alone, never from a wizard step
     held in session: an in-charge interrupted mid-task returns to exactly where
     her ward actually is.
+
+    POST is the single team submit: every name line at once, all-or-nothing.
     """
+    conn = get_connection()
     fac = _resolve_department_or_404(name, department)
+
+    if request.method == "POST":
+        lines = _team_lines_from_form(request.form)
+        # A typed name with no rank is a half-finished line, never a nurse to
+        # drop: re-show the sheet with her typing intact and say what is missing.
+        if any(line.name and line.rank is None for line in lines):
+            return render_template(
+                "sheet.html",
+                **_sheet_context(
+                    fac,
+                    error=i18n.translate("error.choose_rank", g.lang),
+                    entered=lines,
+                ),
+            )
+        nurses = [
+            Nurse(name=line.name, rank=line.rank)
+            for line in lines
+            if line.name and line.rank is not None
+        ]
+        if nurses:
+            try:
+                store.add_nurses(conn, fac.id, nurses)
+            except ValueError as exc:
+                return render_template(
+                    "sheet.html", **_sheet_context(fac, error=str(exc), entered=lines)
+                )
+            _audit("nurse.add", fac.id)
+        # POST-redirect-GET, matching generate(): a refresh must never re-post
+        # the team.
+        return redirect(_unit_url("pages.sheet", fac))
+
     return render_template("sheet.html", **_sheet_context(fac))
+
+
+@dataclass(frozen=True)
+class _TeamLine:
+    """One row of the sheet's name-entry column, as submitted."""
+
+    name: str
+    rank: Rank | None
+
+
+def _team_lines_from_form(form: Mapping[str, str]) -> list[_TeamLine]:
+    """Every ``name-<i>`` / ``rank-<i>`` pair the sheet posted, in line order.
+
+    Blank lines are kept rather than filtered so a re-render can repaint exactly
+    what she typed — dropping them here is how typed names get silently lost.
+    """
+    indexes = sorted(
+        int(key.removeprefix("name-"))
+        for key in form
+        if key.startswith("name-") and key.removeprefix("name-").isdigit()
+    )
+    return [
+        _TeamLine(
+            name=form.get(f"name-{i}", "").strip(),
+            rank=_parse_rank(form.get(f"rank-{i}", "")),
+        )
+        for i in indexes
+    ]
 
 
 def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
@@ -356,7 +418,7 @@ def _sheet_context(fac: ResolvedUnit, **extra: object) -> dict[str, object]:
         # silently falsy, which hides a typo in a template that must never
         # quietly drop a nurse's typing.
         "error": None,
-        "entered": None,
+        "entered": [],  # the typed-but-unsaved name lines, empty on a plain GET
         "off_map": None,
         "cells_for": None,
         **extra,

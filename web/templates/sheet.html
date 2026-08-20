@@ -48,10 +48,14 @@
           </div>
         {% endfor %}
       </div>
-      {% if state == 'empty' %}
-        {{ name_entry_lines(ranks, blank_lines, entered) }}
-      {% else %}
+      {% if state != 'empty' %}
         {{ rank_band_rows(team_groups, days, off_map, cells_for) }}
+      {% endif %}
+      {# Entry lines open the sheet, and come back under the saved bands whenever
+         a submit was refused — her typing must survive the re-render, or the
+         sheet silently eats a name (the worst failure this screen can have). #}
+      {% if state == 'empty' or entered %}
+        {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
       {% endif %}
     </div>
 

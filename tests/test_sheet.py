@@ -33,3 +33,75 @@ def test_empty_department_shows_blank_register_with_greyed_days(
     assert 'class="day-col is-locked"' in body  # and inert
     assert 'value="SRN"' in body and 'value="EN"' in body  # rank buttons
     assert "<select" not in body  # the dropdown is gone
+
+
+def test_posting_the_whole_team_saves_every_nurse_in_one_go(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+
+    response = client.post(
+        "/facility/Gobabis/sheet",
+        data={
+            "name-0": "A. Eiman",
+            "rank-0": "RN",
+            "name-1": "C. Saul",
+            "rank-1": "EN",
+            "name-2": "",  # untouched line — ignored, not an error
+            "rank-2": "",
+        },
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    conn = store.connect(db)
+    names = [n.name for n in store.load_department(conn, dept_id).nurses]
+    conn.close()
+    assert names == ["A. Eiman", "C. Saul"]
+
+
+def test_a_line_with_a_name_but_no_rank_is_reshown_not_dropped(
+    client: FlaskClient, db: str
+) -> None:
+    """Silently discarding a typed name is the worst possible failure here."""
+    dept_id = _cold_facility(db)
+
+    response = client.post(
+        "/facility/Gobabis/sheet",
+        data={"name-0": "A. Eiman", "rank-0": ""},
+    )
+
+    body = response.get_data(as_text=True)
+    assert "A. Eiman" in body  # her typing survived
+    conn = store.connect(db)
+    assert store.load_department(conn, dept_id).nurses == []  # nothing saved
+    conn.close()
+
+
+def test_a_duplicate_name_is_reported_and_nothing_is_saved(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    client.post(
+        "/facility/Gobabis/sheet",
+        data={"name-0": "A. Eiman", "rank-0": "RN"},
+        follow_redirects=True,
+    )
+
+    response = client.post(
+        "/facility/Gobabis/sheet",
+        data={
+            "name-0": "C. Saul",
+            "rank-0": "EN",
+            "name-1": "A. Eiman",
+            "rank-1": "RN",
+        },
+    )
+
+    body = response.get_data(as_text=True)
+    assert "A. Eiman" in body  # the collision is named
+    assert "C. Saul" in body  # and the line that was fine is still typed in
+    conn = store.connect(db)
+    names = [n.name for n in store.load_department(conn, dept_id).nurses]
+    conn.close()
+    assert names == ["A. Eiman"]  # C. Saul rolled back with the failure
