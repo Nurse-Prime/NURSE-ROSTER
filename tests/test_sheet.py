@@ -7,6 +7,7 @@ create their own facility alongside it.
 """
 
 import datetime
+import uuid
 
 import pytest
 from flask.testing import FlaskClient
@@ -446,3 +447,110 @@ def test_a_facility_with_a_team_still_opens_on_its_hub(client: FlaskClient) -> N
     """The returning-user hub is untouched — only the empty case redirects."""
     response = client.get("/facility/Aranos")
     assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Tenant isolation on every new endpoint (design §10, security audit 2026-07-13)
+# ---------------------------------------------------------------------------
+
+
+def _someone_elses_ward(db: str) -> tuple[uuid.UUID, int]:
+    """A facility belonging to a different account, for cross-tenant probes."""
+    conn = store.connect(db)
+    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
+    conn.execute(
+        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+        (other,),
+    )
+    _, dept_id = store.save_combined_facility(conn, other, "Theirs", [])
+    conn.close()
+    return other, dept_id
+
+
+def test_the_sheet_never_renders_another_owners_ward(
+    client: FlaskClient, db: str
+) -> None:
+    _someone_elses_ward(db)
+    assert client.get("/facility/Theirs/sheet").status_code == 404
+
+
+def test_a_cross_tenant_team_post_writes_nothing(client: FlaskClient, db: str) -> None:
+    _, dept_id = _someone_elses_ward(db)
+
+    response = client.post(
+        "/facility/Theirs/sheet", data={"name-0": "Intruder", "rank-0": "RN"}
+    )
+
+    assert response.status_code == 404
+    conn = store.connect(db)
+    assert store.load_department(conn, dept_id).nurses == []
+    conn.close()
+
+
+def test_a_cross_tenant_carry_over_post_writes_nothing(
+    client: FlaskClient, db: str
+) -> None:
+    other, dept_id = _someone_elses_ward(db)
+    conn = store.connect(db)
+    store.add_nurses(conn, dept_id, [Nurse(name="Their RN", rank=Rank.RN)])
+    conn.close()
+
+    response = client.post(
+        "/facility/Theirs/sheet/carry-over", data={"last_off:Their RN": "5"}
+    )
+
+    assert response.status_code == 404
+    conn = store.connect(db)
+    assert not store.load_carry_over_streaks(conn, dept_id).get("Their RN")
+    conn.close()
+
+
+def test_a_cross_tenant_generate_post_solves_nothing(
+    client: FlaskClient, db: str
+) -> None:
+    _, dept_id = _someone_elses_ward(db)
+
+    response = client.post("/facility/Theirs/sheet/generate", data={"week": _SUNDAY2})
+
+    assert response.status_code == 404
+    conn = store.connect(db)
+    assert store.list_roster_weeks(conn, dept_id) == []
+    conn.close()
+
+
+def test_marks_ride_a_second_no_js_submit_into_the_engine(
+    client: FlaskClient, db: str
+) -> None:
+    """Without JS the marks cannot be read off the grid, so a refused render
+    re-emits them as hidden fields. Prove the round trip actually reaches the
+    engine as a pin rather than merely repainting (design §7)."""
+    dept_id = _cold_facility(db, "Tsumeb")
+    _save_team(
+        db,
+        dept_id,
+        ("SRN1", Rank.SRN),
+        ("RN1", Rank.RN),
+        ("RN2", Rank.RN),
+        *[(f"EN{i}", Rank.EN) for i in range(1, 5)],
+    )
+    off = f"RN1|{_SUNDAY2}|leave:annual"
+
+    # First submit is refused (the week is fine, but we ask for a stale one) —
+    # the point is the re-render, which must carry the mark forward verbatim.
+    body = client.post(
+        "/facility/Tsumeb/sheet/generate",
+        data={"week": "2026-06-01", "off": [off]},  # a Monday: not a roster week
+    ).get_data(as_text=True)
+    assert f'value="{off}"' in body  # re-emitted for the next plain submit
+
+    # Second submit, exactly what that form would post, lands the pin.
+    client.post(
+        "/facility/Tsumeb/sheet/generate",
+        data={"week": _SUNDAY2, "off": [off]},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    stored = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY2))
+    conn.close()
+    assert stored.grid["RN1"][0] is ShiftState.LEAVE  # Sunday is her leave day
