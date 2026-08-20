@@ -10,7 +10,69 @@
   <h1>{{ t('team.heading') }}</h1>
   <p class="muted">{{ unit_name(facility) }} &middot; {{ facility.nurses | length }} {{ t('team.staff') }}</p>
 
-  {% if facility.nurses %}
+  {% if select_mode and facility.nurses %}
+    {# Selection is server-rendered state (?select=1 / &all=1), not JavaScript,
+       so bulk remove works on any phone (checklist §11) — the same shape as
+       the saved-weeks list. #}
+    <div class="section-row">
+      {% if preselect_all %}
+        <a
+          class="quiet-link"
+          href="{{ url_for('pages.team', select=1, **facility.url_kwargs) }}"
+        >
+          {{ t('team.clear_all') }}
+        </a>
+      {% else %}
+        <a
+          class="quiet-link"
+          href="{{ url_for('pages.team', select=1, all=1, **facility.url_kwargs) }}"
+        >
+          {{ t('team.select_all') }}
+        </a>
+      {% endif %}
+      <a
+        class="quiet-link"
+        href="{{ url_for('pages.team', **facility.url_kwargs) }}"
+      >
+        {{ t('action.cancel') }}
+      </a>
+    </div>
+
+    <form method="get" action="{{ url_for('pages.team_delete', **facility.url_kwargs) }}">
+      {% for rank_label, members in team_groups %}
+        <p class="team-group-label">{{ rank_label }}</p>
+        <ul class="team">
+          {% for nurse in members %}
+            <li class="person-row">
+              <label class="card-select">
+                <input
+                  type="checkbox"
+                  name="nurses"
+                  value="{{ nurse.name }}"
+                  {% if preselect_all %}checked{% endif %}
+                />
+                <span class="person-name">{{ nurse.name }}</span>
+              </label>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endfor %}
+      <div class="action-bar">
+        <button type="submit" class="btn danger">
+          {{ t('team.remove_selected') }}
+        </button>
+      </div>
+    </form>
+  {% elif facility.nurses %}
+    <div class="section-row">
+      <span></span>
+      <a
+        class="quiet-link"
+        href="{{ url_for('pages.team', select=1, **facility.url_kwargs) }}"
+      >
+        {{ t('team.select') }}
+      </a>
+    </div>
     {% for rank_label, members in team_groups %}
       <p class="team-group-label">{{ rank_label }}</p>
       <ul class="team">

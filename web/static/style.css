@@ -601,6 +601,30 @@ p { text-wrap: pretty; }
 .person-link .person-name { flex: 1; font-weight: 600; }
 .person-link .chev { color: var(--color-ink-faint); }
 
+/* Selection mode on the team list. .card-select is only styled inside .card,
+   which the team list does not use — without this the checkbox row would lose
+   the row geometry and the 44px tap target of the .person-link it replaces. */
+.person-row .card-select {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--tap-min);
+  padding: var(--space-3) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius-sm);
+  color: var(--color-ink);
+  cursor: pointer;
+  transition: background-color var(--dur-fast) var(--ease-out);
+}
+.person-row .card-select:hover,
+.person-row .card-select:active { background: var(--surface-hover); }
+.person-row .card-select input[type="checkbox"] {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: var(--color-primary);
+}
+.person-row .card-select .person-name { flex: 1; font-weight: 600; }
+
 /* ===========================================================================
    Roster grid — the validated colour-coded week. Shift shows as a small tinted
    tag (block-palette), so colour reads as an accent, not a flood.
@@ -793,6 +817,49 @@ thead .name-col { background: var(--color-sunken); }
 .io { cursor: pointer; color: var(--color-ink-faint); }
 .is-off .lab { background: var(--rest); color: var(--color-ink-muted); }
 .is-leave .lab { background: var(--leave); color: var(--leave-ink); }
+
+/* Whole-week selection on the off-grid: the nurse's name is the control, and
+   selected cells keep whatever mark they already carry (the ring is additive,
+   so an already-marked day still reads as marked while selected). */
+.row-select {
+  display: block;
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-height: var(--tap-min);
+}
+.row-select:focus-visible { box-shadow: var(--focus-ring); border-radius: var(--radius-sm); }
+
+.cell.io.is-selected {
+  box-shadow: inset 0 0 0 2px var(--color-primary);
+  border-radius: var(--radius-sm);
+}
+
+.bulk-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  margin-top: var(--space-3);
+  padding: var(--space-3);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+}
+.bulk-bar[hidden] { display: none; }
+.bulk-count { font-weight: 600; }
+.bulk-actions { display: flex; gap: var(--space-2); }
 
 .io-check { padding: 0.2rem 0.1rem; }
 .day-toggle { display: block; cursor: pointer; }

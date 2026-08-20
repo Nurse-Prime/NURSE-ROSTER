@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('team_delete.title') }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <a
+    class="back-link"
+    href="{{ url_for('pages.team', select=1, **facility.url_kwargs) }}"
+  >
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <h1>{{ t('team_delete.title') }}</h1>
+  <p class="muted">{{ unit_name(facility) }}</p>
+
+  <div class="banner-warn">
+    <span class="ico">{{ icon("alert", 22) }}</span>
+    <span>{{ t('team_delete.warning') }}</span>
+  </div>
+
+  {# The engine refuses a team with no RN at precheck (spec H3's hard remnant),
+     so say it here rather than letting her discover it at generate time. #}
+  {% if leaves_no_rn %}
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ t('team_delete.no_rn_left') }}</span>
+    </div>
+  {% endif %}
+
+  <ul class="cards">
+    {% for nurse in nurses %}
+      <li class="card">
+        <span class="card-static">
+          {{ icon('users', 18) }}
+          {{ nurse.name }} <span class="muted">&middot; {{ nurse.rank.value }}</span>
+        </span>
+      </li>
+    {% endfor %}
+  </ul>
+
+  <p class="muted">{{ t('team_delete.carry_note') }}</p>
+  <p class="muted">{{ t('team_delete.rosters_note') }}</p>
+
+  <form
+    class="form"
+    method="post"
+    action="{{ url_for('pages.team_delete', **facility.url_kwargs) }}"
+  >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% for nurse in nurses %}
+      <input type="hidden" name="nurses" value="{{ nurse.name }}" />
+    {% endfor %}
+    <div class="action-bar">
+      <button type="submit" class="btn danger">{{ confirm_label }}</button>
+      <a
+        class="btn btn-secondary"
+        href="{{ url_for('pages.team', **facility.url_kwargs) }}"
+      >
+        {{ t('action.cancel') }}
+      </a>
+    </div>
+  </form>
+{% endblock %}

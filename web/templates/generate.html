@@ -75,7 +75,17 @@
             {% endif %}
             {% for nurse in members %}
               <tr>
-                <th class="name-col">{{ nurse.name }}</th>
+                <th class="name-col">
+                  {# Tapping the name selects her seven cells; the nurse then
+                     taps any of them to drop it before marking, so a 4- or
+                     5-day stretch is as cheap as a whole week. #}
+                  <button
+                    type="button"
+                    class="row-select"
+                    data-row="{{ nurse.name }}"
+                    aria-label="{{ t('bulk.select_row').format(name=nurse.name) }}"
+                  >{{ nurse.name }}</button>
+                </th>
                 {% for day in days %}
                   {% set preserved = (off_map or {}).get(nurse.name ~ "|" ~ day[2]) %}
                   <td
@@ -91,6 +101,20 @@
           {% endfor %}
         </tbody>
       </table>
+    </div>
+
+    {# Revealed by the script once cells are selected. Server-rendered and
+       hidden rather than script-built, so it carries its translated copy. #}
+    <div class="bulk-bar" id="bulkBar" hidden>
+      <span class="bulk-count" id="bulkCount" role="status" aria-live="polite"></span>
+      <div class="bulk-actions">
+        <button type="button" class="btn btn-primary" id="bulkApply">
+          {{ t('bulk.apply') }}
+        </button>
+        <button type="button" class="btn btn-secondary" id="bulkCancel">
+          {{ t('action.cancel') }}
+        </button>
+      </div>
     </div>
 
     <div class="action-bar">
@@ -115,6 +139,7 @@
   <div class="sheet-backdrop" id="leaveMenu" hidden>
     <div class="sheet" role="dialog" aria-modal="true">
       <div class="sheet-title" id="sheetTitle">{{ t('leave.prompt') }}</div>
+      <button class="sheet-opt" type="button" data-type="requested">{{ t('leave.requested_off') }}</button>
       <button class="sheet-opt" type="button" data-type="annual">{{ t('leave.annual') }}</button>
       <button class="sheet-opt" type="button" data-type="vacation">{{ t('leave.vacation') }}</button>
       <button class="sheet-opt" type="button" data-type="sick">{{ t('leave.sick') }}</button>
@@ -137,13 +162,47 @@
           compassionate: {{ t('leave.short.compassionate') | tojson }},
           workshop: {{ t('leave.short.workshop') | tojson }},
         },
+        selectedOne: {{ t('bulk.selected_one') | tojson }},
+        selectedMany: {{ t('bulk.selected') | tojson }},
+        markOne: {{ t('bulk.mark_one') | tojson }},
+        markMany: {{ t('bulk.mark_many') | tojson }},
       };
       const menu = document.getElementById("leaveMenu");
       const sheetTitle = document.getElementById("sheetTitle");
       const form = document.getElementById("generateForm");
       const overlay = document.getElementById("genOverlay");
       const submitBtns = form.querySelectorAll('button[type="submit"]');
+      const bulkBar = document.getElementById("bulkBar");
+      const bulkCount = document.getElementById("bulkCount");
+      const cells = Array.prototype.slice.call(
+        document.querySelectorAll("td.io")
+      );
+      // The cell currently being edited on its own (single-cell path), and the
+      // set of cells picked for one bulk mark. Exactly one of the two drives
+      // the sheet: `bulkMode` says which.
       let active = null;
+      const selection = new Set();
+      let bulkMode = false;
+
+      function paint(cell) {
+        cell.classList.toggle("is-selected", selection.has(cell));
+      }
+
+      function updateBar() {
+        const n = selection.size;
+        bulkBar.hidden = n === 0;
+        bulkCount.textContent =
+          n === 1 ? I18N.selectedOne : I18N.selectedMany.replace("{n}", n);
+      }
+
+      function clearSelection() {
+        // Snapshot first: mutating the Set while iterating it is asking for
+        // trouble, and the paint has to happen after the membership changes.
+        const was = Array.from(selection);
+        selection.clear();
+        was.forEach(paint);
+        updateBar();
+      }
 
       function render(cell) {
         const state = cell.dataset.state || "";
@@ -169,12 +228,55 @@
 
       function closeMenu() {
         active = null;
+        bulkMode = false;
         menu.hidden = true;
       }
 
-      document.querySelectorAll("td.io").forEach(function (cell) {
+      function openBulkMenu() {
+        if (selection.size === 0) return;
+        bulkMode = true;
+        active = null;
+        const n = selection.size;
+        sheetTitle.textContent =
+          n === 1 ? I18N.markOne : I18N.markMany.replace("{n}", n);
+        menu.hidden = false;
+      }
+
+      // Tapping a nurse's name picks (or drops) her whole week at once. The
+      // name is matched against the cells' own data-nurse rather than a CSS
+      // selector, so a name containing quotes can never break the lookup.
+      document.querySelectorAll("button.row-select").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const row = cells.filter(function (cell) {
+            return cell.dataset.nurse === btn.dataset.row;
+          });
+          const whole = row.every(function (cell) {
+            return selection.has(cell);
+          });
+          row.forEach(function (cell) {
+            if (whole) selection.delete(cell);
+            else selection.add(cell);
+            paint(cell);
+          });
+          updateBar();
+        });
+      });
+
+      document.getElementById("bulkApply").addEventListener("click", openBulkMenu);
+      document.getElementById("bulkCancel").addEventListener("click", clearSelection);
+
+      cells.forEach(function (cell) {
         render(cell);
         cell.addEventListener("click", function () {
+          // While a selection is live, a tap trims or extends it — that is
+          // what makes a 4- or 5-day stretch as cheap as the whole week.
+          if (selection.size > 0) {
+            if (selection.has(cell)) selection.delete(cell);
+            else selection.add(cell);
+            paint(cell);
+            updateBar();
+            return;
+          }
           const s = cell.dataset.state || "";
           if (s === "") {
             cell.dataset.state = "requested";
@@ -190,18 +292,34 @@
         });
       });
 
+      function mark(cell, type) {
+        if (type === "") {
+          cell.dataset.state = "";
+          cell.dataset.leave = "";
+        } else if (type === "requested") {
+          cell.dataset.state = "requested";
+          cell.dataset.leave = "";
+        } else {
+          cell.dataset.state = "leave";
+          cell.dataset.leave = type;
+        }
+        render(cell);
+      }
+
       menu.querySelectorAll(".sheet-opt").forEach(function (opt) {
         opt.addEventListener("click", function () {
-          if (!active) return;
-          const type = opt.dataset.type;
-          if (type === "") {
-            active.dataset.state = "";
-            active.dataset.leave = "";
-          } else {
-            active.dataset.state = "leave";
-            active.dataset.leave = type;
-          }
-          render(active);
+          // Array.from, not slice.call: a Set has no length/index, so the
+          // array-like trick silently yields an empty list.
+          const targets = bulkMode
+            ? Array.from(selection)
+            : active
+              ? [active]
+              : [];
+          if (!targets.length) return closeMenu();
+          targets.forEach(function (cell) {
+            mark(cell, opt.dataset.type);
+          });
+          if (bulkMode) clearSelection();
           closeMenu();
         });
       });
