@@ -34,7 +34,7 @@
     {# --- The one primary action, labelled with the actual week (brief 4.2) --- #}
     <a
       class="btn btn-primary btn-hero"
-      href="{{ url_for('pages.generate', **facility.url_kwargs) }}"
+      href="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
     >
       {{ icon('plus', 22) }}
       <span class="btn-hero-text">
@@ -43,67 +43,20 @@
       </span>
     </a>
   {% else %}
-    {# --- First-run guide: from an empty facility to a first roster, no help
-       needed. Each step links to its action; the team must come before the
-       (optional) carry-over and the first generate. --- #}
-    <section class="onboarding card-lg">
-      <p class="eyebrow">{{ t('onboard.title') }}</p>
-      <p class="muted onboard-lead">{{ t('onboard.lead') }}</p>
-      <ol class="steps">
-        <li class="step{{ ' is-done' if facility.nurses }}">
-          <span class="step-num" aria-hidden="true">
-            {%- if facility.nurses %}{{ icon('check', 16) }}{% else %}1{% endif -%}
-          </span>
-          <div class="step-text">
-            <span class="step-label">{{ t('onboard.step_team') }}</span>
-            {% if facility.nurses %}
-              <span class="step-meta">
-                {{ facility.nurses | length }} {{ t('team.staff') }} &middot;
-                <a href="{{ url_for('pages.team', **facility.url_kwargs) }}">{{ t('onboard.edit_team') }}</a>
-              </span>
-            {% else %}
-              <a class="step-cta" href="{{ url_for('pages.nurse_add', **facility.url_kwargs) }}">
-                {{ icon('plus', 16) }} {{ t('action.add_nurse') }}
-              </a>
-            {% endif %}
-          </div>
-        </li>
-        <li class="step">
-          <span class="step-num" aria-hidden="true">2</span>
-          <div class="step-text">
-            <span class="step-label">
-              {{ t('onboard.step_carry') }} <span class="muted">{{ t('generate.optional') }}</span>
-            </span>
-            {% if facility.nurses %}
-              <a class="step-cta" href="{{ url_for('pages.carry_over', **facility.url_kwargs) }}">
-                {{ icon('calendar', 16) }} {{ t('action.set_carry_over') }}
-              </a>
-            {% endif %}
-          </div>
-        </li>
-        <li class="step">
-          <span class="step-num" aria-hidden="true">3</span>
-          <div class="step-text">
-            <span class="step-label">{{ t('onboard.step_generate') }}</span>
-          </div>
-        </li>
-      </ol>
-    </section>
-
-    {# Step 3's action: only meaningful once a team exists — otherwise the guide
-       points the in-charge at step 1 first. #}
-    {% if facility.nurses %}
-      <a
-        class="btn btn-primary btn-hero"
-        href="{{ url_for('pages.generate', **facility.url_kwargs) }}"
-      >
-        {{ icon('plus', 22) }}
-        <span class="btn-hero-text">
-          {{ t('action.generate_first') }}
-          <span class="btn-hero-sub">{{ t('week.of') }} {{ next_week.strftime('%a %d %b') }}</span>
-        </span>
-      </a>
-    {% endif %}
+    {# No roster yet, but the team is in (a teamless ward never reaches this
+       page — facility() sends it to the register). The one action is the
+       register itself; the three-step checklist retired with the 2026-08-20
+       rebuild, which replaced "three walls before value" with one screen. #}
+    <a
+      class="btn btn-primary btn-hero"
+      href="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
+    >
+      {{ icon('plus', 22) }}
+      <span class="btn-hero-text">
+        {{ t('action.generate_first') }}
+        <span class="btn-hero-sub">{{ t('week.of') }} {{ next_week.strftime('%a %d %b') }}</span>
+      </span>
+    </a>
   {% endif %}
 
   {# The hub stays focused on generating the week; team and past weeks each live on

@@ -236,3 +236,97 @@ def test_delete_rosters_is_department_scoped(conn: store.Connection) -> None:
 
     assert store.list_roster_weeks(conn, 1) == []
     assert store.list_roster_weeks(conn, 2) == [_SUN]
+
+
+# ---------------------------------------------------------------------------
+# add_nurses: the sheet's single submit (design 2026-08-20)
+# ---------------------------------------------------------------------------
+
+
+def test_add_nurses_inserts_a_whole_team_at_once(conn: store.Connection) -> None:
+    store.add_nurses(
+        conn,
+        1,
+        [
+            Nurse(name="A. Eiman", rank=Rank.RN),
+            Nurse(name="C. Saul", rank=Rank.EN),
+        ],
+    )
+
+    names = [n.name for n in store.load_department(conn, 1).nurses]
+    assert names == ["A. Eiman", "A. Martin", "C. Saul"]  # ordered by name
+
+
+def test_add_nurses_rejects_a_duplicate_and_inserts_nothing(
+    conn: store.Connection,
+) -> None:
+    """A partially-applied team would leave her unsure who actually saved."""
+    with pytest.raises(ValueError, match="A. Martin"):
+        store.add_nurses(
+            conn,
+            1,
+            [
+                Nurse(name="C. Saul", rank=Rank.EN),
+                Nurse(name="A. Martin", rank=Rank.RN),  # the fixture's nurse
+            ],
+        )
+
+    names = [n.name for n in store.load_department(conn, 1).nurses]
+    assert names == ["A. Martin"]  # C. Saul was rolled back with the failure
+
+
+def test_add_nurses_rejects_a_name_repeated_within_the_batch(
+    conn: store.Connection,
+) -> None:
+    """Two blank lines filled with the same name is a typo, not a second nurse."""
+    with pytest.raises(ValueError, match="C. Saul"):
+        store.add_nurses(
+            conn,
+            1,
+            [
+                Nurse(name="C. Saul", rank=Rank.EN),
+                Nurse(name="C. Saul", rank=Rank.RN),
+            ],
+        )
+
+    assert [n.name for n in store.load_department(conn, 1).nurses] == ["A. Martin"]
+
+
+def test_add_nurses_on_an_unknown_department_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.add_nurses(conn, 999, [Nurse(name="C. Saul", rank=Rank.EN)])
+
+
+# ---------------------------------------------------------------------------
+# names_ever_rostered: who already has derived history (ruling 2026-08-20)
+# ---------------------------------------------------------------------------
+
+
+def test_names_ever_rostered_is_empty_before_the_first_week(
+    conn: store.Connection,
+) -> None:
+    assert store.names_ever_rostered(conn, 1) == set()
+
+
+def test_names_ever_rostered_spans_every_stored_week(conn: store.Connection) -> None:
+    """A nurse rostered once has derived history, even if she is absent since."""
+    store.save_roster(conn, 1, _output(_SUN, streak=0))
+    later = RosterOutput(
+        week_start=_SUN + datetime.timedelta(days=7),
+        grid={"B. Naris": list(_WORK_WEEK)},
+        weekly_hours={"B. Naris": 55},
+        ending_streak={"B. Naris": 0},
+        coverage=[],
+        warnings=[],
+    )
+    store.save_roster(conn, 1, later)
+
+    assert store.names_ever_rostered(conn, 1) == {"A. Martin", "B. Naris"}
+
+
+def test_names_ever_rostered_is_department_scoped(conn: store.Connection) -> None:
+    """Another ward's history must never make a nurse here look established."""
+    store.save_combined_facility(conn, OWNER, "Other HC", [Nurse("B. Naris", Rank.RN)])
+    store.save_roster(conn, 2, _output(_SUN, streak=0))
+
+    assert store.names_ever_rostered(conn, 1) == set()

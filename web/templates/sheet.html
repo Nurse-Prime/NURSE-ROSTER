@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_sheet_rows.html" import name_entry_lines, rank_band_rows with context %}
+{% from "_carry_cards.html" import carry_cards with context %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
+  <script src="{{ url_for('static', filename='sheet.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+  {# Form 9-1/0037's header, filled from stored data — no new input is asked for
+     (design 2026-08-20 §1). #}
+  <header class="sheet-head">
+    <h1>{{ t('sheet.title') }}</h1>
+    {# Which ward this register belongs to — the same crumb every unit page
+       carries, so the printed sheet handed to the matron is unambiguous. #}
+    <p class="muted">{{ unit_name(facility) }}</p>
+    <dl class="form-fields">
+      <div>
+        <dt>{{ t('sheet.institution') }}</dt>
+        <dd>{{ facility.parent.name }}</dd>
+      </div>
+      <div>
+        <dt>{{ t('sheet.branch') }}</dt>
+        <dd>{{ facility.name }}</dd>
+      </div>
+      <div>
+        <dt>{{ t('sheet.week_ending') }}</dt>
+        <dd>{{ week_end.strftime('%d %B %Y') }}</dd>
+      </div>
+    </dl>
+  </header>
+
+  {# Cold start only: once a roster exists the streak carries forward and this
+     never appears again — which is what makes a tap per nurse acceptable. #}
+  {% if show_carry %}
+    {{ carry_cards(
+         carry_cards_list,
+         url_for('pages.sheet_carry_over', **facility.url_kwargs),
+         csrf_token()
+       ) }}
+  {% endif %}
+
+  {% if already_exists %}
+    <div class="banner-warn">
+      <span class="ico" aria-hidden="true">📋</span>
+      <span>{{ t('generate.already_done') }}</span>
+    </div>
+  {% endif %}
+
+  {% if error %}
+    {# The honest refusal renders here, on the register, rather than on a screen
+       of its own (design §9) — her marks stay visible beside it. #}
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>
+        {{ error }}
+        {% if failing_day_text %}<strong>{{ failing_day_text }}</strong>{% endif %}
+        {% if show_short_staffed_hint %}
+          <a href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
+            {{ t('infeasible.short_staffed_hint') }}
+          </a>
+        {% endif %}
+      </span>
+    </div>
+  {% endif %}
+
+  <form
+    id="sheetForm"
+    method="post"
+    action="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
+  >
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    <div class="sheet-grid{{ ' is-empty' if state == 'empty' }}">
+      <div class="sheet-row sheet-cols">
+        <div class="name-col name-col-head">{{ t('col.name_and_rank') }}</div>
+        {% for day_name, day_num, iso in days %}
+          <div class="day-col{{ ' is-locked' if state == 'empty' }}">
+            <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
+          </div>
+        {% endfor %}
+        <div class="hrs-col">{{ t('col.hrs') }}</div>
+      </div>
+      {% if state != 'empty' %}
+        {{ rank_band_rows(team_groups, days, off_map, cells_for, hours_for) }}
+      {% endif %}
+      {# Entry lines open the sheet, and come back under the saved bands whenever
+         a submit was refused — her typing must survive the re-render, or the
+         sheet silently eats a name (the worst failure this screen can have). #}
+      {% if state == 'empty' or entered %}
+        {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
+      {% endif %}
+    </div>
+
+    {% if state == 'empty' or entered %}
+      <div class="action-bar sheet-bar">
+        <p class="bar-say" role="status">{{ bar_message }}</p>
+        <button type="submit" class="btn btn-primary">{{ t('sheet.add_staff') }}</button>
+      </div>
+    {% endif %}
+  </form>
+
+  {% if state != 'empty' and not entered %}
+    {# Generate posts back to the sheet, never to a page of its own. The marked
+       cells are serialised into this form on submit; without JS the marks she
+       already had ride as hidden fields and the same parser reads them. #}
+    <form
+      id="genForm"
+      method="post"
+      action="{{ url_for('pages.sheet_generate', **facility.url_kwargs) }}"
+    >
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      <input type="hidden" name="week" value="{{ week.isoformat() }}" />
+      {% for key, value in (off_map or {}).items() %}
+        {% set nurse, iso = key.split('|') %}
+        <input
+          type="hidden"
+          name="off"
+          value="{{ nurse }}|{{ iso }}|{{ 'requested' if value[0] == 'requested' else 'leave:' ~ value[1] }}"
+        />
+      {% endfor %}
+
+      {# The one live control (design §6). Its words are the whole "what do I do
+         now" mechanism — a sentence about her ward, never a bare verb. #}
+      <div class="action-bar sheet-bar">
+        <p class="bar-say" role="status">{{ bar_message }}</p>
+        <button type="submit" class="btn btn-primary">
+          <span aria-hidden="true">✨</span> {{ t('generate.title') }}
+        </button>
+        {% if state == 'roster' %}
+          <button type="button" class="btn btn-secondary no-print" onclick="window.print()">
+            {{ icon('printer', 20) }} {{ t('action.print_share') }}
+          </button>
+        {% endif %}
+      </div>
+    </form>
+  {% endif %}
+
+  {# The engine's warnings and the carry-over assumption render together, under
+     the register where she signs — a page that says only "legal" while a
+     warning was raised is a silent failure (engine spec §7, checklist §7). #}
+  {% if carry_warning or warnings %}
+    <section class="warnings">
+      <h2>{{ t('warnings.heading') }}</h2>
+      <ul class="warnings-list">
+        {% if carry_warning %}<li>{{ carry_warning }}</li>{% endif %}
+        {% for w in warnings or [] %}<li>{{ w }}</li>{% endfor %}
+      </ul>
+      <p class="muted warnings-note">{{ t('warnings.note') }}</p>
+    </section>
+  {% endif %}
+
+  {# Cell marking: an inline row of the paper's own codes, opened by one tap.
+     Replaces the undiscoverable double-tap (design §4) — on a phone a
+     double-tap means zoom. Server-rendered and hidden so it carries its
+     translated copy; without JS the sheet still generates, unmarked. #}
+  <div class="sheet-backdrop no-print" id="markMenu" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="markTitle">
+      <div class="sheet-title" id="markTitle">{{ t('leave.prompt') }}</div>
+      <button class="sheet-opt" type="button" data-type="requested">{{ t('leave.requested_off') }}</button>
+      <button class="sheet-opt" type="button" data-type="annual">{{ t('leave.annual') }}</button>
+      <button class="sheet-opt" type="button" data-type="vacation">{{ t('leave.vacation') }}</button>
+      <button class="sheet-opt" type="button" data-type="sick">{{ t('leave.sick') }}</button>
+      <button class="sheet-opt" type="button" data-type="compassionate">{{ t('leave.compassionate') }}</button>
+      <button class="sheet-opt" type="button" data-type="workshop">{{ t('leave.workshop') }}</button>
+      <button class="sheet-opt clear" type="button" data-type="">{{ t('leave.remove') }}</button>
+    </div>
+  </div>
+
+  <!-- The solve is synchronous and can take ~30s; this keeps the existing
+       "keep this page open" copy rather than freezing the register. -->
+  <div class="gen-overlay" id="genOverlay" hidden>
+    <div class="gen-overlay__box" role="status" aria-live="polite">
+      <div class="spinner" aria-hidden="true"></div>
+      <p class="gen-overlay__title">{{ t('generate.working') }}</p>
+      <p class="gen-overlay__hint muted">{{ t('generate.working_hint') }}</p>
+    </div>
+  </div>
+
+  <script>
+    window.SHEET_I18N = {
+      off: {{ t('off.short') | tojson }},
+      leave: {{ t('shift.leave.label') | tojson }},
+      whatLeave: {{ t('leave.prompt') | tojson }},
+      short: {
+        annual: {{ t('leave.short.annual') | tojson }},
+        vacation: {{ t('leave.short.vacation') | tojson }},
+        sick: {{ t('leave.short.sick') | tojson }},
+        compassionate: {{ t('leave.short.compassionate') | tojson }},
+        workshop: {{ t('leave.short.workshop') | tojson }},
+      },
+    };
+  </script>
+{% endblock %}

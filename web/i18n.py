@@ -512,21 +512,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Skep die eerste week hieronder — dit vat een tik.",
     },
     # --- first-run onboarding guide ---
-    "onboard.title": {"en": "Get started", "af": "Kom ons begin"},
-    "onboard.lead": {
-        "en": "Three steps to your first roster.",
-        "af": "Drie stappe na jou eerste rooster.",
-    },
-    "onboard.step_team": {"en": "Add your team", "af": "Voeg jou span by"},
-    "onboard.step_carry": {
-        "en": "Review starting days",
-        "af": "Hersien begindae",
-    },
-    "onboard.step_generate": {
-        "en": "Generate your first roster",
-        "af": "Skep jou eerste rooster",
-    },
-    "onboard.edit_team": {"en": "View / edit", "af": "Bekyk / wysig"},
     "action.generate_first": {
         "en": "Generate first roster",
         "af": "Skep eerste rooster",
@@ -1095,6 +1080,38 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "action.go_back": {"en": "Go back and adjust", "af": "Gaan terug en pas aan"},
     # --- roster grid ---
+    # --- the sheet: the off-duty register as the interface (design 2026-08-20) ---
+    "sheet.title": {"en": "Off Duty Register", "af": "Afdiensregister"},  # review
+    "sheet.institution": {"en": "Institution", "af": "Instelling"},  # review
+    "sheet.branch": {"en": "Branch", "af": "Tak"},  # review
+    "sheet.week_ending": {"en": "Week ending", "af": "Week eindig"},  # review
+    "col.name_and_rank": {"en": "Name and Rank", "af": "Naam en Rang"},  # review
+    "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
+    "warn.assumed_fresh": {
+        "en": "{names} — assumed to start fresh on Sunday. Check before you sign.",
+        "af": (
+            "{names} — word aanvaar as vars aan die begin van Sondag. "
+            "Kontroleer voor jy teken."  # review
+        ),
+    },
+    "carry.of": {"en": "of", "af": "van"},  # review
+    "carry.skip_her": {"en": "Skip her", "af": "Slaan haar oor"},  # review
+    "sheet.say_more_needed": {
+        "en": "{n} more needed — every shift needs {floor} on the floor.",
+        "af": "{n} meer nodig — elke skof benodig {floor} op die vloer.",  # review
+    },
+    "sheet.say_generate": {
+        "en": "Generate — week ending {date}",
+        "af": "Skep — week eindig {date}",  # review
+    },
+    "sheet.say_share": {
+        "en": "Share with the matron",
+        "af": "Deel met die matrone",  # review
+    },
+    "sheet.say_type_names": {
+        "en": "Type each name and tap her rank.",
+        "af": "Tik elke naam en tik haar rang.",  # review
+    },
     "col.nurse": {"en": "Nurse", "af": "Verpleegkundige"},
     "col.hrs": {"en": "Hrs", "af": "Ure"},
     "legend.heading": {"en": "Key", "af": "Sleutel"},

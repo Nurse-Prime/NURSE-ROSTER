@@ -192,6 +192,22 @@ def _seam_inputs_for(
     carry_over = {
         name: streak for name, streak in prior.ending_streak.items() if name in current
     }
+    # A nurse the tool has never rostered has no ending streak to carry, and
+    # would otherwise default to 0 — "walks in fresh", the most permissive
+    # assumption there is. Her onboarding answer is the only record of the days
+    # she has already worked, so it is read here too (ruling 2026-08-20,
+    # extending spec §10 from "the very first roster" to "any nurse with no
+    # stored history"). A mid-run transfer is exactly the person who arrives
+    # partway through a run; left at 0 the engine could lawfully add six more
+    # days on top, which is the >6-day failure this product exists to prevent.
+    # Anyone the prior week covers keeps the derived value above: a stored
+    # answer never overrides history the tool itself produced.
+    never_rostered = current - store.names_ever_rostered(conn, department.id)
+    if never_rostered:
+        entered = store.load_carry_over_streaks(conn, department.id)
+        for name in never_rostered - carry_over.keys():
+            if entered.get(name):  # zero is the engine's default for an absent name
+                carry_over[name] = entered[name]
     # Only True entries are passed; an absent name already means False (spec H9).
     prev_saturday_full = {
         name: True

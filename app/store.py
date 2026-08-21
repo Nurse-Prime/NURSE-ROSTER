@@ -341,6 +341,47 @@ def add_nurse(conn: Connection, department_id: int, nurse: Nurse) -> None:
         ) from exc
 
 
+def add_nurses(conn: Connection, department_id: int, nurses: list[Nurse]) -> None:
+    """Add a whole team to a department in one transaction (the sheet's single submit).
+
+    All-or-nothing on purpose: a partially-saved team leaves the in-charge unsure
+    who actually landed, and she cannot tell from a list she has not seen yet.
+    Raises ``KeyError`` if the department is unknown (like :func:`add_nurse`) and
+    ``ValueError`` naming the offending nurse if a name is repeated within the
+    batch or already taken in the department; nothing is inserted when it raises.
+    """
+    _require_department(conn, department_id)
+    seen: set[str] = set()
+    for nurse in nurses:
+        if nurse.name in seen:
+            raise ValueError(f"{nurse.name!r} appears twice in this team")
+        seen.add(nurse.name)
+    try:
+        with conn.transaction():
+            _insert_nurses(conn, department_id, nurses)
+    except psycopg.errors.UniqueViolation as exc:
+        raise ValueError(
+            f"this department already has a nurse named "
+            f"{_duplicate_name(conn, department_id, nurses)!r}"
+        ) from exc
+
+
+def _duplicate_name(conn: Connection, department_id: int, nurses: list[Nurse]) -> str:
+    """The batch name Postgres rejected, recovered by asking which one exists.
+
+    The unique-violation detail is not guaranteed to carry the value, so the
+    already-stored team is consulted instead — the transaction has rolled back
+    by now, so this reads the department as it was before the failed insert.
+    Falls back to the first name in the batch if nothing matches, keeping the
+    message useful rather than empty.
+    """
+    existing = {n.name for n in _load_nurses(conn, department_id)}
+    for nurse in nurses:
+        if nurse.name in existing:
+            return nurse.name
+    return nurses[0].name if nurses else ""
+
+
 def remove_nurse(conn: Connection, department_id: int, name: str) -> None:
     """Remove one nurse from a department's current team.
 
@@ -444,6 +485,27 @@ def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, i
         (department_id,),
     ).fetchall()
     return {_as_str(r[0]): _as_int(r[1]) for r in rows}
+
+
+def names_ever_rostered(conn: Connection, department_id: int) -> set[str]:
+    """Every nurse name that appears in any stored week for this department.
+
+    "Has derived history": a name in here has been through the seam at least
+    once, so her streak comes from a grid the tool itself produced. A name *not*
+    in here has never been rostered, so the only record of the days she has
+    already worked is the onboarding answer (engine spec §10, extended by the
+    2026-08-20 ruling from "the first week" to "any nurse with no stored
+    history" — a mid-run transfer is exactly the person who arrives partway
+    through a run).
+    """
+    _require_department(conn, department_id)
+    rows = conn.execute(
+        "SELECT DISTINCT rn.nurse_name FROM roster_nurse rn "
+        "JOIN roster r ON r.id = rn.roster_id "
+        "WHERE r.department_id = %s",
+        (department_id,),
+    ).fetchall()
+    return {_as_str(r[0]) for r in rows}
 
 
 def set_carry_over_streaks(

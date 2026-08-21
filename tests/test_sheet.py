@@ -1,0 +1,631 @@
+"""Tests for the sheet — the single-screen register that replaced the setup cycle.
+
+Drives the Flask test client against the real local Supabase Postgres, exactly as
+tests/test_web.py does, and reuses its `db`/`client` fixtures. The `db` fixture
+seeds "Aranos" with a team and one generated week; tests that need a *cold* ward
+create their own facility alongside it.
+"""
+
+import datetime
+import uuid
+
+import pytest
+from flask.testing import FlaskClient
+
+from app import service, store
+from engine import Nurse, Rank, RosterOutput, ShiftState
+from tests.conftest import OWNER
+
+_SUNDAY2 = "2026-06-07"  # the Sunday after the seeded week
+
+
+def _cold_facility(db: str, name: str = "Gobabis") -> int:
+    """A second facility with no team and no roster; returns its department id."""
+    conn = store.connect(db)
+    _, department_id = store.save_combined_facility(conn, OWNER, name, [])
+    conn.close()
+    return department_id
+
+
+def test_empty_department_shows_blank_register_with_greyed_days(
+    client: FlaskClient, db: str
+) -> None:
+    _cold_facility(db)
+
+    page = client.get("/facility/Gobabis/sheet")
+
+    assert page.status_code == 200
+    body = page.get_data(as_text=True)
+    assert "Sun" in body and "Sat" in body  # the seven columns are visible
+    assert 'class="day-col is-locked"' in body  # and inert
+    assert 'value="SRN"' in body and 'value="EN"' in body  # rank buttons
+    assert "<select" not in body  # the dropdown is gone
+
+
+def test_posting_the_whole_team_saves_every_nurse_in_one_go(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+
+    response = client.post(
+        "/facility/Gobabis/sheet",
+        data={
+            "name-0": "A. Eiman",
+            "rank-0": "RN",
+            "name-1": "C. Saul",
+            "rank-1": "EN",
+            "name-2": "",  # untouched line — ignored, not an error
+            "rank-2": "",
+        },
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    conn = store.connect(db)
+    names = [n.name for n in store.load_department(conn, dept_id).nurses]
+    conn.close()
+    assert names == ["A. Eiman", "C. Saul"]
+
+
+def test_a_line_with_a_name_but_no_rank_is_reshown_not_dropped(
+    client: FlaskClient, db: str
+) -> None:
+    """Silently discarding a typed name is the worst possible failure here."""
+    dept_id = _cold_facility(db)
+
+    response = client.post(
+        "/facility/Gobabis/sheet",
+        data={"name-0": "A. Eiman", "rank-0": ""},
+    )
+
+    body = response.get_data(as_text=True)
+    assert "A. Eiman" in body  # her typing survived
+    conn = store.connect(db)
+    assert store.load_department(conn, dept_id).nurses == []  # nothing saved
+    conn.close()
+
+
+def test_a_duplicate_name_is_reported_and_nothing_is_saved(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    client.post(
+        "/facility/Gobabis/sheet",
+        data={"name-0": "A. Eiman", "rank-0": "RN"},
+        follow_redirects=True,
+    )
+
+    response = client.post(
+        "/facility/Gobabis/sheet",
+        data={
+            "name-0": "C. Saul",
+            "rank-0": "EN",
+            "name-1": "A. Eiman",
+            "rank-1": "RN",
+        },
+    )
+
+    body = response.get_data(as_text=True)
+    assert "A. Eiman" in body  # the collision is named
+    assert "C. Saul" in body  # and the line that was fine is still typed in
+    conn = store.connect(db)
+    names = [n.name for n in store.load_department(conn, dept_id).nurses]
+    conn.close()
+    assert names == ["A. Eiman"]  # C. Saul rolled back with the failure
+
+
+# ---------------------------------------------------------------------------
+# The carry-over card stack (design 2026-08-20 §3)
+# ---------------------------------------------------------------------------
+
+
+def _save_team(db: str, dept_id: int, *nurses: tuple[str, Rank]) -> None:
+    conn = store.connect(db)
+    store.add_nurses(conn, dept_id, [Nurse(name=n, rank=r) for n, r in nurses])
+    conn.close()
+
+
+def test_carry_cards_appear_once_the_team_is_saved(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    assert "When was she last off?" in body
+    assert 'name="last_off:A. Eiman"' in body
+
+
+def test_a_tapped_chip_stores_the_documented_streak(
+    client: FlaskClient, db: str
+) -> None:
+    """A chip's value IS the stored streak: Wednesday → 3 (spec §10)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "3"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, dept_id)["A. Eiman"] == 3
+    conn.close()
+
+
+def test_carry_cards_never_appear_once_a_roster_exists(client: FlaskClient) -> None:
+    """The seeded `db` fixture already generated a week — streaks now carry forward."""
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "When was she last off?" not in body
+
+
+def test_a_late_carry_over_post_cannot_overwrite_derived_history(
+    client: FlaskClient, db: str
+) -> None:
+    """Once a week is stored the streak is derived; a stale POST must not win."""
+    conn = store.connect(db)
+    before = store.load_carry_over_streaks(conn, 1)
+    conn.close()
+
+    client.post(
+        "/facility/Aranos/sheet/carry-over",
+        data={"last_off:RN1": "6"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, 1) == before
+    conn.close()
+
+
+def test_skipped_nurses_are_named_in_the_warnings_on_the_sheet(
+    client: FlaskClient, db: str
+) -> None:
+    """An unanswered nurse stores 0 — "starts fresh" — the most permissive
+    assumption available, and the exact door back to an 11-day run (design §3)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "3"},  # C. Saul deliberately skipped
+        follow_redirects=True,
+    )
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    warning = body.split("assumed to start fresh")[0][-200:]
+    assert "C. Saul" in warning
+    assert "A. Eiman" not in warning  # she was answered, so she is not named
+
+
+def test_no_fresh_warning_once_every_nurse_is_answered(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "3", "last_off:C. Saul": "2"},
+        follow_redirects=True,
+    )
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    assert "assumed to start fresh" not in body
+
+
+# ---------------------------------------------------------------------------
+# Marking and generating, in place (design 2026-08-20 §2, States 2 → 4)
+# ---------------------------------------------------------------------------
+
+_SUNDAY = "2026-05-31"  # == conftest.TEST_WEEK_START
+
+
+def test_generating_from_the_sheet_fills_the_same_screen(
+    client: FlaskClient, db: str
+) -> None:
+    """The seeded Aranos ward generates its second week without leaving the sheet."""
+    response = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={"week": _SUNDAY2},
+        follow_redirects=True,
+    )
+
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Off Duty Register" in body  # on the same screen
+    assert "cell-full" in body  # and the grid filled with the engine's answer
+
+
+def test_the_engines_warnings_are_shown_on_the_sheet(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A page that says "legal" while the engine flagged a problem is a silent
+    failure (engine spec §7, checklist §7) — this is the regression guard.
+
+    Warnings are recomputed from the stored grid at view time, exactly as the
+    roster page does, so this asserts against a real solved week rather than a
+    stubbed warning list.
+    """
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+
+    assert "Sunday duty" in body  # every real week raises this one
+
+
+def test_the_solve_quality_note_rides_the_redirect(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The note is about the solve run, not the grid — flash or it is lost."""
+    note = "The solver ran out of time arranging the shifts for this week."
+    canned = RosterOutput(
+        week_start=datetime.date.fromisoformat(_SUNDAY2),
+        grid={"RN1": [ShiftState.REST] * 7},
+        weekly_hours={"RN1": 0},
+        ending_streak={"RN1": 0},
+        coverage=[],
+        warnings=[],
+        quality_note=note,
+    )
+    monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
+
+    response = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={"week": _SUNDAY2},
+        follow_redirects=True,
+    )
+
+    assert note in response.get_data(as_text=True)
+
+
+def test_an_already_generated_week_is_never_overwritten(
+    client: FlaskClient, db: str
+) -> None:
+    response = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+
+    assert response.status_code == 200
+    assert "already done" in response.get_data(as_text=True)
+
+
+def test_an_infeasible_week_refuses_on_the_sheet(client: FlaskClient, db: str) -> None:
+    """The honest refusal renders on the register, not on a separate screen."""
+    dept_id = _cold_facility(db, "Tiny")
+    _save_team(db, dept_id, ("Solo", Rank.EN))  # one nurse cannot staff a week
+
+    response = client.post("/facility/Tiny/sheet/generate", data={"week": _SUNDAY2})
+
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Off Duty Register" in body  # refused on the register, not elsewhere
+    assert "escalate to your matron" in body  # the honest reason, in her language
+    assert "cell-full" not in body  # and emphatically no roster
+
+
+def test_marks_survive_a_refused_generate(client: FlaskClient, db: str) -> None:
+    """Adjusting one mark must never mean re-entering the whole grid."""
+    dept_id = _cold_facility(db, "Tiny")
+    _save_team(db, dept_id, ("Solo", Rank.EN))
+
+    response = client.post(
+        "/facility/Tiny/sheet/generate",
+        data={"week": _SUNDAY2, "off": [f"Solo|{_SUNDAY2}|requested"]},
+    )
+
+    assert 'data-state="requested"' in response.get_data(as_text=True)
+
+
+def test_a_malformed_off_value_is_a_clean_400(client: FlaskClient) -> None:
+    response = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={"week": _SUNDAY2, "off": ["nonsense"]},
+    )
+    assert response.status_code == 400
+
+
+def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -> None:
+    """Empty → team → carry-over → generate, with plain form posts only
+    (design §7: she loses convenience, never capability)."""
+    dept_id = _cold_facility(db, "Karasburg")
+
+    # 1. the blank register
+    assert client.get("/facility/Karasburg/sheet").status_code == 200
+
+    # 2. the whole team in one submit
+    team = [("SRN1", "SRN"), ("RN1", "RN"), ("RN2", "RN")] + [
+        (f"EN{i}", "EN") for i in range(1, 5)
+    ]
+    client.post(
+        "/facility/Karasburg/sheet",
+        data={
+            key: value
+            for i, (name, rank) in enumerate(team)
+            for key, value in ((f"name-{i}", name), (f"rank-{i}", rank))
+        },
+        follow_redirects=True,
+    )
+    conn = store.connect(db)
+    assert len(store.load_department(conn, dept_id).nurses) == len(team)
+    conn.close()
+
+    # 3. the carry-over cards, posted all at once (the no-JS fallback)
+    client.post(
+        "/facility/Karasburg/sheet/carry-over",
+        data={f"last_off:{name}": "2" for name, _ in team},
+        follow_redirects=True,
+    )
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, dept_id)["RN1"] == 2
+    conn.close()
+
+    # 4. generate, landing back on the same sheet with the grid filled
+    body = client.post(
+        "/facility/Karasburg/sheet/generate",
+        data={"week": _SUNDAY2},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+    assert "Off Duty Register" in body
+    assert "cell-full" in body
+
+
+# ---------------------------------------------------------------------------
+# The one live control: a sentence about her ward, never a verb (design §6)
+# ---------------------------------------------------------------------------
+
+
+def test_a_thin_team_is_told_how_many_more_are_needed(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+
+    assert "more needed" in body
+    assert "every shift needs 3 on the floor" in body
+
+
+def test_an_empty_sheet_says_what_to_type(client: FlaskClient, db: str) -> None:
+    _cold_facility(db)
+    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    assert "Type each name and tap her rank" in body
+
+
+def test_a_ready_team_is_offered_the_week_by_name(client: FlaskClient) -> None:
+    """The seeded ward: enough staff, next week unrostered — the bar names it."""
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "Generate — week ending Sat 13 Jun" in body
+
+
+def test_a_finished_week_says_share_it(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "Share with the matron" in body
+
+
+def test_a_declared_facility_is_never_told_it_is_too_thin(
+    client: FlaskClient, db: str
+) -> None:
+    """The whole point of the declaration is that a 1-RN + 3-EN ward may try
+    (spec H4's declared-facility exemption) — the bar must not withhold it."""
+    conn = store.connect(db)
+    facility_id, dept_id = store.save_combined_facility(conn, OWNER, "Bethanie", [])
+    store.set_short_staffed(conn, facility_id, True)
+    conn.close()
+    _save_team(
+        db,
+        dept_id,
+        ("A. Eiman", Rank.RN),
+        ("C. Saul", Rank.EN),
+        ("D. Nangolo", Rank.EN),
+        ("E. Shikongo", Rank.EN),
+    )
+
+    body = client.get("/facility/Bethanie/sheet").get_data(as_text=True)
+
+    assert "more needed" not in body
+    assert "Generate — week ending" in body
+
+
+# ---------------------------------------------------------------------------
+# The sheet becomes the hub (design 2026-08-20 §8)
+# ---------------------------------------------------------------------------
+
+
+def test_a_teamless_facility_opens_straight_on_the_sheet(
+    client: FlaskClient, db: str
+) -> None:
+    """Three walls before any value is the framing this rebuild removes."""
+    _cold_facility(db)
+
+    response = client.get("/facility/Gobabis")
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/facility/Gobabis/sheet")
+
+
+def test_a_facility_with_a_team_still_opens_on_its_hub(client: FlaskClient) -> None:
+    """The returning-user hub is untouched — only the empty case redirects."""
+    response = client.get("/facility/Aranos")
+    assert response.status_code == 200
+
+
+# ---------------------------------------------------------------------------
+# Tenant isolation on every new endpoint (design §10, security audit 2026-07-13)
+# ---------------------------------------------------------------------------
+
+
+def _someone_elses_ward(db: str) -> tuple[uuid.UUID, int]:
+    """A facility belonging to a different account, for cross-tenant probes."""
+    conn = store.connect(db)
+    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
+    conn.execute(
+        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+        (other,),
+    )
+    _, dept_id = store.save_combined_facility(conn, other, "Theirs", [])
+    conn.close()
+    return other, dept_id
+
+
+def test_the_sheet_never_renders_another_owners_ward(
+    client: FlaskClient, db: str
+) -> None:
+    _someone_elses_ward(db)
+    assert client.get("/facility/Theirs/sheet").status_code == 404
+
+
+def test_a_cross_tenant_team_post_writes_nothing(client: FlaskClient, db: str) -> None:
+    _, dept_id = _someone_elses_ward(db)
+
+    response = client.post(
+        "/facility/Theirs/sheet", data={"name-0": "Intruder", "rank-0": "RN"}
+    )
+
+    assert response.status_code == 404
+    conn = store.connect(db)
+    assert store.load_department(conn, dept_id).nurses == []
+    conn.close()
+
+
+def test_a_cross_tenant_carry_over_post_writes_nothing(
+    client: FlaskClient, db: str
+) -> None:
+    other, dept_id = _someone_elses_ward(db)
+    conn = store.connect(db)
+    store.add_nurses(conn, dept_id, [Nurse(name="Their RN", rank=Rank.RN)])
+    conn.close()
+
+    response = client.post(
+        "/facility/Theirs/sheet/carry-over", data={"last_off:Their RN": "5"}
+    )
+
+    assert response.status_code == 404
+    conn = store.connect(db)
+    assert not store.load_carry_over_streaks(conn, dept_id).get("Their RN")
+    conn.close()
+
+
+def test_a_cross_tenant_generate_post_solves_nothing(
+    client: FlaskClient, db: str
+) -> None:
+    _, dept_id = _someone_elses_ward(db)
+
+    response = client.post("/facility/Theirs/sheet/generate", data={"week": _SUNDAY2})
+
+    assert response.status_code == 404
+    conn = store.connect(db)
+    assert store.list_roster_weeks(conn, dept_id) == []
+    conn.close()
+
+
+def test_marks_ride_a_second_no_js_submit_into_the_engine(
+    client: FlaskClient, db: str
+) -> None:
+    """Without JS the marks cannot be read off the grid, so a refused render
+    re-emits them as hidden fields. Prove the round trip actually reaches the
+    engine as a pin rather than merely repainting (design §7)."""
+    dept_id = _cold_facility(db, "Tsumeb")
+    _save_team(
+        db,
+        dept_id,
+        ("SRN1", Rank.SRN),
+        ("RN1", Rank.RN),
+        ("RN2", Rank.RN),
+        *[(f"EN{i}", Rank.EN) for i in range(1, 5)],
+    )
+    off = f"RN1|{_SUNDAY2}|leave:annual"
+
+    # First submit is refused (the week is fine, but we ask for a stale one) —
+    # the point is the re-render, which must carry the mark forward verbatim.
+    body = client.post(
+        "/facility/Tsumeb/sheet/generate",
+        data={"week": "2026-06-01", "off": [off]},  # a Monday: not a roster week
+    ).get_data(as_text=True)
+    assert f'value="{off}"' in body  # re-emitted for the next plain submit
+
+    # Second submit, exactly what that form would post, lands the pin.
+    client.post(
+        "/facility/Tsumeb/sheet/generate",
+        data={"week": _SUNDAY2, "off": [off]},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    stored = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY2))
+    conn.close()
+    assert stored.grid["RN1"][0] is ShiftState.LEAVE  # Sunday is her leave day
+
+
+# ---------------------------------------------------------------------------
+# The mid-run joiner's card (ruling 2026-08-20, extending engine spec §10)
+# ---------------------------------------------------------------------------
+
+
+def test_a_nurse_added_after_the_first_week_is_still_asked(
+    client: FlaskClient, db: str
+) -> None:
+    """The seeded Aranos ward already has a week; a transfer-in has no history."""
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    conn.close()
+
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+
+    assert 'name="last_off:Late Joiner"' in body
+    assert 'name="last_off:RN1"' not in body  # already rostered — never re-asked
+
+
+def test_the_joiners_answer_is_stored_on_a_ward_that_has_weeks(
+    client: FlaskClient, db: str
+) -> None:
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    conn.close()
+
+    client.post(
+        "/facility/Aranos/sheet/carry-over",
+        data={"last_off:Late Joiner": "4"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, 1)["Late Joiner"] == 4
+    conn.close()
+
+
+def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
+    client: FlaskClient, db: str
+) -> None:
+    """Derived history is the tool's own record — a hand answer never wins."""
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    before = store.load_carry_over_streaks(conn, 1)["RN1"]
+    conn.close()
+
+    client.post(
+        "/facility/Aranos/sheet/carry-over",
+        data={"last_off:RN1": "6", "last_off:Late Joiner": "4"},
+        follow_redirects=True,
+    )
+
+    conn = store.connect(db)
+    after = store.load_carry_over_streaks(conn, 1)
+    conn.close()
+    assert after["RN1"] == before  # untouched
+    assert after["Late Joiner"] == 4  # the joiner in the same POST still lands
+
+
+def test_an_unanswered_joiner_is_named_in_the_warnings(
+    client: FlaskClient, db: str
+) -> None:
+    """The 'assumed fresh' warning must reach warm wards too — before this it
+    only ever rendered at cold start, so a skipped joiner was silent."""
+    conn = store.connect(db)
+    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
+    conn.close()
+
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+
+    warning = body.split("assumed to start fresh")[0][-200:]
+    assert "Late Joiner" in warning
+    assert "RN1" not in warning  # she has real history; nothing is assumed
