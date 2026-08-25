@@ -49,7 +49,7 @@ from engine import (
     generate_warnings,
     team_summary,
 )
-from web import auth, directory, i18n
+from web import auth, directory, i18n, observability
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, order_by_rank, roster_rows
 from web.logging_config import log_audit, log_infeasible, log_solve, log_solve_timeout
@@ -353,7 +353,9 @@ def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
                 return render_template(
                     "sheet.html", **_sheet_context(fac, error=str(exc), entered=lines)
                 )
-            _audit("nurse.add", fac.id)
+            # Its own verb, distinct from the one-at-a-time nurse_add route, so
+            # a sheet cohort can be told apart from a legacy one (decision 009).
+            _audit("team.add", fac.id)
         # POST-redirect-GET, matching generate(): a refresh must never re-post
         # the team.
         return redirect(_unit_url("pages.sheet", fac))
@@ -379,6 +381,9 @@ def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturn
     store.set_carry_over_streaks(
         conn, fac.id, {n: s for n, s in posted.items() if n not in rostered}
     )
+    # The step between a saved team and a generated week recorded nothing before
+    # decision 009 — precisely the gap the funnel needed to see.
+    _audit("carry_over.answer", fac.id)
     return redirect(_unit_url("pages.sheet", fac))
 
 
@@ -2021,15 +2026,33 @@ def _audit(
 
     A single funnel so every audited write logs the same shape: the acting owner
     (from :func:`_owner`), the facility id, the action verb, and the week when
-    relevant — identifiers only, never a nurse name or facility name. Log-based
-    for now; a DB-backed audit table is a deliberate follow-up.
+    relevant — identifiers only, never a nurse name or facility name.
+
+    Both a log line and a durable row (decision 009). The row is best-effort: by
+    the time this runs, the nurse's own write has already committed in its own
+    transaction, so letting a bookkeeping insert raise would show her an error
+    for a save that succeeded. The failure is logged rather than swallowed, and
+    the structured audit line above it fires either way.
     """
+    owner = _owner()
     log_audit(
         action=action,
-        owner_id=_owner(),
+        owner_id=owner,
         facility_id=facility_id,
         week=week.isoformat() if week is not None else None,
     )
+    try:
+        store.record_audit(
+            get_connection(),
+            owner_id=owner,
+            facility_id=facility_id,
+            action=action,
+            week=week,
+        )
+    except Exception as exc:  # noqa: BLE001 — must never break her save
+        # Swallowed, but never silently (§7): reported with the same two sinks a
+        # crash gets, because an ERROR line alone raises no alert (decision 002).
+        observability.report_swallowed(exc, f"audit row not written: {action}")
 
 
 def _load_facility_or_404(name: str) -> store.StoredFacility:

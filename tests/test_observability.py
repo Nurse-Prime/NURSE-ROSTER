@@ -322,6 +322,31 @@ def test_error_log_alone_raises_no_sentry_event(
     assert sentry_events == []
 
 
+def test_a_swallowed_exception_is_reported_not_silent(
+    captured_logs: list[logging.LogRecord], sentry_events: list[dict[str, Any]]
+) -> None:
+    """Bookkeeping the app deliberately swallows still reaches both sinks (§7).
+
+    The durable audit write is best-effort — it must never turn a nurse's
+    completed save into an error she sees (decision 009) — but "handled" cannot
+    mean "invisible". The explicit capture is what makes the alert arrive, since
+    ``LoggingIntegration(event_level=None)`` means the ERROR line alone would not
+    (the test above pins exactly that).
+    """
+    with _app().test_request_context("/"):
+        try:
+            raise ValueError("the audit table was unreachable")
+        except ValueError as exc:
+            observability.report_swallowed(exc, "audit row not written: team.add")
+
+    logged = [r for r in captured_logs if r.getMessage().startswith("audit row")]
+    assert len(logged) == 1
+    assert logged[0].levelno == logging.ERROR
+    assert logged[0].exc_info is not None  # the traceback rides along
+    assert len(sentry_events) == 1
+    assert sentry_events[0]["exception"]["values"][0]["type"] == "ValueError"
+
+
 @pytest.mark.parametrize(
     ("path", "expected"),
     [

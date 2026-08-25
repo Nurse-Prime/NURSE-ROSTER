@@ -64,7 +64,15 @@ FACILITY_KIND_COMBINED = "combined"
 FACILITY_KIND_DEPARTMENTAL = "departmental"
 
 # The tables the migration creates; connect() refuses a database missing any.
-_TABLES = ("facility", "department", "nurse", "roster", "roster_nurse", "roster_cell")
+_TABLES = (
+    "facility",
+    "department",
+    "nurse",
+    "roster",
+    "roster_nurse",
+    "roster_cell",
+    "audit_event",
+)
 
 
 class RosterExistsError(ValueError):
@@ -652,6 +660,33 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
     return roster_id
 
 
+def record_audit(
+    conn: Connection,
+    *,
+    owner_id: uuid.UUID,
+    facility_id: int | None,
+    action: str,
+    week: datetime.date | None,
+) -> None:
+    """Append one audit row: who changed what, when (checklist §8 [T2]).
+
+    Identifiers only — never a nurse name or a facility name, matching the log
+    line the web layer emits alongside it. Append-only by design: nothing in the
+    product ever updates or deletes a row here, because an audit trail a user can
+    rewrite is not one. The single exception is erasure, which
+    :func:`delete_all_owner_data` performs for the whole owner at once.
+
+    The caller decides what a failure means. The web layer treats it as
+    best-effort — the nurse's own write has already committed by then — so this
+    function does not swallow anything itself.
+    """
+    conn.execute(
+        "INSERT INTO audit_event (owner_id, facility_id, action, week) "
+        "VALUES (%s, %s, %s, %s)",
+        (owner_id, facility_id, action, week),
+    )
+
+
 # ---------------------------------------------------------------------------
 # Reads
 # ---------------------------------------------------------------------------
@@ -935,7 +970,15 @@ def delete_all_owner_data(conn: Connection, owner_id: uuid.UUID) -> int:
     delete fails. Returns 0 for an owner with nothing stored — a clean no-op, not
     an error. It does NOT touch ``auth.users``: that row is Supabase's to delete
     (the web layer does so via the GoTrue admin API).
+
+    The owner's ``audit_event`` rows go too. They also cascade from the auth-user
+    delete, but this call is the belt-and-braces half: §6 [T2] says deleting an
+    account deletes *all* associated data, and ``owner_id`` is the personal link
+    that makes an audit row personal data. The trail loses some of its compliance
+    value by being erasable on request; the nurse's erasure right outranks it
+    (see docs/decisions/009-the-audit-trail-is-durable.md).
     """
+    conn.execute("DELETE FROM audit_event WHERE owner_id = %s", (owner_id,))
     cursor = conn.execute("DELETE FROM facility WHERE owner_id = %s", (owner_id,))
     return cursor.rowcount
 

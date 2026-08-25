@@ -218,6 +218,29 @@ def _log_traceback(error: BaseException) -> None:
     _capture_to_sentry(error)
 
 
+def report_swallowed(error: BaseException, note: str) -> None:
+    """Report an exception the app deliberately caught and did not re-raise (§7).
+
+    Bookkeeping that fails must not fail *silently* — but it must not become the
+    nurse's problem either. This gives a swallowed exception the same two sinks a
+    crash gets (decision 002): a structured ERROR line carrying the traceback and
+    the request id, and an explicit Sentry capture — needed because
+    ``LoggingIntegration`` is configured with ``event_level=None``, so an ERROR
+    line on its own raises no alert.
+    """
+    logging_config.logger.error(
+        note,
+        exc_info=error,
+        extra={
+            "event": "error",
+            "request_id": getattr(g, _REQUEST_ID_ATTR, "-"),
+            # Redacted for the same reason _log_traceback redacts.
+            "path": logging_config.redact_path(request.path) if request else "-",
+        },
+    )
+    _capture_to_sentry(error)
+
+
 def _capture_to_sentry(error: BaseException) -> None:
     """Forward a 500's exception to Sentry explicitly (§8 [T2]).
 

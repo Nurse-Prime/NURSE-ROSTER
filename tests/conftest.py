@@ -59,7 +59,12 @@ def dsn(_database: str) -> str:
     conn = psycopg.connect(_database, autocommit=True)
     # facility CASCADEs through department -> nurse/roster/roster_nurse/roster_cell
     # via FKs; truncating department too resets its identity so ids stay stable.
-    conn.execute("TRUNCATE TABLE facility, department RESTART IDENTITY CASCADE")
+    # audit_event is listed on its own: it holds no FK to facility (deliberately —
+    # decision 009), so nothing cascades to it and rows would otherwise leak
+    # between tests.
+    conn.execute(
+        "TRUNCATE TABLE facility, department, audit_event RESTART IDENTITY CASCADE"
+    )
     conn.close()
     return _database
 
