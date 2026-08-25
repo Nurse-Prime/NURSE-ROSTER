@@ -381,7 +381,9 @@ does not close this either — its widget fires on the roster and refusal pages,
 *past* the point where the 9 were lost.
 
 Recommendation, for a later decision: make `_audit` durable so the team → generate
-step is countable.
+step is countable. **Taken 2026-08-25** — see
+`docs/decisions/009-the-audit-trail-is-durable.md`. The risk above stands for the
+cohort already lost; from that date forward the step is countable.
 
 ---
 

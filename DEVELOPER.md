@@ -352,10 +352,15 @@ auth.users (Supabase Auth)
      └──────────────► roster        one generated week (unique per week_start)
                           ├───────► roster_nurse   weekly_hours, ending_streak
                           └───────► roster_cell    the grid: (nurse, day) → shift
+
+  audit_event         hangs off the OWNER, not the facility: who did what, when
 ```
 
 Everything cascades on delete: removing a facility removes its departments,
-their teams, and every stored week.
+their teams, and every stored week. `audit_event` is the exception — it holds no
+FK to `facility` on purpose, so a `facility.delete` event outlives the facility it
+names (decision 009); it cascades from `auth.users` instead, and
+`delete_all_owner_data` clears it explicitly.
 
 ### The tables
 
@@ -367,6 +372,7 @@ their teams, and every stored week.
 | `roster` | `(department_id, week_start)` unique | One row per generated week. |
 | `roster_nurse` | `(roster_id, nurse_name)` | Per-nurse summary. `ending_streak` is what next week reads as `carry_over`. |
 | `roster_cell` | `(roster_id, nurse_name, day_index)` | The grid. `shift` stores `ShiftState.value`. |
+| `audit_event` | `(owner_id, at desc)` indexed | Append-only trail: `action`, `facility_id`, `week`. Identifiers only. Feeds the activation funnel — decision 009. |
 
 ### Things worth knowing
 
