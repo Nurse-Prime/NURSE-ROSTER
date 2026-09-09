@@ -76,24 +76,45 @@ def test_tee_up_steers_a_due_nurse_to_rest_fri_sat() -> None:
 
 def test_tee_up_scales_with_team_size() -> None:
     """S17(i) fix (design 2026-09-09-rotation-fairness-design.md §4): teeing
-    up is a per-nurse sum now, not a single shared OR flag — a large team
-    where everyone is due (cold-start history) should see MORE than one
-    nurse rotated onto Fri+Sat rest, not always exactly one.
+    up is a per-nurse sum now, not a single shared OR flag.
+
+    The old mechanism was a single OR flag satisfied by ANY ONE due nurse,
+    paying zero marginal penalty for additional tee-ups. The new mechanism
+    is per-nurse, so the solver has independent incentive to tee up each due
+    nurse where constraints allow. This test discriminates the two by using
+    a mid-sized team where multiple due nurses can feasibly rest Fri+Sat,
+    and verifying that the solver tees up more than one (new behavior) rather
+    than stopping at one (old behavior).
     """
-    team = _team(5, 15)  # 20 nurses, cold start: weekend_off_history empty
+    # A 10-nurse team (3 RN + 7 EN) where everyone is due (cold start).
+    # This size is tight enough that H4 (floor 3) limits total presence,
+    # but roomy enough for multiple nurses to feasibly get Fri+Sat off.
+    # With the old single OR flag, once one nurse is placed Fri+Sat the
+    # penalty is paid and there's zero marginal incentive for a second.
+    # With the new per-nurse mechanism, each due nurse who doesn't rest
+    # Fri+Sat incurs a penalty, so the solver tries to place more.
+    team = _team(3, 7)
     result = solve_week(
         make_input(team),
         time_limit_s=_TIME_LIMIT_S,
         num_workers=_ONE_WORKER,
     )
     assert isinstance(result, RosterOutput)
+
     teed = [
         n.name
         for n in team
         if not result.grid[n.name][5].is_working
         and not result.grid[n.name][6].is_working
     ]
-    assert len(teed) > 1, f"expected more than one nurse teed up, got {teed}"
+
+    # In a 10-nurse cold-start team, the new per-nurse mechanism should
+    # place 2+ due nurses on Fri+Sat where the old single-flag code would
+    # place only 1.
+    assert len(teed) > 1, (
+        f"S17 per-nurse tee-up should place >1 due nurse on Fri+Sat, "
+        f"got {len(teed)}: {teed}"
+    )
 
 
 def test_completion_collapses_gracefully_when_sunday_needs_her() -> None:
