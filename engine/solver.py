@@ -922,6 +922,10 @@ def _extract_solution(
         srn_name,
         rn_names,
         prev_saturday_full=roster_input.prev_saturday_full,
+        sunday_cycle_weeks=roster_input.sunday_cycle_weeks,
+        weeks_since_full_sunday=roster_input.weeks_since_full_sunday,
+        weekend_off_cycle_weeks=roster_input.weekend_off_cycle_weeks,
+        weeks_since_weekend_off=roster_input.weeks_since_weekend_off,
     )
 
     return RosterOutput(

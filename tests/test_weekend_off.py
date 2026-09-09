@@ -216,6 +216,39 @@ def test_completion_collapses_gracefully_when_sunday_needs_her() -> None:
     assert result.grid["EN_1"][0].is_working, "coverage must win over S17"
 
 
+def test_overdue_weekend_off_warning_names_the_nurse() -> None:
+    """A nurse past this team's own weekend-off cadence is flagged by name
+    (design 2026-09-09-rotation-fairness-design.md §4)."""
+    result = solve_week(
+        make_input(
+            _team(3, 7),
+            weekend_off_cycle_weeks=3,
+            weeks_since_weekend_off={"EN_5": 6},
+        ),
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
+    )
+    assert isinstance(result, RosterOutput)
+    assert any(
+        "EN_5" in w and "hasn't had a weekend off" in w for w in result.warnings
+    ), result.warnings
+
+
+def test_no_overdue_weekend_off_warning_below_the_margin() -> None:
+    """A nurse only slightly behind cadence is not flagged."""
+    result = solve_week(
+        make_input(
+            _team(3, 7),
+            weekend_off_cycle_weeks=4,
+            weeks_since_weekend_off={"EN_5": 4},
+        ),
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
+    )
+    assert isinstance(result, RosterOutput)
+    assert not any("hasn't had a weekend off" in w for w in result.warnings)
+
+
 def test_unknown_names_in_weekend_inputs_are_rejected() -> None:
     """Both S17 seam inputs validate nurse names like every other seam input."""
     import pytest

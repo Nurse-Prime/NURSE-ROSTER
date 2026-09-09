@@ -15,6 +15,12 @@ _STANDARD_HALVES: int = 3
 # Working-day gap (from team average) that triggers a fairness flag.
 _FAIRNESS_THRESHOLD: float = 2.0
 
+# How far past a team's own derived cadence a nurse must be before she's
+# flagged overdue (design 2026-09-09-rotation-fairness-design.md §3) — a
+# proposed default; validate against real stored data and adjust if it
+# fires too eagerly or too rarely in practice.
+_OVERDUE_MARGIN: float = 1.5
+
 _DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 _BLOCK_NAMES: tuple[str, str] = ("morning", "afternoon")
 
@@ -83,6 +89,10 @@ def generate_warnings(
     rn_names: set[str],
     *,
     prev_saturday_full: dict[str, bool] | None = None,
+    sunday_cycle_weeks: int | None = None,
+    weeks_since_full_sunday: dict[str, int] | None = None,
+    weekend_off_cycle_weeks: int | None = None,
+    weeks_since_weekend_off: dict[str, int] | None = None,
 ) -> list[str]:
     """Produce human-readable advisory messages from a solved roster. See spec §7.
 
@@ -93,9 +103,10 @@ def generate_warnings(
 
     ``prev_saturday_full`` is the H9 seam input (spec H9 amendment): True per
     RN when the *previous* week's Saturday was a 7-7, needed to warn a seam
-    pair (previous Saturday full + this Sunday full) since that pairing is
-    not visible in this grid alone. Trailing and defaulted so existing
-    callers that have no prior week (or don't track it) need no change.
+    pair. The four ``sunday_cycle_weeks``/``weeks_since_*`` facts are the
+    self-calibrated overdue-rotation inputs (design 2026-09-09-rotation-
+    fairness-design.md §3-§4) — all trailing and defaulted so existing
+    callers need no change.
     """
     warnings: list[str] = []
     _warn_rn_less_blocks(warnings, coverage)
@@ -107,6 +118,12 @@ def generate_warnings(
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
     _warn_fairness(warnings, grid, srn_name)
+    _warn_overdue_sunday(
+        warnings, grid, srn_name, sunday_cycle_weeks, weeks_since_full_sunday or {}
+    )
+    _warn_overdue_weekend_off(
+        warnings, srn_name, weekend_off_cycle_weeks, weeks_since_weekend_off or {}
+    )
     return warnings
 
 
@@ -325,3 +342,67 @@ def _warn_short_blocks(
                     f"{_DAY_NAMES[d]} {block}: {cov.staff_count} staff — "
                     "below the legal staffing minimum (short-staffed mode)"
                 )
+
+
+def _warn_overdue_sunday(
+    warnings: list[str],
+    grid: dict[str, list[ShiftState]],
+    srn_name: str,
+    cycle_weeks: int | None,
+    weeks_since: dict[str, int],
+) -> None:
+    """Flag a nurse who has gone well past this team's own Sunday rotation
+    cadence without a full Sunday (design 2026-09-09-rotation-fairness-
+    design.md §3).
+
+    ``cycle_weeks`` is None when there's no basis to judge yet (cold start,
+    or no full Sundays ever observed) — nothing is flagged. A nurse getting
+    a full Sunday THIS week is never flagged even if she was overdue walking
+    in: ``weeks_since`` reflects prior weeks only, so her own grid is
+    checked directly to catch that reset.
+    """
+    if cycle_weeks is None:
+        return
+    threshold = cycle_weeks * _OVERDUE_MARGIN
+    for name in sorted(weeks_since):
+        if name == srn_name:
+            continue
+        schedule = grid.get(name)
+        if schedule is not None and schedule[0] == ShiftState.FULL:
+            continue  # she's getting one this week — no longer overdue
+        weeks = weeks_since[name]
+        if weeks > threshold:
+            warnings.append(
+                f"{name}: hasn't had a full Sunday in {weeks} weeks "
+                f"(expected roughly every {cycle_weeks})"
+            )
+
+
+def _warn_overdue_weekend_off(
+    warnings: list[str],
+    srn_name: str,
+    cycle_weeks: int | None,
+    weeks_since: dict[str, int],
+) -> None:
+    """Flag a nurse who has gone well past this team's own weekend-off
+    rotation cadence without a completed weekend off (design 2026-09-09-
+    rotation-fairness-design.md §4).
+
+    Same cadence/suppression rules as ``_warn_overdue_sunday``, but a
+    completed block can never be confirmed from THIS week's grid alone (it
+    needs next week's Sun+Mon too, per S17), so unlike the Sunday warning
+    there is no this-week reset check here — ``weeks_since`` is trusted as
+    computed.
+    """
+    if cycle_weeks is None:
+        return
+    threshold = cycle_weeks * _OVERDUE_MARGIN
+    for name in sorted(weeks_since):
+        if name == srn_name:
+            continue
+        weeks = weeks_since[name]
+        if weeks > threshold:
+            warnings.append(
+                f"{name}: hasn't had a weekend off in {weeks} weeks "
+                f"(expected roughly every {cycle_weeks})"
+            )

@@ -195,6 +195,14 @@ class RosterInput:
     # Completed weekend-offs per nurse in the lookback window — the S17 rotation
     # input (spec §1). Absent name = zero, the cold-start state (rotates freely).
     weekend_off_history: dict[str, int] = field(default_factory=dict)
+    # Self-calibrated overdue-rotation facts (design 2026-09-09-rotation-
+    # fairness-design.md §3-§4): derived from stored weeks, feeding only the
+    # two overdue warnings below — never the solve itself. None/empty are
+    # the documented cold-start states (no basis yet to judge "overdue").
+    sunday_cycle_weeks: int | None = None
+    weeks_since_full_sunday: dict[str, int] = field(default_factory=dict)
+    weekend_off_cycle_weeks: int | None = None
+    weeks_since_weekend_off: dict[str, int] = field(default_factory=dict)
     # Standing short-staffed declaration (rulings D2/D3, 2026-07-17): relaxes
     # H3/H4 into phase-A-minimized warned shortfalls. NEVER defaults on — the
     # facility opts in once, in settings, after reading the indirect-

@@ -101,3 +101,34 @@ def test_s16_cold_start_without_history_still_solves() -> None:
     """No stored weeks yet → no history → S16 is silent and the week solves."""
     result = solve_week(make_input(_POOL, week_start=WEEK_1))
     assert isinstance(result, RosterOutput)
+
+
+def test_overdue_sunday_warning_names_the_nurse() -> None:
+    """A nurse past this team's own Sunday cadence (with margin) is flagged
+    by name (design 2026-09-09-rotation-fairness-design.md §3)."""
+    result = solve_week(
+        make_input(
+            _POOL,
+            sunday_cycle_weeks=2,
+            weeks_since_full_sunday={"EN_3": 5},
+        )
+    )
+    assert isinstance(result, RosterOutput)
+    if result.grid["EN_3"][0] != ShiftState.FULL:
+        assert any(
+            "EN_3" in w and "hasn't had a full Sunday" in w for w in result.warnings
+        ), result.warnings
+
+
+def test_no_overdue_sunday_warning_below_the_margin() -> None:
+    """A nurse only slightly behind cadence (at, not past, the 1.5x margin)
+    is not flagged."""
+    result = solve_week(
+        make_input(
+            _POOL,
+            sunday_cycle_weeks=4,
+            weeks_since_full_sunday={"EN_3": 4},
+        )
+    )
+    assert isinstance(result, RosterOutput)
+    assert not any("hasn't had a full Sunday" in w for w in result.warnings)
