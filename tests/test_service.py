@@ -501,6 +501,92 @@ def test_sunday_history_drops_departed_nurses(
     assert seen["ri"].sunday_history == {"A": SundayHistory(fulls=1, halves=0)}
 
 
+def test_sunday_cycle_weeks_derived_from_observed_rate(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3 floor nurses, 1 full Sunday observed every week for 4 weeks ->
+    ceil(3 / 1.0) = 3 weeks expected per cycle (design 2026-09-09-rotation-
+    fairness-design.md §3)."""
+    for n in range(4):
+        store.save_roster(
+            conn,
+            trio_facility,
+            _output_with_sundays(
+                _week(n),
+                {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
+            ),
+        )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(
+            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
+        )
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(4))
+
+    assert seen["ri"].sunday_cycle_weeks == 3
+
+
+def test_weeks_since_full_sunday_flags_the_overdue_nurse(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A has a full Sunday every week (weeks_since = 1, the most recent
+    week); B and C never do across the 4-week read, so both get the
+    lower-bound estimate of len(recent) + 1 = 5."""
+    for n in range(4):
+        store.save_roster(
+            conn,
+            trio_facility,
+            _output_with_sundays(
+                _week(n),
+                {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
+            ),
+        )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(
+            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
+        )
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(4))
+
+    assert seen["ri"].weeks_since_full_sunday == {"A": 1, "B": 5, "C": 5}
+
+
+def test_never_rostered_nurse_not_flagged_as_overdue(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A nurse who has never been rostered has no basis to be judged overdue
+    (design §3) — she must not appear in weeks_since_full_sunday at all."""
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_sundays(
+            _week(0),
+            {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
+        ),
+    )
+    store.add_nurse(conn, trio_facility, Nurse("D", Rank.EN))
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(
+            ri.week_start, dict.fromkeys(("A", "B", "C", "D"), ShiftState.REST)
+        )
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(1))
+
+    assert "D" not in seen["ri"].weeks_since_full_sunday
+
+
 # ---------------------------------------------------------------------------
 # S17 weekend-off seam (spec §1: derived from stored weeks, never hand-entered)
 # ---------------------------------------------------------------------------
@@ -645,6 +731,73 @@ def test_end_to_end_weekend_off_forms_across_real_weeks(
         and not second.grid[n.name][1].is_working
     ]
     assert completed, "no nurse received a 4-day weekend off across the seam"
+
+
+def test_weekend_off_cycle_weeks_derived_from_observed_rate(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """3 floor nurses, 1 completed weekend-off observed across the only seam
+    pair -> ceil(3 / 1.0) = 3 weeks expected per cycle."""
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(0),
+            {"A": [_W, _W, _W, _W, _W, _R, _R], "B": [_W] * 7, "C": [_W] * 7},
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(1),
+            {"A": [_R, _R, _W, _W, _W, _W, _W], "B": [_W] * 7, "C": [_W] * 7},
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_grid(ri.week_start, {n: [_W] * 7 for n in ("A", "B", "C")})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(2))
+
+    assert seen["ri"].weekend_off_cycle_weeks == 3
+
+
+def test_weeks_since_weekend_off_flags_the_overdue_nurse(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A completed a weekend-off at the most recent seam pair (weeks_since =
+    1); B and C never did, so both get the lower-bound estimate of
+    checked + 1 = 2 (one seam pair examined)."""
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(0),
+            {"A": [_W, _W, _W, _W, _W, _R, _R], "B": [_W] * 7, "C": [_W] * 7},
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(1),
+            {"A": [_R, _R, _W, _W, _W, _W, _W], "B": [_W] * 7, "C": [_W] * 7},
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_grid(ri.week_start, {n: [_W] * 7 for n in ("A", "B", "C")})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(2))
+
+    assert seen["ri"].weeks_since_weekend_off == {"A": 1, "B": 2, "C": 2}
 
 
 # ---------------------------------------------------------------------------

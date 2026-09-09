@@ -12,6 +12,7 @@ live in the engine, persistence lives in :mod:`app.store`.
 """
 
 import datetime
+import math
 from dataclasses import dataclass
 
 from app import store
@@ -19,6 +20,7 @@ from engine import (
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
+    Rank,
     RosterInput,
     RosterOutput,
     ShiftState,
@@ -109,6 +111,10 @@ def generate_week(
         sunday_history=seam.sunday_history,
         prev_weekend_rest=seam.prev_weekend_rest,
         weekend_off_history=seam.weekend_off_history,
+        sunday_cycle_weeks=seam.sunday_cycle_weeks,
+        weeks_since_full_sunday=seam.weeks_since_full_sunday,
+        weekend_off_cycle_weeks=seam.weekend_off_cycle_weeks,
+        weeks_since_weekend_off=seam.weeks_since_weekend_off,
         allow_short_staffed=facility.short_staffed,
     )
 
@@ -130,6 +136,10 @@ class _SeamInputs:
     sunday_history: dict[str, SundayHistory]
     prev_weekend_rest: dict[str, bool]
     weekend_off_history: dict[str, int]
+    sunday_cycle_weeks: int | None
+    weeks_since_full_sunday: dict[str, int]
+    weekend_off_cycle_weeks: int | None
+    weeks_since_weekend_off: dict[str, int]
 
 
 def _seam_inputs_for(
@@ -178,6 +188,10 @@ def _seam_inputs_for(
             sunday_history={},
             prev_weekend_rest={},
             weekend_off_history={},
+            sunday_cycle_weeks=None,
+            weeks_since_full_sunday={},
+            weekend_off_cycle_weeks=None,
+            weeks_since_weekend_off={},
         )
     prior = recent[0]  # newest stored week — the seam week
     # Only an *immediately preceding* week makes the seam valid: the legal max run
@@ -221,12 +235,34 @@ def _seam_inputs_for(
         for name, states in prior.grid.items()
         if name in current and not states[5].is_working and not states[6].is_working
     }
+    floor_names = {n.name for n in department.nurses if n.rank != Rank.SRN}
+    ever_rostered = store.names_ever_rostered(conn, department.id)
+    avg_full = _avg_full_sundays_per_week(recent)
+    avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
     return _SeamInputs(
         carry_over=carry_over,
         prev_saturday_full=prev_saturday_full,
         sunday_history=_sunday_history_from(recent[:_SUNDAY_HISTORY_WEEKS], current),
         prev_weekend_rest=prev_weekend_rest,
         weekend_off_history=_weekend_off_history_from(recent, current),
+        sunday_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_full),
+        weeks_since_full_sunday={
+            name: weeks
+            for name in floor_names
+            if (weeks := _weeks_since_last_full_sunday(name, recent, ever_rostered))
+            is not None
+        },
+        weekend_off_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_weekend),
+        weeks_since_weekend_off={
+            name: weeks
+            for name in floor_names
+            if (
+                weeks := _weeks_since_last_weekend_off(
+                    name, recent, current, ever_rostered
+                )
+            )
+            is not None
+        },
     )
 
 
@@ -281,6 +317,118 @@ def _weekend_off_history_from(
             ):
                 counts[name] = counts.get(name, 0) + 1
     return counts
+
+
+def _expected_cycle_weeks(
+    floor_nurse_count: int, avg_per_week: float | None
+) -> int | None:
+    """How many weeks it should take, at this team's own observed rate, for
+    every floor nurse to get one turn (design 2026-09-09-rotation-fairness-
+    design.md §3-§4 — the S13/S14-style self-calibrated target, shared by
+    both Sunday and weekend-off). None when there's no observed rate to
+    derive from (cold start, or a rate of exactly zero)."""
+    if not avg_per_week:
+        return None
+    return math.ceil(floor_nurse_count / avg_per_week)
+
+
+def _avg_full_sundays_per_week(recent: list[store.StoredRoster]) -> float | None:
+    """Mean full-Sunday count per week across ``recent`` (up to
+    ``_WEEKEND_OFF_WEEKS`` stored weeks — a wider read than S16's own 4-week
+    ranking window, for a more stable average). None when there is no stored
+    week to measure from."""
+    if not recent:
+        return None
+    total = sum(
+        1
+        for week in recent
+        for schedule in week.grid.values()
+        if schedule[0] == ShiftState.FULL
+    )
+    return total / len(recent)
+
+
+def _weeks_since_last_full_sunday(
+    name: str, recent: list[store.StoredRoster], ever_rostered: set[str]
+) -> int | None:
+    """Weeks since ``name``'s most recent full Sunday, or None to suppress
+    the warning (she's never been rostered — too new to judge as overdue).
+
+    ``recent`` is newest-first. A nurse rostered before but with no full
+    Sunday anywhere in the read window returns a lower-bound estimate
+    (``len(recent) + 1``) rather than claiming false precision beyond what
+    was actually read.
+    """
+    if name not in ever_rostered:
+        return None
+    for i, week in enumerate(recent):
+        schedule = week.grid.get(name)
+        if schedule is not None and schedule[0] == ShiftState.FULL:
+            return i + 1
+    return len(recent) + 1
+
+
+def _avg_weekend_off_completions_per_week(
+    recent: list[store.StoredRoster], current: set[str]
+) -> float | None:
+    """Mean completed weekend-offs per week, across the same seam pairs
+    ``_weekend_off_history_from`` already checks. None when fewer than two
+    stored weeks exist to form even one seam pair."""
+    pairs = [
+        (later, earlier)
+        for later, earlier in zip(recent, recent[1:])
+        if earlier.week_start == later.week_start - datetime.timedelta(days=7)
+    ]
+    if not pairs:
+        return None
+    total = sum(
+        1
+        for later, earlier in pairs
+        for name, states in earlier.grid.items()
+        if name in current
+        and name in later.grid
+        and not states[5].is_working
+        and not states[6].is_working
+        and not later.grid[name][0].is_working
+        and not later.grid[name][1].is_working
+    )
+    return total / len(pairs)
+
+
+def _weeks_since_last_weekend_off(
+    name: str,
+    recent: list[store.StoredRoster],
+    current: set[str],
+    ever_rostered: set[str],
+) -> int | None:
+    """Weeks since ``name``'s most recently COMPLETED weekend-off, or None to
+    suppress the warning (never rostered). Scans the same adjacent seam
+    pairs as ``_weekend_off_history_from``, newest first, tolerating the
+    same gaps. A nurse rostered before but with no completion in the window
+    returns a lower-bound estimate (``checked + 1``, where ``checked`` is
+    the number of seam pairs actually examined), same reasoning as
+    ``_weeks_since_last_full_sunday``.
+    """
+    if name not in ever_rostered:
+        return None
+    checked = 0
+    for later, earlier in zip(recent, recent[1:]):
+        if earlier.week_start != later.week_start - datetime.timedelta(days=7):
+            continue
+        states = earlier.grid.get(name)
+        later_states = later.grid.get(name)
+        if (
+            name in current
+            and states is not None
+            and later_states is not None
+            and not states[5].is_working
+            and not states[6].is_working
+            and not later_states[0].is_working
+            and not later_states[1].is_working
+        ):
+            return checked + 1
+        checked += 1
+    return checked + 1
 
 
 def _ensure_week_free(
