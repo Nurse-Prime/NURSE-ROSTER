@@ -152,6 +152,19 @@ def solve_week(
     # polishes the arrangement. Structural, not weighted, so "only when
     # forced" holds no matter when a slow host stops the search — the same
     # decay-proofing that hardened H8/H9 and split S1+S2 before it.
+    #
+    # The S17(ii) completion indicators are built first so phase A can tie-break on
+    # them and phase B can weight the very same expressions (regression fix
+    # 2026-09-09, design 2026-09-09-rotation-fairness-design.md §4). Empty on
+    # any week where no due nurse is teed up — most weeks — so the tie-break
+    # below then adds nothing at all.
+    completion_misses = objective.s17_completion_misses(
+        model,
+        shift_vars,
+        nurses,
+        roster_input.prev_weekend_rest,
+        roster_input.weekend_off_history,
+    )
     arrangement = objective.arrangement_terms(
         model,
         shift_vars,
@@ -159,6 +172,7 @@ def solve_week(
         roster_input.sunday_history,
         roster_input.prev_weekend_rest,
         roster_input.weekend_off_history,
+        completion_misses,
     )
     splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
@@ -246,7 +260,28 @@ def solve_week(
     # --- Phase A: RN pair count only — the pre-exemption objective, verbatim.
     # Measured ~0.1s single-worker at real ward size, so half the budget is
     # generous; the remainder goes to phase B.
-    model.minimize(pairs_expr)
+    #
+    # S17(ii) TIE-BREAK (regression fix 2026-09-09): pair-minimal rosters are
+    # plentiful — phase A's optimum is 0 pairs on almost every week — and which
+    # one it hands phase B as a warm start was arbitrary. That made the S17
+    # completion facet, a 60-point term, decay under the time limit: phase B
+    # never closes its optimality gap on a real ward, so a term that small is
+    # below the noise floor and "completion outweighs tee-up" (spec S17) held
+    # only by luck. Breaking phase A's tie toward closing teed-up weekend-off
+    # blocks makes the warm start already carry them, and phase B then keeps
+    # them unless the full objective genuinely pays to break one. No tier is
+    # inverted: phase B's weights are untouched, so S13/S14 still outrank S17
+    # and the rule still collapses gracefully. The scale keeps pairs strictly
+    # dominant — one pair costs more than every completion miss combined — and
+    # the whole tie-break vanishes (no vars, same objective, same trajectory)
+    # on the ordinary week where no due nurse is teed up.
+    if completion_misses:
+        model.minimize(
+            pairs_expr * (len(completion_misses) + 1)
+            + cp_model.LinearExpr.sum(completion_misses)
+        )
+    else:
+        model.minimize(pairs_expr)
     solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
     status_a = solver_a.solve(model)
 
@@ -268,7 +303,9 @@ def solve_week(
     # A0) and the RN-pair count locked so each can improve but never regress,
     # warm-started from phase A's roster so the first incumbent already has
     # the fewest possible of both. Stopping early costs polish only.
-    model.add(pairs_expr <= round(solver_a.objective_value))
+    # Read the pair count off the solution, not off the objective value: with
+    # the S17 tie-break above, phase A's objective is no longer the count.
+    model.add(pairs_expr <= round(solver_a.value(pairs_expr)))
     for n_idx in range(len(nurses)):
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():

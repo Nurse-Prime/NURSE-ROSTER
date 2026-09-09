@@ -111,6 +111,43 @@ def test_completion_gives_sun_mon_off_after_a_teed_up_week() -> None:
     assert not result.grid["EN_1"][1].is_working, "EN_1 should rest Monday"
 
 
+def test_completion_survives_aggregate_tee_up_pressure() -> None:
+    """S17(ii) beats S17(i) however many nurses are due (spec S17, 2026-09-09).
+
+    The single-fixture completion test above uses a 10-nurse ward. This one
+    pins the ordering where it is actually under strain: 20 nurses at cold
+    start, so all 20 are due and facet (i) puts 19 independent tee-up terms
+    against EN_12's one completion term — an aggregate that dwarfs it several
+    times over. "Completion outweighs tee-up" must not be a weight ratio that
+    a bigger team can overrun, so EN_12 still closes her block, and the ward
+    still tees up several fresh ones alongside it.
+
+    Regression guard: the per-nurse tee-up sum (2026-09-09) made the S17
+    completion facet decay under the time limit — a 60-point term is below the
+    noise floor of a phase B that never closes its optimality gap. The fix is
+    structural (phase A breaks its tie toward closed blocks; see
+    engine/solver.py), which is why this holds at 20 nurses and not only at 10.
+    """
+    team = _team(4, 16)
+    result = solve_week(
+        make_input(team, prev_weekend_rest={"EN_12": True}),
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
+    )
+    assert isinstance(result, RosterOutput)
+    assert not result.grid["EN_12"][0].is_working, "EN_12 should rest Sunday"
+    assert not result.grid["EN_12"][1].is_working, "EN_12 should rest Monday"
+
+    # And the tee-up facet is still doing its job alongside the completion.
+    teed = [
+        n.name
+        for n in team
+        if not result.grid[n.name][5].is_working
+        and not result.grid[n.name][6].is_working
+    ]
+    assert len(teed) > 1, f"tee-up should still scale on a 20-nurse ward, got {teed}"
+
+
 def test_tee_up_steers_a_due_nurse_to_rest_fri_sat() -> None:
     """S17(i): each week, some nurse whose turn it is ends the week Fri+Sat off.
 
