@@ -307,13 +307,14 @@ def _s17_weekend_off(
     Fri+Sat of one week continued by the standard two on Sun+Mon of the next.
     "Due" nurses are those with the fewest completed weekend-offs in the
     lookback (absent name = zero, so cold start makes everyone due). Facet (i)
-    tee-up: penalise once when NO due nurse ends this week resting Fri+Sat —
-    an OR, so steering one nurse satisfies it and the rule never pushes the
-    whole team to the weekend. Facet (ii) completion: for each due nurse whose
-    stored prior week ended Fri+Sat off, penalise (heavier) if her Sun+Mon do
-    not close the block — breaking a teed-up block wastes last week's
-    steering. REST is forced on pinned/leave days by H1+H2, so days off for
-    any reason count toward a block, exactly as the spec rules.
+    tee-up: penalise, per due nurse, when she does NOT end this week resting
+    Fri+Sat — a per-nurse sum, mirroring facet (ii), so the solver can tee up
+    as many due nurses as S13's even-presence penalty allows
+    (design 2026-09-09-rotation-fairness-design.md §4). Facet (ii) completion:
+    for each due nurse whose stored prior week ended Fri+Sat off, penalise
+    (heavier) if her Sun+Mon do not close the block — breaking a teed-up block
+    wastes last week's steering. REST is forced on pinned/leave days by H1+H2,
+    so days off for any reason count toward a block, exactly as the spec rules.
     """
     if len(nurses) < 2:
         return []  # a solo ward cannot rotate weekends; coverage owns her days
@@ -325,17 +326,21 @@ def _s17_weekend_off(
     fri, sat, sun, mon = 5, 6, 0, 1
     terms: list[cp_model.LinearExprT] = []
 
-    # (i) tee-up: end_i may be 1 only when nurse i genuinely rests Fri AND Sat,
-    # and the miss indicator is forced up only when every due end_i is 0.
-    ends: list[cp_model.IntVar] = []
+    # (i) tee-up: each due nurse gets her own miss term, mirroring facet (ii)
+    # below — no shared "any one" flag, so the solver can tee up as many due
+    # nurses as the week can actually afford. S13's even-presence penalty is
+    # the sole counterweight (design 2026-09-09-rotation-fairness-design.md
+    # §4): a weekend-off moves WHERE a nurse's already-fixed rest days land,
+    # never adds rest, so clustering — not headcount — is the only real
+    # cost, and S13 already prices exactly that, self-calibrated to this
+    # team's own numbers. No target percentage is computed anywhere.
     for i in sorted(due):
-        end = model.new_bool_var(f"s17_end_n{i}")
+        end = model.new_bool_var(f"s17_tee_end_n{i}")
         model.add(end <= shift_vars[i][fri][ShiftState.REST])
         model.add(end <= shift_vars[i][sat][ShiftState.REST])
-        ends.append(end)
-    tee_miss = model.new_bool_var("s17_tee_miss")
-    model.add(tee_miss >= 1 - cp_model.LinearExpr.sum(ends))
-    terms.append(_W_S17_TEE * tee_miss)
+        tee_miss = model.new_bool_var(f"s17_tee_miss_n{i}")
+        model.add(tee_miss >= 1 - end)
+        terms.append(_W_S17_TEE * tee_miss)
 
     # (ii) completion: miss_i is forced up when either Sun or Mon is worked.
     for i, nurse in enumerate(nurses):

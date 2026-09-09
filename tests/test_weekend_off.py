@@ -74,6 +74,28 @@ def test_tee_up_steers_a_due_nurse_to_rest_fri_sat() -> None:
     assert teed, "no due nurse ends the week resting Fri+Sat"
 
 
+def test_tee_up_scales_with_team_size() -> None:
+    """S17(i) fix (design 2026-09-09-rotation-fairness-design.md §4): teeing
+    up is a per-nurse sum now, not a single shared OR flag — a large team
+    where everyone is due (cold-start history) should see MORE than one
+    nurse rotated onto Fri+Sat rest, not always exactly one.
+    """
+    team = _team(5, 15)  # 20 nurses, cold start: weekend_off_history empty
+    result = solve_week(
+        make_input(team),
+        time_limit_s=_TIME_LIMIT_S,
+        num_workers=_ONE_WORKER,
+    )
+    assert isinstance(result, RosterOutput)
+    teed = [
+        n.name
+        for n in team
+        if not result.grid[n.name][5].is_working
+        and not result.grid[n.name][6].is_working
+    ]
+    assert len(teed) > 1, f"expected more than one nurse teed up, got {teed}"
+
+
 def test_completion_collapses_gracefully_when_sunday_needs_her() -> None:
     """S17 is soft: coverage wins and the week still solves (spec S17 collapse).
 
