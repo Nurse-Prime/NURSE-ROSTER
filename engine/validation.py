@@ -116,6 +116,38 @@ def validate_input(roster_input: RosterInput) -> None:
         elif count < 0:
             problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
 
+    for name in roster_input.weeks_since_full_sunday:
+        if name not in name_set:
+            problems.append(
+                f"Weeks-since-full-Sunday for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+
+    for name in roster_input.weeks_since_weekend_off:
+        if name not in name_set:
+            problems.append(
+                f"Weeks-since-weekend-off for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+
+    if (
+        roster_input.sunday_cycle_weeks is not None
+        and roster_input.sunday_cycle_weeks < 1
+    ):
+        problems.append(
+            "sunday_cycle_weeks must be at least 1; got "
+            f"{roster_input.sunday_cycle_weeks}."
+        )
+
+    if (
+        roster_input.weekend_off_cycle_weeks is not None
+        and roster_input.weekend_off_cycle_weeks < 1
+    ):
+        problems.append(
+            "weekend_off_cycle_weeks must be at least 1; got "
+            f"{roster_input.weekend_off_cycle_weeks}."
+        )
+
     problems.extend(_limits_problems(roster_input.limits))
 
     if problems:

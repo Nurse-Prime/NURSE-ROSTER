@@ -58,8 +58,8 @@ def test_s17_tee_up_is_per_nurse_sum_not_single_flag() -> None:
     """
     team = _team(3, 4)  # 7 nurses
     # Everyone at 0 history (cold start) → all 7 are "due" (tied at fewest)
-    weekend_off_history = {}  # Empty: all tied at zero
-    prev_weekend_rest = {}  # Empty: facet (ii) contributes zero terms
+    weekend_off_history: dict[str, int] = {}  # Empty: all tied at zero
+    prev_weekend_rest: dict[str, bool] = {}  # Empty: facet (ii) → zero terms
 
     model = cp_model.CpModel()
     # Construct minimal shift_vars: [nurse_idx][day_idx][ShiftState] = BoolVar
@@ -116,7 +116,8 @@ def test_completion_survives_aggregate_tee_up_pressure() -> None:
 
     The single-fixture completion test above uses a 10-nurse ward. This one
     pins the ordering where it is actually under strain: 20 nurses at cold
-    start, so all 20 are due and facet (i) puts 19 independent tee-up terms
+    start, so all 20 are due and facet (i) puts 20 independent tee-up terms
+    (EN_12 gets one of her own — nothing excludes the completing nurse)
     against EN_12's one completion term — an aggregate that dwarfs it several
     times over. "Completion outweighs tee-up" must not be a weight ratio that
     a bigger team can overrun, so EN_12 still closes her block, and the ward
@@ -294,3 +295,27 @@ def test_unknown_names_in_weekend_inputs_are_rejected() -> None:
         solve_week(make_input(_team(2, 3), prev_weekend_rest={"Ghost": True}))
     with pytest.raises(InvalidRosterInput, match="Ghost"):
         solve_week(make_input(_team(2, 3), weekend_off_history={"Ghost": 2}))
+
+
+def test_unknown_names_in_overdue_weekend_inputs_are_rejected() -> None:
+    """The overdue-rotation inputs validate names like every other seam input.
+
+    They reach the engine as facts derived from stored weeks, so a name that
+    no longer matches the team is a real bug (a rename that missed a path) —
+    it must surface, not be silently ignored into a warning that never fires.
+    """
+    import pytest
+
+    with pytest.raises(InvalidRosterInput, match="Ghost"):
+        solve_week(make_input(_team(2, 3), weeks_since_weekend_off={"Ghost": 3}))
+
+
+def test_nonsensical_weekend_off_cycle_is_rejected() -> None:
+    """A cycle length below 1 week is meaningless — caught as malformed input,
+    not silently used as a warning threshold."""
+    import pytest
+
+    with pytest.raises(InvalidRosterInput, match="weekend_off_cycle_weeks"):
+        solve_week(make_input(_team(2, 3), weekend_off_cycle_weeks=0))
+    with pytest.raises(InvalidRosterInput, match="weekend_off_cycle_weeks"):
+        solve_week(make_input(_team(2, 3), weekend_off_cycle_weeks=-2))

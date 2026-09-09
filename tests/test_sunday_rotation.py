@@ -12,6 +12,8 @@ A small 8-nurse pool keeps solves fast; rotation logic is size-independent.
 
 import datetime
 
+import pytest
+
 from engine.model import (
     Nurse,
     Rank,
@@ -20,6 +22,7 @@ from engine.model import (
     SundayHistory,
 )
 from engine.solver import solve_week
+from engine.validation import InvalidRosterInput
 from tests.conftest import make_input
 
 _POOL = [
@@ -132,3 +135,19 @@ def test_no_overdue_sunday_warning_below_the_margin() -> None:
     )
     assert isinstance(result, RosterOutput)
     assert not any("hasn't had a full Sunday" in w for w in result.warnings)
+
+
+def test_unknown_names_in_overdue_sunday_inputs_are_rejected() -> None:
+    """The overdue-Sunday input validates names like every other seam input —
+    a stale name is a real bug, not a warning that quietly never fires."""
+    with pytest.raises(InvalidRosterInput, match="Ghost"):
+        solve_week(make_input(_POOL, weeks_since_full_sunday={"Ghost": 3}))
+
+
+def test_nonsensical_sunday_cycle_is_rejected() -> None:
+    """A cycle length below 1 week is meaningless — caught as malformed input,
+    not silently used as a warning threshold."""
+    with pytest.raises(InvalidRosterInput, match="sunday_cycle_weeks"):
+        solve_week(make_input(_POOL, sunday_cycle_weeks=0))
+    with pytest.raises(InvalidRosterInput, match="sunday_cycle_weeks"):
+        solve_week(make_input(_POOL, sunday_cycle_weeks=-3))
