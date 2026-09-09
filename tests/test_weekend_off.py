@@ -11,7 +11,11 @@ stored weeks has its own tests in tests/test_service.py. Solves run
 single-worker so CP-SAT is deterministic (fixed default seed).
 """
 
-from engine.model import Nurse, Rank, RosterOutput
+from ortools.sat.python import cp_model
+
+from engine import objective
+from engine.constraints import SCHED_STATES
+from engine.model import NUM_DAYS, Nurse, Rank, RosterOutput
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput
 from tests.conftest import make_input
@@ -32,6 +36,61 @@ def _team(rns: int, ens: int) -> list[Nurse]:
     return [Nurse(f"RN_{i}", Rank.RN) for i in range(1, rns + 1)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, ens + 1)
     ]
+
+
+def test_s17_tee_up_is_per_nurse_sum_not_single_flag() -> None:
+    """S17(i) structural proof (design 2026-09-09-rotation-fairness-design.md §4):
+    tee-up mechanism is a per-nurse sum, not a single shared OR flag.
+
+    This test directly inspects the objective function terms returned by
+    _s17_weekend_off to prove the structural fix, independent of what a
+    solver's overall optimization produces.
+
+    Key insight: with prev_weekend_rest={} (empty), facet (ii) completion
+    contributes zero terms — so every term in the returned list comes from
+    facet (i) alone. This isolates the tee-up mechanism for direct testing.
+
+    OLD (pre-fix) mechanism: single shared tee_miss flag → len(terms) == 1
+    regardless of how many nurses are due.
+
+    NEW mechanism: per-nurse tee_miss_n{i} for each due nurse → len(terms) ==
+    num_due_nurses, directly proving the per-nurse-sum structure.
+    """
+    team = _team(3, 4)  # 7 nurses
+    # Everyone at 0 history (cold start) → all 7 are "due" (tied at fewest)
+    weekend_off_history = {}  # Empty: all tied at zero
+    prev_weekend_rest = {}  # Empty: facet (ii) contributes zero terms
+
+    model = cp_model.CpModel()
+    # Construct minimal shift_vars: [nurse_idx][day_idx][ShiftState] = BoolVar
+    shift_vars = [
+        [
+            {
+                state: model.new_bool_var(f"x_n{n}_d{d}_{state.value}")
+                for state in SCHED_STATES
+            }
+            for d in range(NUM_DAYS)
+        ]
+        for n in range(len(team))
+    ]
+
+    # Call _s17_weekend_off directly; it returns only the objective terms it constructs
+    terms = objective._s17_weekend_off(
+        model,
+        shift_vars,
+        team,
+        prev_weekend_rest,
+        weekend_off_history,
+    )
+
+    # NEW mechanism (per-nurse): 7 due nurses → 7 independent penalty terms
+    # OLD mechanism (single flag): would produce exactly 1 term regardless
+    assert len(terms) == len(team), (
+        f"S17 tee-up should construct one penalty term per due nurse. "
+        f"Expected {len(team)} terms (all nurses due at cold start), "
+        f"got {len(terms)}. This proves the mechanism is per-nurse-sum, "
+        f"not a single shared flag."
+    )
 
 
 def test_completion_gives_sun_mon_off_after_a_teed_up_week() -> None:
