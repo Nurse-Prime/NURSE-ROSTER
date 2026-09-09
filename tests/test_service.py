@@ -559,6 +559,57 @@ def test_weeks_since_full_sunday_flags_the_overdue_nurse(
     assert seen["ri"].weeks_since_full_sunday == {"A": 1, "B": 5, "C": 5}
 
 
+def test_mid_run_joiner_is_not_reported_as_absurdly_overdue(
+    conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A nurse rostered once is "1 week without a full Sunday", not 11.
+
+    The estimate for a nurse with no full Sunday in the read window is bounded
+    by the weeks she actually APPEARS in, not the raw window length. Before
+    this fix a transfer-in who joined last week was reported as overdue by the
+    whole lookback (up to 27 weeks), which is a false alarm about a tenure she
+    never had. B, who really has been here all ten weeks, still reads 11.
+    """
+    for n in range(9):
+        store.save_roster(
+            conn,
+            trio_facility,
+            _output_with_sundays(
+                _week(n),
+                {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
+            ),
+        )
+    store.add_nurse(conn, trio_facility, Nurse("D", Rank.EN))
+    # D's one and only appearance: the newest stored week, with no full Sunday.
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_sundays(
+            _week(9),
+            {
+                "A": ShiftState.FULL,
+                "B": ShiftState.REST,
+                "C": ShiftState.REST,
+                "D": ShiftState.REST,
+            },
+        ),
+    )
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        seen["ri"] = ri
+        return _output_with_sundays(
+            ri.week_start, dict.fromkeys(("A", "B", "C", "D"), ShiftState.REST)
+        )
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+    service.generate_week(conn, trio_facility, _week(10))
+
+    weeks_since = seen["ri"].weeks_since_full_sunday
+    assert weeks_since["D"] == 2  # one appearance + 1, not len(recent) + 1 = 11
+    assert weeks_since["B"] == 11  # a genuinely long-tenured nurse is unchanged
+
+
 def test_never_rostered_nurse_not_flagged_as_overdue(
     conn: store.Connection, trio_facility: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -20,6 +20,7 @@ from engine import (
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
+    Nurse,
     Rank,
     RosterInput,
     RosterOutput,
@@ -142,6 +143,21 @@ class _SeamInputs:
     weeks_since_weekend_off: dict[str, int]
 
 
+@dataclass(frozen=True)
+class CadenceFacts:
+    """The four self-calibrated overdue-rotation facts for one week (design
+    2026-09-09-rotation-fairness-design.md §3-§4) — shared by generation
+    time (_seam_inputs_for) and view-time re-derivation
+    (web.views._week_warnings), so a stored week's warnings can never
+    disagree with what generation would have computed.
+    """
+
+    sunday_cycle_weeks: int | None
+    weeks_since_full_sunday: dict[str, int]
+    weekend_off_cycle_weeks: int | None
+    weeks_since_weekend_off: dict[str, int]
+
+
 def _seam_inputs_for(
     conn: store.Connection,
     department: store.StoredDepartment,
@@ -237,32 +253,19 @@ def _seam_inputs_for(
     }
     floor_names = {n.name for n in department.nurses if n.rank != Rank.SRN}
     ever_rostered = store.names_ever_rostered(conn, department.id)
-    avg_full = _avg_full_sundays_per_week(recent)
-    avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
+    # One computation, shared with the view-time path (cadence_facts_for), so a
+    # stored week's warnings can never disagree with what generation produced.
+    cadence = _cadence_facts(floor_names, current, recent, ever_rostered)
     return _SeamInputs(
         carry_over=carry_over,
         prev_saturday_full=prev_saturday_full,
         sunday_history=_sunday_history_from(recent[:_SUNDAY_HISTORY_WEEKS], current),
         prev_weekend_rest=prev_weekend_rest,
         weekend_off_history=_weekend_off_history_from(recent, current),
-        sunday_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_full),
-        weeks_since_full_sunday={
-            name: weeks
-            for name in floor_names
-            if (weeks := _weeks_since_last_full_sunday(name, recent, ever_rostered))
-            is not None
-        },
-        weekend_off_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_weekend),
-        weeks_since_weekend_off={
-            name: weeks
-            for name in floor_names
-            if (
-                weeks := _weeks_since_last_weekend_off(
-                    name, recent, current, ever_rostered
-                )
-            )
-            is not None
-        },
+        sunday_cycle_weeks=cadence.sunday_cycle_weeks,
+        weeks_since_full_sunday=cadence.weeks_since_full_sunday,
+        weekend_off_cycle_weeks=cadence.weekend_off_cycle_weeks,
+        weeks_since_weekend_off=cadence.weeks_since_weekend_off,
     )
 
 
@@ -319,6 +322,39 @@ def _weekend_off_history_from(
     return counts
 
 
+def _cadence_facts(
+    floor_names: set[str],
+    current: set[str],
+    recent: list[store.StoredRoster],
+    ever_rostered: set[str],
+) -> CadenceFacts:
+    """Pure computation shared by generation time (_seam_inputs_for) and
+    view time (cadence_facts_for) — see design 2026-09-09-rotation-fairness-
+    design.md §3-§4."""
+    avg_full = _avg_full_sundays_per_week(recent)
+    avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
+    return CadenceFacts(
+        sunday_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_full),
+        weeks_since_full_sunday={
+            name: weeks
+            for name in floor_names
+            if (weeks := _weeks_since_last_full_sunday(name, recent, ever_rostered))
+            is not None
+        },
+        weekend_off_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_weekend),
+        weeks_since_weekend_off={
+            name: weeks
+            for name in floor_names
+            if (
+                weeks := _weeks_since_last_weekend_off(
+                    name, recent, current, ever_rostered
+                )
+            )
+            is not None
+        },
+    )
+
+
 def _expected_cycle_weeks(
     floor_nurse_count: int, avg_per_week: float | None
 ) -> int | None:
@@ -356,16 +392,23 @@ def _weeks_since_last_full_sunday(
 
     ``recent`` is newest-first. A nurse rostered before but with no full
     Sunday anywhere in the read window returns a lower-bound estimate
-    (``len(recent) + 1``) rather than claiming false precision beyond what
-    was actually read.
+    bounded by how many of the read weeks she actually appears in — not the
+    raw window length, which would wildly overstate a recent transfer-in's
+    tenure (design 2026-09-09-rotation-fairness-design.md §3; regression
+    found in final review — a nurse who joined one week ago was reported as
+    27 weeks overdue on a 26-week read).
     """
     if name not in ever_rostered:
         return None
+    appearances = 0
     for i, week in enumerate(recent):
         schedule = week.grid.get(name)
-        if schedule is not None and schedule[0] == ShiftState.FULL:
+        if schedule is None:
+            continue
+        appearances += 1
+        if schedule[0] == ShiftState.FULL:
             return i + 1
-    return len(recent) + 1
+    return appearances + 1
 
 
 def _avg_weekend_off_completions_per_week(
@@ -405,9 +448,10 @@ def _weeks_since_last_weekend_off(
     suppress the warning (never rostered). Scans the same adjacent seam
     pairs as ``_weekend_off_history_from``, newest first, tolerating the
     same gaps. A nurse rostered before but with no completion in the window
-    returns a lower-bound estimate (``checked + 1``, where ``checked`` is
-    the number of seam pairs actually examined), same reasoning as
-    ``_weeks_since_last_full_sunday``.
+    returns a lower-bound estimate bounded by how many seam pairs she
+    actually appears in on both sides — not every pair examined regardless
+    of her presence (same fix as ``_weeks_since_last_full_sunday``, same
+    reasoning).
     """
     if name not in ever_rostered:
         return None
@@ -417,18 +461,40 @@ def _weeks_since_last_weekend_off(
             continue
         states = earlier.grid.get(name)
         later_states = later.grid.get(name)
+        if states is None or later_states is None:
+            continue  # she wasn't on the roster for this pair — doesn't count
+        checked += 1
         if (
-            name in current
-            and states is not None
-            and later_states is not None
-            and not states[5].is_working
+            not states[5].is_working
             and not states[6].is_working
             and not later_states[0].is_working
             and not later_states[1].is_working
         ):
-            return checked + 1
-        checked += 1
+            return checked
     return checked + 1
+
+
+def cadence_facts_for(
+    conn: store.Connection,
+    department_id: int,
+    nurses: list[Nurse],
+    week_start: datetime.date,
+) -> CadenceFacts:
+    """The overdue-rotation facts for ``week_start``, derived from stored
+    weeks strictly before it (design 2026-09-09-rotation-fairness-design.md
+    §3-§4). Read-only view-time entry point for web.views._week_warnings —
+    mirrors _prev_saturday_full_for's role for the H9 seam flag. ``nurses``
+    comes from the caller's already-resolved team (the same list
+    _week_warnings already has via its ResolvedUnit), so this needs no
+    extra department lookup.
+    """
+    current = {n.name for n in nurses}
+    floor_names = {n.name for n in nurses if n.rank != Rank.SRN}
+    recent = store.load_recent_rosters_before(
+        conn, department_id, week_start, _WEEKEND_OFF_WEEKS
+    )
+    ever_rostered = store.names_ever_rostered(conn, department_id)
+    return _cadence_facts(floor_names, current, recent, ever_rostered)
 
 
 def _ensure_week_free(

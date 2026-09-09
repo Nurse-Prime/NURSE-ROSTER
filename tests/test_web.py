@@ -398,6 +398,116 @@ def test_prev_saturday_full_for_reads_prior_week(db: str) -> None:
     assert expected  # sanity: the fixture's team actually produced grid data
 
 
+def _sunday_week(
+    week_start: datetime.date, sundays: dict[str, ShiftState]
+) -> RosterOutput:
+    """A canned stored week whose Sunday column is chosen exactly.
+
+    Mon–Thu are worked halves and Fri+Sat rest, so the only fact these weeks
+    carry is who took Sunday — the input the overdue-rotation cadence reads.
+    """
+    return RosterOutput(
+        week_start=week_start,
+        grid={
+            name: [state] + [ShiftState.PM] * 4 + [ShiftState.REST] * 2
+            for name, state in sundays.items()
+        },
+        weekly_hours=dict.fromkeys(sundays, 40),
+        ending_streak=dict.fromkeys(sundays, 0),
+        coverage=[],
+        warnings=[],
+    )
+
+
+_CADENCE_TEAM = [Nurse("A", Rank.RN), Nurse("B", Rank.EN), Nurse("C", Rank.EN)]
+# A takes every full Sunday; B and C never do.
+_CADENCE_SUNDAYS = {
+    "A": ShiftState.FULL,
+    "B": ShiftState.REST,
+    "C": ShiftState.REST,
+}
+
+
+def _seed_cadence_facility(conn: store.Connection, weeks: int) -> int:
+    """A second facility with ``weeks`` stored weeks of lopsided Sunday duty.
+
+    Returns its department id. The seeded ``Aranos`` fixture holds exactly one
+    week, which is too little history to calibrate a cadence from — these
+    tests need several.
+    """
+    _facility_id, dept_id = store.save_combined_facility(
+        conn, OWNER, "Cadence", _CADENCE_TEAM
+    )
+    first = datetime.date.fromisoformat(_SUNDAY)
+    for n in range(weeks):
+        store.save_roster(
+            conn,
+            dept_id,
+            _sunday_week(first + datetime.timedelta(days=7 * n), _CADENCE_SUNDAYS),
+        )
+    return dept_id
+
+
+def test_cadence_facts_for_reads_stored_history(db: str) -> None:
+    """The view-time overdue-rotation facts (design 2026-09-09-rotation-
+    fairness-design.md §3-§4): the read-only twin of ``_prev_saturday_full_for``
+    for the four cadence facts, which are no more derivable from one stored
+    grid than the H9 seam flag is.
+
+    Tolerant of no history at all (cold start → nothing to calibrate against,
+    so no nurse is judged overdue), and calibrated from the team's own
+    observed rate once weeks accumulate.
+    """
+    conn = store.connect(db)
+    dept_id = _seed_cadence_facility(conn, weeks=0)
+    first = datetime.date.fromisoformat(_SUNDAY)
+
+    cold = service.cadence_facts_for(conn, dept_id, _CADENCE_TEAM, first)
+    assert cold.sunday_cycle_weeks is None
+    assert cold.weeks_since_full_sunday == {}
+
+    for n in range(5):
+        store.save_roster(
+            conn,
+            dept_id,
+            _sunday_week(first + datetime.timedelta(days=7 * n), _CADENCE_SUNDAYS),
+        )
+    facts = service.cadence_facts_for(
+        conn, dept_id, _CADENCE_TEAM, first + datetime.timedelta(days=35)
+    )
+    # 3 floor nurses, 1 full Sunday observed per week -> ceil(3 / 1.0) = 3.
+    assert facts.sunday_cycle_weeks == 3
+    # A took the newest week's full Sunday; B and C appear in all 5 read weeks
+    # without one, so both sit at appearances + 1 = 6.
+    assert facts.weeks_since_full_sunday == {"A": 1, "B": 6, "C": 6}
+    conn.close()
+
+
+def test_roster_page_shows_the_overdue_sunday_warning(
+    db: str, client: FlaskClient
+) -> None:
+    """The overdue-rotation warnings actually reach the page (final-review gap).
+
+    ``_week_warnings`` recomputes warnings at view time, so a fact it does not
+    re-derive is a warning that silently never fires — which is exactly what
+    happened to these two until the cadence facts were threaded through. Six
+    lopsided weeks put B and C at 6 weeks without a full Sunday against a
+    3-week observed cadence (past the 1.5x margin), so the last week's page
+    must name them.
+    """
+    conn = store.connect(db)
+    _seed_cadence_facility(conn, weeks=6)
+    conn.close()
+
+    last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
+    resp = client.get(f"/facility/Cadence/week/{last.isoformat()}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # The apostrophe in "hasn't" is HTML-escaped by Jinja — probe the rest.
+    assert "had a full Sunday in 6 weeks" in body, body
+    assert "B: hasn" in body and "C: hasn" in body
+
+
 def test_generate_flashes_the_quality_note(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
