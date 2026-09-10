@@ -122,7 +122,11 @@ def generate_warnings(
         warnings, grid, srn_name, sunday_cycle_weeks, weeks_since_full_sunday or {}
     )
     _warn_overdue_weekend_off(
-        warnings, srn_name, weekend_off_cycle_weeks, weeks_since_weekend_off or {}
+        warnings,
+        grid,
+        srn_name,
+        weekend_off_cycle_weeks,
+        weeks_since_weekend_off or {},
     )
     return warnings
 
@@ -380,6 +384,7 @@ def _warn_overdue_sunday(
 
 def _warn_overdue_weekend_off(
     warnings: list[str],
+    grid: dict[str, list[ShiftState]],
     srn_name: str,
     cycle_weeks: int | None,
     weeks_since: dict[str, int],
@@ -389,10 +394,15 @@ def _warn_overdue_weekend_off(
     rotation-fairness-design.md §4).
 
     Same cadence/suppression rules as ``_warn_overdue_sunday``, but a
-    completed block can never be confirmed from THIS week's grid alone (it
-    needs next week's Sun+Mon too, per S17), so unlike the Sunday warning
-    there is no this-week reset check here — ``weeks_since`` is trusted as
-    computed.
+    completed block can never be CONFIRMED from THIS week's grid alone (it
+    needs next week's Sun+Mon too, per S17) — so, unlike the Sunday warning,
+    she stays flagged even once teed up: the block is a soft promise, not a
+    guarantee, and coverage can still bump her Sun+Mon next week (S17's own
+    graceful collapse). What DOES change when she's teed up this week
+    (Fri+Sat both off, visible in this grid) is the wording: naming her as
+    simply overdue while she's mid-block reads as contradictory to the
+    in-charge, so the message instead names the open block and when it
+    should close (follow-up ruling, 2026-09-10).
     """
     if cycle_weeks is None:
         return
@@ -401,7 +411,20 @@ def _warn_overdue_weekend_off(
         if name == srn_name:
             continue
         weeks = weeks_since[name]
-        if weeks > threshold:
+        if weeks <= threshold:
+            continue
+        schedule = grid.get(name)
+        teed_up_this_week = (
+            schedule is not None
+            and not schedule[5].is_working
+            and not schedule[6].is_working
+        )
+        if teed_up_this_week:
+            warnings.append(
+                f"{name}: due her weekend off — resting Fri+Sat this week, "
+                "closes Sun+Mon next week if the week allows"
+            )
+        else:
             warnings.append(
                 f"{name}: hasn't had a weekend off in {weeks} weeks "
                 f"(expected roughly every {cycle_weeks})"

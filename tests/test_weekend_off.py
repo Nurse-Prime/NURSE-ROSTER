@@ -15,9 +15,10 @@ from ortools.sat.python import cp_model
 
 from engine import objective
 from engine.constraints import SCHED_STATES
-from engine.model import NUM_DAYS, Nurse, Rank, RosterOutput
+from engine.model import NUM_DAYS, Nurse, Rank, RosterOutput, ShiftState
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput
+from engine.warnings import _warn_overdue_weekend_off
 from tests.conftest import make_input
 
 # One worker = deterministic search; 10s is ample for these ward sizes.
@@ -285,6 +286,42 @@ def test_no_overdue_weekend_off_warning_below_the_margin() -> None:
     )
     assert isinstance(result, RosterOutput)
     assert not any("hasn't had a weekend off" in w for w in result.warnings)
+
+
+def test_overdue_weekend_off_warning_names_the_open_block_when_teed_up() -> None:
+    """A nurse who is both overdue AND resting Fri+Sat this week gets the
+    open-block wording, not the flat "hasn't had one in N weeks" phrasing —
+    naming her as simply overdue while she's mid-block reads as
+    contradictory to the in-charge (design 2026-09-09-rotation-fairness-
+    design.md §4, follow-up ruling). Calls the warning function directly
+    with a synthetic grid rather than through solve_week: whether a nurse
+    ends up teed up this week is a solver arrangement decision, and this
+    behaviour depends only on the wording logic, not on CP-SAT's choices.
+    """
+    grid = {"EN_5": [ShiftState.PM] * 5 + [ShiftState.REST, ShiftState.REST]}
+    warnings: list[str] = []
+    _warn_overdue_weekend_off(
+        warnings, grid, "", cycle_weeks=3, weeks_since={"EN_5": 6}
+    )
+    assert any(
+        "EN_5" in w and "due her weekend off" in w and "Fri+Sat" in w for w in warnings
+    ), warnings
+    assert not any("hasn't had a weekend off" in w for w in warnings), warnings
+
+
+def test_overdue_weekend_off_warning_keeps_flat_wording_when_not_teed_up() -> None:
+    """A nurse who is overdue but NOT resting Fri+Sat this week keeps the
+    original flat wording — the open-block phrasing only applies to the
+    nurse it actually describes."""
+    grid = {"EN_5": [ShiftState.PM] * 7}
+    warnings: list[str] = []
+    _warn_overdue_weekend_off(
+        warnings, grid, "", cycle_weeks=3, weeks_since={"EN_5": 6}
+    )
+    assert any(
+        "EN_5" in w and "hasn't had a weekend off in 6 weeks" in w for w in warnings
+    ), warnings
+    assert not any("due her weekend off" in w for w in warnings), warnings
 
 
 def test_unknown_names_in_weekend_inputs_are_rejected() -> None:
