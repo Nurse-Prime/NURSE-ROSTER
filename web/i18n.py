@@ -382,6 +382,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     "action.generate_next": {"en": "Generate next week", "af": "Skep volgende week"},
     "team.heading": {"en": "Team", "af": "Span"},
     "team.staff": {"en": "staff", "af": "personeel"},
+    "team.rotation_intro": {
+        "en": "How Sunday and weekend duty has been shared out recently.",
+        "af": "Hoe Sondag- en naweekdiens onlangs versprei is.",  # review
+    },
     "team.empty": {
         "en": "No nurses yet.",
         "af": "Nog geen verpleegkundiges nie.",

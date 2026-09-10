@@ -17,6 +17,7 @@ from dataclasses import dataclass
 
 from app import store
 from engine import (
+    OVERDUE_MARGIN,
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
@@ -495,6 +496,135 @@ def cadence_facts_for(
     )
     ever_rostered = store.names_ever_rostered(conn, department_id)
     return _cadence_facts(floor_names, current, recent, ever_rostered)
+
+
+@dataclass(frozen=True)
+class NurseRotationSummary:
+    """Plain-English Sunday/weekend-off fairness lines for one floor nurse,
+    for the Team page (brainstormed 2026-09-10). A display feature, not part
+    of the engine's spec-contract warnings (engine/warnings.py) — so, unlike
+    those, its sentences are built here rather than in engine/warnings.py.
+
+    ``sunday_note``/``weekend_note`` are None when she's not overdue — the
+    raw counts alone are the whole story, no badge manufactured to say so.
+    """
+
+    sunday_line: str
+    sunday_note: str | None
+    weekend_line: str
+    weekend_note: str | None
+
+
+def rotation_summary_for(
+    conn: store.Connection,
+    department_id: int,
+    nurses: list[Nurse],
+    latest: store.StoredRoster | None,
+) -> dict[str, NurseRotationSummary]:
+    """The Team page's per-nurse fairness summary, as of the most recently
+    generated week (``latest``). None when nothing has ever been generated —
+    cold start, nothing to summarize yet.
+
+    Unlike ``cadence_facts_for`` (used to re-derive a *specific* stored
+    week's own warnings, so it reads history strictly before that week),
+    this reads "as of right now": ``latest`` itself is folded into the
+    lookback by treating the reference point as one week after it, so a
+    nurse's most recent roster counts toward her totals and her overdue
+    clock, rather than being held out as "the week not yet generated."
+    """
+    if latest is None:
+        return {}
+    floor = [n for n in nurses if n.rank != Rank.SRN]
+    current = {n.name for n in floor}
+    reference = latest.week_start + datetime.timedelta(days=7)
+    recent = store.load_recent_rosters_before(
+        conn, department_id, reference, _WEEKEND_OFF_WEEKS
+    )
+    ever_rostered = store.names_ever_rostered(conn, department_id)
+    sunday_window = recent[:_SUNDAY_HISTORY_WEEKS]
+    sunday_hist = _sunday_history_from(sunday_window, current)
+    weekend_hist = _weekend_off_history_from(recent, current)
+    cadence = _cadence_facts(current, current, recent, ever_rostered)
+
+    summaries: dict[str, NurseRotationSummary] = {}
+    for nurse in floor:
+        name = nurse.name
+        history = sunday_hist.get(name, SundayHistory(fulls=0, halves=0))
+        summaries[name] = NurseRotationSummary(
+            sunday_line=(
+                f"Sunday shifts (last {_SUNDAY_HISTORY_WEEKS} weeks): "
+                f"{history.fulls} full day, {history.halves} half day"
+            ),
+            sunday_note=_sunday_overdue_note(name, cadence, sunday_window),
+            weekend_line=(
+                f"Full weekends off (last 6 months): {weekend_hist.get(name, 0)}"
+            ),
+            weekend_note=_weekend_overdue_note(name, cadence, latest),
+        )
+    return summaries
+
+
+def _sunday_overdue_note(
+    name: str, cadence: CadenceFacts, sunday_window: list[store.StoredRoster]
+) -> str | None:
+    """Her Sunday fairness note, or None when she's not overdue. Only claims
+    a cause (her own request/leave) when it's a direct fact read off her own
+    grid cell — never a guess at coverage squeezes or other nurses' pins,
+    which aren't reliably attributable (brainstormed 2026-09-10)."""
+    cycle = cadence.sunday_cycle_weeks
+    weeks_since = cadence.weeks_since_full_sunday.get(name)
+    if cycle is None or weeks_since is None:
+        return None
+    if weeks_since <= cycle * OVERDUE_MARGIN:
+        return None
+    note = (
+        f"Hasn't had a full-day Sunday in {weeks_since} weeks — most nurses "
+        f"on this team get one about every {cycle} weeks."
+    )
+    misses = sum(
+        1
+        for week in sunday_window
+        if (schedule := week.grid.get(name)) is not None
+        and schedule[0] in (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
+    )
+    if misses:
+        note += (
+            f" She asked to be off on {misses} of the last "
+            f"{len(sunday_window)} Sundays herself."
+        )
+    return note
+
+
+def _weekend_overdue_note(
+    name: str, cadence: CadenceFacts, latest: store.StoredRoster
+) -> str | None:
+    """Her weekend-off fairness note, or None when she's not overdue. No
+    cause is ever claimed here — unlike Sunday, a weekend-off is a 2-day
+    block the solver places, so a pin elsewhere in the week could just as
+    easily be a colleague's, not hers, and reliably telling those apart
+    isn't a direct fact the way a same-day pin is (brainstormed 2026-09-10)."""
+    cycle = cadence.weekend_off_cycle_weeks
+    weeks_since = cadence.weeks_since_weekend_off.get(name)
+    if cycle is None or weeks_since is None:
+        return None
+    if weeks_since <= cycle * OVERDUE_MARGIN:
+        return None
+    schedule = latest.grid.get(name)
+    teed_up = (
+        schedule is not None
+        and not schedule[5].is_working
+        and not schedule[6].is_working
+    )
+    if teed_up:
+        return (
+            "She's resting this Friday and Saturday — if the week allows, "
+            "she'll also get next Sunday and Monday off, completing a full "
+            "weekend."
+        )
+    return (
+        f"Hasn't had a full weekend off in {weeks_since} weeks — most "
+        f"nurses on this team get one about every {cycle} weeks."
+    )
 
 
 def _ensure_week_free(
