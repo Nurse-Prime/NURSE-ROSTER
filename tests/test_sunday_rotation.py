@@ -12,6 +12,8 @@ A small 8-nurse pool keeps solves fast; rotation logic is size-independent.
 
 import datetime
 
+import pytest
+
 from engine.model import (
     Nurse,
     Rank,
@@ -20,6 +22,7 @@ from engine.model import (
     SundayHistory,
 )
 from engine.solver import solve_week
+from engine.validation import InvalidRosterInput
 from tests.conftest import make_input
 
 _POOL = [
@@ -101,3 +104,50 @@ def test_s16_cold_start_without_history_still_solves() -> None:
     """No stored weeks yet → no history → S16 is silent and the week solves."""
     result = solve_week(make_input(_POOL, week_start=WEEK_1))
     assert isinstance(result, RosterOutput)
+
+
+def test_overdue_sunday_warning_names_the_nurse() -> None:
+    """A nurse past this team's own Sunday cadence (with margin) is flagged
+    by name (design 2026-09-09-rotation-fairness-design.md §3)."""
+    result = solve_week(
+        make_input(
+            _POOL,
+            sunday_cycle_weeks=2,
+            weeks_since_full_sunday={"EN_3": 5},
+        )
+    )
+    assert isinstance(result, RosterOutput)
+    if result.grid["EN_3"][0] != ShiftState.FULL:
+        assert any(
+            "EN_3" in w and "hasn't had a full Sunday" in w for w in result.warnings
+        ), result.warnings
+
+
+def test_no_overdue_sunday_warning_below_the_margin() -> None:
+    """A nurse only slightly behind cadence (at, not past, the 1.5x margin)
+    is not flagged."""
+    result = solve_week(
+        make_input(
+            _POOL,
+            sunday_cycle_weeks=4,
+            weeks_since_full_sunday={"EN_3": 4},
+        )
+    )
+    assert isinstance(result, RosterOutput)
+    assert not any("hasn't had a full Sunday" in w for w in result.warnings)
+
+
+def test_unknown_names_in_overdue_sunday_inputs_are_rejected() -> None:
+    """The overdue-Sunday input validates names like every other seam input —
+    a stale name is a real bug, not a warning that quietly never fires."""
+    with pytest.raises(InvalidRosterInput, match="Ghost"):
+        solve_week(make_input(_POOL, weeks_since_full_sunday={"Ghost": 3}))
+
+
+def test_nonsensical_sunday_cycle_is_rejected() -> None:
+    """A cycle length below 1 week is meaningless — caught as malformed input,
+    not silently used as a warning threshold."""
+    with pytest.raises(InvalidRosterInput, match="sunday_cycle_weeks"):
+        solve_week(make_input(_POOL, sunday_cycle_weeks=0))
+    with pytest.raises(InvalidRosterInput, match="sunday_cycle_weeks"):
+        solve_week(make_input(_POOL, sunday_cycle_weeks=-3))

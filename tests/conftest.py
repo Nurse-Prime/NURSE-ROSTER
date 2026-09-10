@@ -199,6 +199,10 @@ def make_input(
     sunday_history: dict[str, SundayHistory] | None = None,
     prev_weekend_rest: dict[str, bool] | None = None,
     weekend_off_history: dict[str, int] | None = None,
+    sunday_cycle_weeks: int | None = None,
+    weeks_since_full_sunday: dict[str, int] | None = None,
+    weekend_off_cycle_weeks: int | None = None,
+    weeks_since_weekend_off: dict[str, int] | None = None,
 ) -> RosterInput:
     """Construct a RosterInput with sensible defaults for tests.
 
@@ -219,6 +223,10 @@ def make_input(
         sunday_history=sunday_history or {},
         prev_weekend_rest=prev_weekend_rest or {},
         weekend_off_history=weekend_off_history or {},
+        sunday_cycle_weeks=sunday_cycle_weeks,
+        weeks_since_full_sunday=weeks_since_full_sunday or {},
+        weekend_off_cycle_weeks=weekend_off_cycle_weeks,
+        weeks_since_weekend_off=weeks_since_weekend_off or {},
     )
 
 

@@ -87,7 +87,7 @@ _W_S15: int = 40  # per Sunday 7-7 — Sunday OT is shared via halves, not stack
 _W_S16_FULL: int = 30  # per recent full Sunday when assigning this Sunday's 7-7
 _W_S16_HALF: int = 8  # per recent half Sunday when assigning a Sunday Am/Pm
 _W_S17_COMPLETE: int = 60  # per teed-up due nurse whose Sun+Mon does NOT close a block
-_W_S17_TEE: int = 25  # once per week when NO due nurse ends it resting Fri+Sat
+_W_S17_TEE: int = 25  # per due nurse who does NOT end the week resting Fri+Sat
 _W_S7: int = 10  # per worked day after rest that is not Am
 _W_S8: int = 10  # per worked day before rest that is not Pm
 _W_S9: int = 10  # per half-shift between two fulls that is Pm rather than Am
@@ -101,6 +101,7 @@ def arrangement_terms(
     sunday_history: dict[str, SundayHistory] | None = None,
     prev_weekend_rest: dict[str, bool] | None = None,
     weekend_off_history: dict[str, int] | None = None,
+    completion_misses: list[cp_model.IntVar] | None = None,
 ) -> list[cp_model.LinearExprT]:
     """Every soft tier (spec §4–§5): placement, never totals.
 
@@ -112,6 +113,10 @@ def arrangement_terms(
     cosmetic next to a forced adjacent-full pair, and the phase-A warm start
     bounds how bad it can be. H10 fixes every nurse's weekly counts now, so
     nothing here can distort a total — only where the fixed total lands.
+
+    ``completion_misses`` lets the solver hand in the S17(ii) indicators it
+    already built for phase A's tie-break, so the rule keeps exactly one set
+    of variables and one definition (see s17_completion_misses).
     """
     num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
@@ -124,7 +129,12 @@ def arrangement_terms(
     terms += _s15_sunday_halves(shift_vars, num_nurses)
     terms += _s16_sunday_rotation(shift_vars, nurses, sunday_history or {})
     terms += _s17_weekend_off(
-        model, shift_vars, nurses, prev_weekend_rest or {}, weekend_off_history or {}
+        model,
+        shift_vars,
+        nurses,
+        prev_weekend_rest or {},
+        weekend_off_history or {},
+        completion_misses,
     )
     terms += _s7_am_after_rest(model, shift_vars, num_nurses)
     terms += _s8_pm_before_rest(model, shift_vars, num_nurses)
@@ -294,12 +304,61 @@ def _s16_sunday_rotation(
     return terms
 
 
+def _due_nurses(nurses: list[Nurse], weekend_off_history: dict[str, int]) -> set[int]:
+    """Indices of the nurses whose turn it is (fewest completed weekend-offs).
+
+    Absent name = zero, so cold start makes everyone due. One definition,
+    read by both S17 facets and by the solver's phase-A tie-break.
+    """
+    counts = [weekend_off_history.get(n.name, 0) for n in nurses]
+    fewest = min(counts)
+    return {i for i, c in enumerate(counts) if c == fewest}
+
+
+def s17_completion_misses(
+    model: cp_model.CpModel,
+    shift_vars: ShiftVars,
+    nurses: list[Nurse],
+    prev_weekend_rest: dict[str, bool],
+    weekend_off_history: dict[str, int],
+) -> list[cp_model.IntVar]:
+    """S17(ii) indicators: one per due nurse carrying a teed-up block in.
+
+    miss_i is 1 when her Sun+Mon do not close the four-day block her stored
+    prior week teed up. Built here rather than inline in _s17_weekend_off so
+    the solver can ALSO break phase A's tie on them — the same indicators,
+    weighted once in phase B, never a second set of variables (see
+    engine/solver.py phase A).
+
+    Empty whenever no due nurse is teed up, which is most weeks: the tie-break
+    then adds nothing to the model and the solve trajectory is unchanged.
+    """
+    if len(nurses) < 2:
+        return []  # a solo ward cannot rotate weekends; coverage owns her days
+
+    due = _due_nurses(nurses, weekend_off_history)
+    sun, mon = 0, 1
+    misses: list[cp_model.IntVar] = []
+
+    # miss_i is forced up when either Sun or Mon is worked.
+    for i, nurse in enumerate(nurses):
+        if i not in due or not prev_weekend_rest.get(nurse.name, False):
+            continue
+        miss = model.new_bool_var(f"s17_miss_n{i}")
+        model.add(miss >= 1 - shift_vars[i][sun][ShiftState.REST])
+        model.add(miss >= 1 - shift_vars[i][mon][ShiftState.REST])
+        misses.append(miss)
+
+    return misses
+
+
 def _s17_weekend_off(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
     prev_weekend_rest: dict[str, bool],
     weekend_off_history: dict[str, int],
+    completion_misses: list[cp_model.IntVar] | None = None,
 ) -> list[cp_model.LinearExprT]:
     """S17: weekend-off rotation — 2+2 rest days across the seam (spec S17).
 
@@ -307,44 +366,56 @@ def _s17_weekend_off(
     Fri+Sat of one week continued by the standard two on Sun+Mon of the next.
     "Due" nurses are those with the fewest completed weekend-offs in the
     lookback (absent name = zero, so cold start makes everyone due). Facet (i)
-    tee-up: penalise once when NO due nurse ends this week resting Fri+Sat —
-    an OR, so steering one nurse satisfies it and the rule never pushes the
-    whole team to the weekend. Facet (ii) completion: for each due nurse whose
-    stored prior week ended Fri+Sat off, penalise (heavier) if her Sun+Mon do
-    not close the block — breaking a teed-up block wastes last week's
-    steering. REST is forced on pinned/leave days by H1+H2, so days off for
-    any reason count toward a block, exactly as the spec rules.
+    tee-up: penalise, per due nurse, when she does NOT end this week resting
+    Fri+Sat — a per-nurse sum, mirroring facet (ii), so the solver can tee up
+    as many due nurses as S13's even-presence penalty allows
+    (design 2026-09-09-rotation-fairness-design.md §4). Facet (ii) completion:
+    for each due nurse whose stored prior week ended Fri+Sat off, penalise
+    (heavier) if her Sun+Mon do not close the block — breaking a teed-up block
+    wastes last week's steering. REST is forced on pinned/leave days by H1+H2,
+    so days off for any reason count toward a block, exactly as the spec rules.
+
+    "Completion outweighs tee-up" (spec S17) is carried structurally rather
+    than by out-weighing the tee-up sum (regression 2026-09-09): the same
+    indicators break phase A's tie, so phase B starts from a roster that
+    already closes every block it can. That holds however many due nurses the
+    team has — the guarantee never rests on a weight ratio a bigger team could
+    overrun — and no tier moves, the weights below are untouched.
     """
     if len(nurses) < 2:
         return []  # a solo ward cannot rotate weekends; coverage owns her days
 
-    counts = [weekend_off_history.get(n.name, 0) for n in nurses]
-    fewest = min(counts)
-    due = {i for i, c in enumerate(counts) if c == fewest}
+    due = _due_nurses(nurses, weekend_off_history)
 
-    fri, sat, sun, mon = 5, 6, 0, 1
+    fri, sat = 5, 6
     terms: list[cp_model.LinearExprT] = []
 
-    # (i) tee-up: end_i may be 1 only when nurse i genuinely rests Fri AND Sat,
-    # and the miss indicator is forced up only when every due end_i is 0.
-    ends: list[cp_model.IntVar] = []
+    # (i) tee-up: each due nurse gets her own miss term, mirroring facet (ii)
+    # below — no shared "any one" flag, so the solver can tee up as many due
+    # nurses as the week can actually afford. S13's even-presence penalty is
+    # the sole counterweight (design 2026-09-09-rotation-fairness-design.md
+    # §4): a weekend-off moves WHERE a nurse's already-fixed rest days land,
+    # never adds rest, so clustering — not headcount — is the only real
+    # cost, and S13 already prices exactly that, self-calibrated to this
+    # team's own numbers. No target percentage is computed anywhere.
     for i in sorted(due):
-        end = model.new_bool_var(f"s17_end_n{i}")
+        end = model.new_bool_var(f"s17_tee_end_n{i}")
         model.add(end <= shift_vars[i][fri][ShiftState.REST])
         model.add(end <= shift_vars[i][sat][ShiftState.REST])
-        ends.append(end)
-    tee_miss = model.new_bool_var("s17_tee_miss")
-    model.add(tee_miss >= 1 - cp_model.LinearExpr.sum(ends))
-    terms.append(_W_S17_TEE * tee_miss)
+        tee_miss = model.new_bool_var(f"s17_tee_miss_n{i}")
+        model.add(tee_miss >= 1 - end)
+        terms.append(_W_S17_TEE * tee_miss)
 
-    # (ii) completion: miss_i is forced up when either Sun or Mon is worked.
-    for i, nurse in enumerate(nurses):
-        if i not in due or not prev_weekend_rest.get(nurse.name, False):
-            continue
-        miss = model.new_bool_var(f"s17_miss_n{i}")
-        model.add(miss >= 1 - shift_vars[i][sun][ShiftState.REST])
-        model.add(miss >= 1 - shift_vars[i][mon][ShiftState.REST])
-        terms.append(_W_S17_COMPLETE * miss)
+    # (ii) completion: weight the indicators the solver already built for its
+    # phase-A tie-break (or build them here when called without them).
+    misses = (
+        completion_misses
+        if completion_misses is not None
+        else s17_completion_misses(
+            model, shift_vars, nurses, prev_weekend_rest, weekend_off_history
+        )
+    )
+    terms += [_W_S17_COMPLETE * miss for miss in misses]
 
     return terms
 

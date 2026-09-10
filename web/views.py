@@ -694,12 +694,19 @@ def _week_warnings(
     and the display can never disagree with the grid. One derivation, read by
     both the roster page and the sheet: a second copy is how a page ends up
     saying "legal" while the engine flagged a 51-hour week.
+
+    Two of the facts are not in the grid alone and are re-derived from the
+    stored weeks around it: the H9 seam flag (``_prev_saturday_full_for``) and
+    the four overdue-rotation cadence facts (``service.cadence_facts_for``,
+    the same computation generation ran) — without them the two overdue
+    warnings return empty every time and never reach a user.
     """
     rn_names = {n.name for n in fac.nurses if n.rank == Rank.RN}
     srn_name = next((n.name for n in fac.nurses if n.rank == Rank.SRN), "")
     coverage = coverage_summary(
         stored.grid, rn_names, srn_name, STATUTORY_LIMITS.coverage_floor
     )
+    cadence = service.cadence_facts_for(conn, fac.id, fac.nurses, stored.week_start)
     return generate_warnings(
         stored.grid,
         stored.weekly_hours,
@@ -707,6 +714,10 @@ def _week_warnings(
         srn_name,
         rn_names,
         prev_saturday_full=_prev_saturday_full_for(conn, fac.id, stored.week_start),
+        sunday_cycle_weeks=cadence.sunday_cycle_weeks,
+        weeks_since_full_sunday=cadence.weeks_since_full_sunday,
+        weekend_off_cycle_weeks=cadence.weekend_off_cycle_weeks,
+        weeks_since_weekend_off=cadence.weeks_since_weekend_off,
     )
 
 
