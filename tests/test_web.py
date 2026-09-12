@@ -538,23 +538,27 @@ def test_rotation_summary_empty_when_no_weeks_stored(db: str) -> None:
 
 def test_rotation_summary_shows_raw_counts_when_on_track(db: str) -> None:
     """One stored week isn't enough elapsed time to flag anyone overdue on
-    either axis — but the raw counts still show."""
+    either axis — but the raw counts still show.
+
+    Structural facts only: rendering them into a sentence is web.i18n's job
+    (see tests/test_i18n.py), so the strings live and stay correct in both
+    languages instead of only English."""
     conn = store.connect(db)
     dept_id = _seed_cadence_facility(conn, weeks=1)
     latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
 
     summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
 
-    assert summaries["A"].sunday_line == (
-        "Sunday shifts (last 4 weeks): 1 full day, 0 half day"
-    )
-    assert summaries["A"].sunday_note is None
-    assert summaries["B"].sunday_line == (
-        "Sunday shifts (last 4 weeks): 0 full day, 0 half day"
-    )
-    assert summaries["B"].sunday_note is None
-    assert summaries["B"].weekend_line == "Full weekends off (last 6 months): 0"
-    assert summaries["B"].weekend_note is None
+    assert summaries["A"].sunday_window_weeks == 4
+    assert summaries["A"].sunday_fulls == 1
+    assert summaries["A"].sunday_halves == 0
+    assert summaries["A"].sunday_overdue_weeks is None
+    assert summaries["A"].sunday_cycle_weeks is None
+    assert summaries["B"].sunday_fulls == 0
+    assert summaries["B"].sunday_halves == 0
+    assert summaries["B"].sunday_overdue_weeks is None
+    assert summaries["B"].weekend_count == 0
+    assert summaries["B"].weekend_overdue_weeks is None
     conn.close()
 
 
@@ -571,10 +575,9 @@ def test_rotation_summary_flags_sunday_overdue_with_no_claimed_cause(
 
     summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
 
-    assert summaries["B"].sunday_note == (
-        "Hasn't had a full-day Sunday in 7 weeks — most nurses on this team "
-        "get one about every 3 weeks."
-    )
+    assert summaries["B"].sunday_overdue_weeks == 7
+    assert summaries["B"].sunday_cycle_weeks == 3
+    assert summaries["B"].sunday_self_requested_misses == 0
     conn.close()
 
 
@@ -609,11 +612,10 @@ def test_rotation_summary_flags_sunday_overdue_with_self_requested_cause(
 
     summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
 
-    assert summaries["B"].sunday_note == (
-        "Hasn't had a full-day Sunday in 7 weeks — most nurses on this team "
-        "get one about every 3 weeks. She asked to be off on 3 of the last "
-        "4 Sundays herself."
-    )
+    assert summaries["B"].sunday_overdue_weeks == 7
+    assert summaries["B"].sunday_cycle_weeks == 3
+    assert summaries["B"].sunday_self_requested_misses == 3
+    assert summaries["B"].sunday_window_weeks == 4
     conn.close()
 
 
@@ -658,10 +660,9 @@ def test_rotation_summary_flags_weekend_off_overdue_not_teed_up(db: str) -> None
 
     summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
 
-    assert summaries["B"].weekend_note == (
-        "Hasn't had a full weekend off in 5 weeks — most nurses on this "
-        "team get one about every 3 weeks."
-    )
+    assert summaries["B"].weekend_overdue_weeks == 5
+    assert summaries["B"].weekend_cycle_weeks == 3
+    assert summaries["B"].weekend_teed_up is False
     conn.close()
 
 
@@ -703,11 +704,8 @@ def test_rotation_summary_names_the_open_block_when_teed_up(db: str) -> None:
 
     summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
 
-    assert summaries["B"].weekend_note == (
-        "She's resting this Friday and Saturday — if the week allows, "
-        "she'll also get next Sunday and Monday off, completing a full "
-        "weekend."
-    )
+    assert summaries["B"].weekend_teed_up is True
+    assert summaries["B"].weekend_overdue_weeks is not None
     conn.close()
 
 
@@ -740,6 +738,26 @@ def test_team_page_shows_rotation_summary_for_overdue_nurse(
     assert "Sunday shifts (last 4 weeks): 0 full day, 0 half day" in body, body
     assert "had a full-day Sunday in 7 weeks" in body, body
     assert "about every 3 weeks" in body, body
+
+
+def test_team_page_shows_rotation_summary_in_afrikaans(
+    db: str, client: FlaskClient
+) -> None:
+    """The rotation summary is a display feature like any other page text —
+    switching to Afrikaans must translate it too, not just the page chrome
+    around it (the 2026-09-10 feature shipped this English-only; see
+    tests/test_i18n.py for the rendering unit tests this gap prompted)."""
+    conn = store.connect(db)
+    _seed_cadence_facility(conn, weeks=6)
+    conn.close()
+    client.set_cookie("lang", "af")
+
+    resp = client.get("/facility/Cadence/team")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sunday shifts (last 4 weeks)" not in body, body
+    assert "had a full-day Sunday in 7 weeks" not in body, body
+    assert "7" in body and "3" in body, body
 
 
 def test_team_page_has_no_rotation_summary_before_any_week_is_generated(

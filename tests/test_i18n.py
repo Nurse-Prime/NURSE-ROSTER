@@ -4,7 +4,12 @@ Pure unit tests (no Flask). They guard the two things that quietly rot: a catalo
 entry missing a language, and the fallback chain (language → English → the key).
 """
 
+from typing import TYPE_CHECKING
+
 from web import i18n
+
+if TYPE_CHECKING:
+    from app.service import NurseRotationSummary
 
 
 def test_every_catalog_entry_has_all_supported_languages() -> None:
@@ -92,6 +97,103 @@ def test_format_day_uses_localised_day_name() -> None:
     monday = datetime.date(2026, 7, 20)
     assert i18n.format_day(monday, "en").startswith(i18n.day_names("en")[1])
     assert i18n.format_day(monday, "af").startswith(i18n.day_names("af")[1])
+
+
+# ---------------------------------------------------------------------------
+# Team-page rotation summary: app.service.NurseRotationSummary's structural
+# facts rendered into the reader's language (2026-09-12 — the 2026-09-10
+# feature shipped these as hardcoded English sentences, bypassing i18n).
+# ---------------------------------------------------------------------------
+
+
+def _rotation_summary(**overrides: object) -> "NurseRotationSummary":
+    from app.service import NurseRotationSummary
+
+    defaults: dict[str, object] = dict(
+        sunday_window_weeks=4,
+        sunday_fulls=0,
+        sunday_halves=0,
+        sunday_overdue_weeks=None,
+        sunday_cycle_weeks=None,
+        sunday_self_requested_misses=0,
+        weekend_count=0,
+        weekend_overdue_weeks=None,
+        weekend_cycle_weeks=None,
+        weekend_teed_up=False,
+    )
+    defaults.update(overrides)
+    return NurseRotationSummary(**defaults)  # type: ignore[arg-type]
+
+
+def test_rotation_summary_text_on_track_shows_raw_counts_in_both_languages() -> None:
+    summary = _rotation_summary(sunday_fulls=1, sunday_halves=2, weekend_count=3)
+    en = i18n.rotation_summary_text(summary, "en")
+    assert en.sunday_line == "Sunday shifts (last 4 weeks): 1 full day, 2 half day"
+    assert en.sunday_note is None
+    assert en.weekend_line == "Full weekends off (last 6 months): 3"
+    assert en.weekend_note is None
+    af = i18n.rotation_summary_text(summary, "af")
+    assert af.sunday_line != en.sunday_line
+    assert af.weekend_line != en.weekend_line
+    assert af.sunday_note is None
+    assert af.weekend_note is None
+
+
+def test_rotation_summary_text_sunday_overdue_no_cause_localises() -> None:
+    summary = _rotation_summary(sunday_overdue_weeks=7, sunday_cycle_weeks=3)
+    en = i18n.rotation_summary_text(summary, "en")
+    assert en.sunday_note == (
+        "Hasn't had a full-day Sunday in 7 weeks — most nurses on this team "
+        "get one about every 3 weeks."
+    )
+    af = i18n.rotation_summary_text(summary, "af")
+    assert af.sunday_note is not None
+    assert af.sunday_note != en.sunday_note
+    assert "7" in af.sunday_note and "3" in af.sunday_note
+
+
+def test_rotation_summary_text_sunday_overdue_names_self_requested_cause() -> None:
+    summary = _rotation_summary(
+        sunday_overdue_weeks=7, sunday_cycle_weeks=3, sunday_self_requested_misses=3
+    )
+    en = i18n.rotation_summary_text(summary, "en")
+    assert en.sunday_note == (
+        "Hasn't had a full-day Sunday in 7 weeks — most nurses on this team "
+        "get one about every 3 weeks. She asked to be off on 3 of the last "
+        "4 Sundays herself."
+    )
+    af = i18n.rotation_summary_text(summary, "af")
+    assert af.sunday_note is not None
+    assert af.sunday_note != en.sunday_note
+    assert "3" in af.sunday_note and "4" in af.sunday_note
+
+
+def test_rotation_summary_text_weekend_overdue_not_teed_up_localises() -> None:
+    summary = _rotation_summary(weekend_overdue_weeks=5, weekend_cycle_weeks=3)
+    en = i18n.rotation_summary_text(summary, "en")
+    assert en.weekend_note == (
+        "Hasn't had a full weekend off in 5 weeks — most nurses on this "
+        "team get one about every 3 weeks."
+    )
+    af = i18n.rotation_summary_text(summary, "af")
+    assert af.weekend_note is not None
+    assert af.weekend_note != en.weekend_note
+    assert "5" in af.weekend_note and "3" in af.weekend_note
+
+
+def test_rotation_summary_text_weekend_teed_up_localises() -> None:
+    summary = _rotation_summary(
+        weekend_overdue_weeks=5, weekend_cycle_weeks=3, weekend_teed_up=True
+    )
+    en = i18n.rotation_summary_text(summary, "en")
+    assert en.weekend_note == (
+        "She's resting this Friday and Saturday — if the week allows, "
+        "she'll also get next Sunday and Monday off, completing a full "
+        "weekend."
+    )
+    af = i18n.rotation_summary_text(summary, "af")
+    assert af.weekend_note is not None
+    assert af.weekend_note != en.weekend_note
 
 
 def test_carry_over_picker_copy_exists_in_both_languages() -> None:

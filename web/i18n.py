@@ -17,10 +17,13 @@ deliberately has no key.
 """
 
 import datetime
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    # Type-only: this module stays runtime-dependency-free (engine included).
+    # Type-only: this module stays runtime-dependency-free (engine and the
+    # app service layer included).
+    from app.service import NurseRotationSummary
     from engine.model import InfeasibleResult
 
 DEFAULT_LANG = "en"
@@ -385,6 +388,60 @@ _CATALOG: dict[str, dict[str, str]] = {
     "team.rotation_intro": {
         "en": "How Sunday and weekend duty has been shared out recently.",
         "af": "Hoe Sondag- en naweekdiens onlangs versprei is.",  # review
+    },
+    "team.rotation.sunday_line": {
+        "en": "Sunday shifts (last {weeks} weeks): {fulls} full day, {halves} half day",
+        "af": (  # review
+            "Sondagskofte (laaste {weeks} weke): {fulls} volle dag, "
+            "{halves} halwe dag"
+        ),
+    },
+    "team.rotation.sunday_overdue": {
+        "en": (
+            "Hasn't had a full-day Sunday in {weeks} weeks — most nurses on "
+            "this team get one about every {cycle} weeks."
+        ),
+        "af": (  # review
+            "Het nie in {weeks} weke 'n volle Sondag gehad nie — die meeste "
+            "verpleegkundiges in hierdie span kry een omtrent elke {cycle} "
+            "weke."
+        ),
+    },
+    "team.rotation.sunday_self_requested": {
+        "en": (
+            " She asked to be off on {misses} of the last {window} Sundays " "herself."
+        ),
+        "af": (  # review
+            " Sy het self gevra om af te wees op {misses} van die laaste "
+            "{window} Sondae."
+        ),
+    },
+    "team.rotation.weekend_line": {
+        "en": "Full weekends off (last 6 months): {n}",
+        "af": "Volle naweke af (laaste 6 maande): {n}",  # review
+    },
+    "team.rotation.weekend_teed_up": {
+        "en": (
+            "She's resting this Friday and Saturday — if the week allows, "
+            "she'll also get next Sunday and Monday off, completing a full "
+            "weekend."
+        ),
+        "af": (  # review
+            "Sy rus hierdie Vrydag en Saterdag — as die week dit toelaat, "
+            "kry sy ook volgende Sondag en Maandag af, wat 'n volle naweek "
+            "voltooi."
+        ),
+    },
+    "team.rotation.weekend_overdue": {
+        "en": (
+            "Hasn't had a full weekend off in {weeks} weeks — most nurses "
+            "on this team get one about every {cycle} weeks."
+        ),
+        "af": (  # review
+            "Het nie in {weeks} weke 'n volle naweek af gehad nie — die "
+            "meeste verpleegkundiges in hierdie span kry een omtrent elke "
+            "{cycle} weke."
+        ),
     },
     "team.empty": {
         "en": "No nurses yet.",
@@ -1662,3 +1719,65 @@ def infeasible_reason(result: "InfeasibleResult", lang: str) -> str:
         return template.format(**params)
     except KeyError, IndexError:
         return result.reason
+
+
+@dataclass(frozen=True)
+class RotationSummaryText:
+    """The Team page's per-nurse rotation-fairness sentences, in one reader's
+    language — the rendering of ``app.service.NurseRotationSummary``'s
+    structural facts (see :func:`rotation_summary_text`)."""
+
+    sunday_line: str
+    sunday_note: str | None
+    weekend_line: str
+    weekend_note: str | None
+
+
+def rotation_summary_text(
+    summary: "NurseRotationSummary", lang: str
+) -> RotationSummaryText:
+    """Render one nurse's Sunday/weekend-off fairness facts into the reader's
+    language.
+
+    ``app.service.rotation_summary_for`` deliberately hands back facts, not
+    sentences, so this — not the app layer — owns the words, the same split
+    :func:`infeasible_reason` already uses for the engine's
+    ``InfeasibleResult``. Fixes a 2026-09-10 gap where this feature's
+    sentences were built as English-only f-strings in ``app.service``,
+    invisible to every other language the rest of the app supports.
+    """
+    sunday_line = translate("team.rotation.sunday_line", lang).format(
+        weeks=summary.sunday_window_weeks,
+        fulls=summary.sunday_fulls,
+        halves=summary.sunday_halves,
+    )
+    sunday_note: str | None = None
+    if (
+        summary.sunday_overdue_weeks is not None
+        and summary.sunday_cycle_weeks is not None
+    ):
+        sunday_note = translate("team.rotation.sunday_overdue", lang).format(
+            weeks=summary.sunday_overdue_weeks, cycle=summary.sunday_cycle_weeks
+        )
+        if summary.sunday_self_requested_misses:
+            sunday_note += translate(
+                "team.rotation.sunday_self_requested", lang
+            ).format(
+                misses=summary.sunday_self_requested_misses,
+                window=summary.sunday_window_weeks,
+            )
+    weekend_line = translate("team.rotation.weekend_line", lang).format(
+        n=summary.weekend_count
+    )
+    weekend_note: str | None = None
+    if (
+        summary.weekend_overdue_weeks is not None
+        and summary.weekend_cycle_weeks is not None
+    ):
+        if summary.weekend_teed_up:
+            weekend_note = translate("team.rotation.weekend_teed_up", lang)
+        else:
+            weekend_note = translate("team.rotation.weekend_overdue", lang).format(
+                weeks=summary.weekend_overdue_weeks, cycle=summary.weekend_cycle_weeks
+            )
+    return RotationSummaryText(sunday_line, sunday_note, weekend_line, weekend_note)

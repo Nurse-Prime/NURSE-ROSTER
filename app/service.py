@@ -500,19 +500,31 @@ def cadence_facts_for(
 
 @dataclass(frozen=True)
 class NurseRotationSummary:
-    """Plain-English Sunday/weekend-off fairness lines for one floor nurse,
-    for the Team page (brainstormed 2026-09-10). A display feature, not part
-    of the engine's spec-contract warnings (engine/warnings.py) — so, unlike
-    those, its sentences are built here rather than in engine/warnings.py.
+    """Structural Sunday/weekend-off fairness facts for one floor nurse, for
+    the Team page (brainstormed 2026-09-10). A display feature, not part of
+    the engine's spec-contract warnings (engine/warnings.py).
 
-    ``sunday_note``/``weekend_note`` are None when she's not overdue — the
-    raw counts alone are the whole story, no badge manufactured to say so.
+    Deliberately facts, not finished sentences: this module stays UI-language-
+    agnostic, the same split ``web.i18n.infeasible_reason`` already uses for
+    the engine's ``InfeasibleResult`` — ``web.i18n.rotation_summary_text``
+    renders these into the reader's language (fixing a 2026-09-10 gap where
+    this feature shipped English-only sentences built here).
+
+    ``*_overdue_weeks``/``*_cycle_weeks`` are None when she's not overdue on
+    that axis — the raw counts alone are the whole story, no badge
+    manufactured to say so.
     """
 
-    sunday_line: str
-    sunday_note: str | None
-    weekend_line: str
-    weekend_note: str | None
+    sunday_window_weeks: int
+    sunday_fulls: int
+    sunday_halves: int
+    sunday_overdue_weeks: int | None
+    sunday_cycle_weeks: int | None
+    sunday_self_requested_misses: int
+    weekend_count: int
+    weekend_overdue_weeks: int | None
+    weekend_cycle_weeks: int | None
+    weekend_teed_up: bool
 
 
 def rotation_summary_for(
@@ -550,81 +562,68 @@ def rotation_summary_for(
     for nurse in floor:
         name = nurse.name
         history = sunday_hist.get(name, SundayHistory(fulls=0, halves=0))
+        sunday_overdue_weeks, sunday_cycle_weeks, sunday_misses = _sunday_overdue_facts(
+            name, cadence, sunday_window
+        )
+        weekend_overdue_weeks, weekend_cycle_weeks, weekend_teed_up = (
+            _weekend_overdue_facts(name, cadence, latest)
+        )
         summaries[name] = NurseRotationSummary(
-            sunday_line=(
-                f"Sunday shifts (last {_SUNDAY_HISTORY_WEEKS} weeks): "
-                f"{history.fulls} full day, {history.halves} half day"
-            ),
-            sunday_note=_sunday_overdue_note(name, cadence, sunday_window),
-            weekend_line=(
-                f"Full weekends off (last 6 months): {weekend_hist.get(name, 0)}"
-            ),
-            weekend_note=_weekend_overdue_note(name, cadence, latest),
+            sunday_window_weeks=_SUNDAY_HISTORY_WEEKS,
+            sunday_fulls=history.fulls,
+            sunday_halves=history.halves,
+            sunday_overdue_weeks=sunday_overdue_weeks,
+            sunday_cycle_weeks=sunday_cycle_weeks,
+            sunday_self_requested_misses=sunday_misses,
+            weekend_count=weekend_hist.get(name, 0),
+            weekend_overdue_weeks=weekend_overdue_weeks,
+            weekend_cycle_weeks=weekend_cycle_weeks,
+            weekend_teed_up=weekend_teed_up,
         )
     return summaries
 
 
-def _sunday_overdue_note(
+def _sunday_overdue_facts(
     name: str, cadence: CadenceFacts, sunday_window: list[store.StoredRoster]
-) -> str | None:
-    """Her Sunday fairness note, or None when she's not overdue. Only claims
-    a cause (her own request/leave) when it's a direct fact read off her own
-    grid cell — never a guess at coverage squeezes or other nurses' pins,
-    which aren't reliably attributable (brainstormed 2026-09-10)."""
+) -> tuple[int | None, int | None, int]:
+    """Her (weeks_since, cycle_weeks, self_requested_misses) on the Sunday
+    axis. The first two are None when she's not overdue. ``misses`` only
+    counts a cause when it's a direct fact read off her own grid cell — never
+    a guess at coverage squeezes or other nurses' pins, which aren't reliably
+    attributable (brainstormed 2026-09-10)."""
     cycle = cadence.sunday_cycle_weeks
     weeks_since = cadence.weeks_since_full_sunday.get(name)
-    if cycle is None or weeks_since is None:
-        return None
-    if weeks_since <= cycle * OVERDUE_MARGIN:
-        return None
-    note = (
-        f"Hasn't had a full-day Sunday in {weeks_since} weeks — most nurses "
-        f"on this team get one about every {cycle} weeks."
-    )
+    if cycle is None or weeks_since is None or weeks_since <= cycle * OVERDUE_MARGIN:
+        return None, None, 0
     misses = sum(
         1
         for week in sunday_window
         if (schedule := week.grid.get(name)) is not None
         and schedule[0] in (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
     )
-    if misses:
-        note += (
-            f" She asked to be off on {misses} of the last "
-            f"{len(sunday_window)} Sundays herself."
-        )
-    return note
+    return weeks_since, cycle, misses
 
 
-def _weekend_overdue_note(
+def _weekend_overdue_facts(
     name: str, cadence: CadenceFacts, latest: store.StoredRoster
-) -> str | None:
-    """Her weekend-off fairness note, or None when she's not overdue. No
-    cause is ever claimed here — unlike Sunday, a weekend-off is a 2-day
-    block the solver places, so a pin elsewhere in the week could just as
-    easily be a colleague's, not hers, and reliably telling those apart
-    isn't a direct fact the way a same-day pin is (brainstormed 2026-09-10)."""
+) -> tuple[int | None, int | None, bool]:
+    """Her (weeks_since, cycle_weeks, teed_up) on the weekend-off axis. The
+    first two are None when she's not overdue. No cause is ever claimed here
+    — unlike Sunday, a weekend-off is a 2-day block the solver places, so a
+    pin elsewhere in the week could just as easily be a colleague's, not
+    hers, and reliably telling those apart isn't a direct fact the way a
+    same-day pin is (brainstormed 2026-09-10)."""
     cycle = cadence.weekend_off_cycle_weeks
     weeks_since = cadence.weeks_since_weekend_off.get(name)
-    if cycle is None or weeks_since is None:
-        return None
-    if weeks_since <= cycle * OVERDUE_MARGIN:
-        return None
+    if cycle is None or weeks_since is None or weeks_since <= cycle * OVERDUE_MARGIN:
+        return None, None, False
     schedule = latest.grid.get(name)
     teed_up = (
         schedule is not None
         and not schedule[5].is_working
         and not schedule[6].is_working
     )
-    if teed_up:
-        return (
-            "She's resting this Friday and Saturday — if the week allows, "
-            "she'll also get next Sunday and Monday off, completing a full "
-            "weekend."
-        )
-    return (
-        f"Hasn't had a full weekend off in {weeks_since} weeks — most "
-        f"nurses on this team get one about every {cycle} weeks."
-    )
+    return weeks_since, cycle, teed_up
 
 
 def _ensure_week_free(
