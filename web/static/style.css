@@ -601,6 +601,21 @@ p { text-wrap: pretty; }
 .person-link .person-name { flex: 1; font-weight: 600; }
 .person-link .chev { color: var(--color-ink-faint); }
 
+/* Team-page rotation summary (brainstormed 2026-09-10) — plain-English
+   Sunday/weekend-off fairness lines under a nurse's name. Padded to align
+   with .person-link's own inline padding, pulled up close under the name. */
+.rotation-intro { margin-top: 0; }
+.rotation-summary {
+  padding: 0 var(--space-2) var(--space-3);
+  margin-top: calc(-1 * var(--space-2));
+}
+.rotation-line { font-size: 0.85rem; margin: 0; }
+.rotation-note {
+  font-size: 0.85rem;
+  color: var(--color-warn-ink);
+  margin: var(--space-1) 0 0;
+}
+
 /* Selection mode on the team list. .card-select is only styled inside .card,
    which the team list does not use — without this the checkbox row would lose
    the row geometry and the 44px tap target of the .person-link it replaces. */

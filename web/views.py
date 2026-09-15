@@ -762,14 +762,22 @@ def team(name: str, department: str | None = None) -> str:
     pre-checked. Same server-rendered selection as the weeks page: no
     JavaScript, so it works on any phone (checklist §11).
     """
+    conn = get_connection()
     fac = _resolve_department_or_404(name, department)
     preselect_all = request.args.get("all") == "1"
+    weeks = store.list_roster_weeks(conn, fac.id)
+    latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
+    facts = service.rotation_summary_for(conn, fac.id, fac.nurses, latest)
     return render_template(
         "team.html",
         facility=fac,
         team_groups=group_by_rank(fac.nurses),
         select_mode=request.args.get("select") == "1" or preselect_all,
         preselect_all=preselect_all,
+        rotation={
+            name: i18n.rotation_summary_text(summary, g.lang)
+            for name, summary in facts.items()
+        },
     )
 
 

@@ -73,6 +73,9 @@
         {{ t('team.select') }}
       </a>
     </div>
+    {% if rotation %}
+      <p class="muted rotation-intro">{{ t('team.rotation_intro') }}</p>
+    {% endif %}
     {% for rank_label, members in team_groups %}
       <p class="team-group-label">{{ rank_label }}</p>
       <ul class="team">
@@ -85,6 +88,19 @@
               <span class="person-name">{{ nurse.name }}</span>
               <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
             </a>
+            {% if rotation.get(nurse.name) %}
+              {% set r = rotation[nurse.name] %}
+              <div class="rotation-summary">
+                <p class="muted rotation-line">{{ r.sunday_line }}</p>
+                {% if r.sunday_note %}
+                  <p class="rotation-note">{{ r.sunday_note }}</p>
+                {% endif %}
+                <p class="muted rotation-line">{{ r.weekend_line }}</p>
+                {% if r.weekend_note %}
+                  <p class="rotation-note">{{ r.weekend_note }}</p>
+                {% endif %}
+              </div>
+            {% endif %}
           </li>
         {% endfor %}
       </ul>

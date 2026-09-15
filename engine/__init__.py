@@ -25,9 +25,10 @@ from engine.model import (
 from engine.render import render_roster
 from engine.solver import SolverTimedOut, solve_week
 from engine.validation import InvalidRosterInput, validate_input
-from engine.warnings import coverage_summary, generate_warnings
+from engine.warnings import OVERDUE_MARGIN, coverage_summary, generate_warnings
 
 __all__ = [
+    "OVERDUE_MARGIN",
     "REASON_KEYS",
     "STATUTORY_LIMITS",
     "BlockCoverage",

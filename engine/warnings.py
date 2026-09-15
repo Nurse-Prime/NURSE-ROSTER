@@ -19,7 +19,7 @@ _FAIRNESS_THRESHOLD: float = 2.0
 # flagged overdue (design 2026-09-09-rotation-fairness-design.md §3) — a
 # proposed default; validate against real stored data and adjust if it
 # fires too eagerly or too rarely in practice.
-_OVERDUE_MARGIN: float = 1.5
+OVERDUE_MARGIN: float = 1.5
 
 _DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 _BLOCK_NAMES: tuple[str, str] = ("morning", "afternoon")
@@ -363,7 +363,7 @@ def _warn_overdue_sunday(
     """
     if cycle_weeks is None:
         return
-    threshold = cycle_weeks * _OVERDUE_MARGIN
+    threshold = cycle_weeks * OVERDUE_MARGIN
     for name in sorted(weeks_since):
         if name == srn_name:
             continue
@@ -396,7 +396,7 @@ def _warn_overdue_weekend_off(
     """
     if cycle_weeks is None:
         return
-    threshold = cycle_weeks * _OVERDUE_MARGIN
+    threshold = cycle_weeks * OVERDUE_MARGIN
     for name in sorted(weeks_since):
         if name == srn_name:
             continue

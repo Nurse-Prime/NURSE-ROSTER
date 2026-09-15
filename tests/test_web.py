@@ -508,6 +508,288 @@ def test_roster_page_shows_the_overdue_sunday_warning(
     assert "B: hasn" in body and "C: hasn" in body
 
 
+# ---------------------------------------------------------------------------
+# Team-page rotation summary (brainstormed 2026-09-10 — plain-English
+# Sunday/weekend-off fairness lines, a display feature, not a spec warning)
+# ---------------------------------------------------------------------------
+
+
+def _grid_week(
+    week_start: datetime.date, grid: dict[str, list[ShiftState]]
+) -> RosterOutput:
+    """A canned stored week with every cell chosen exactly (7 per nurse)."""
+    return RosterOutput(
+        week_start=week_start,
+        grid=grid,
+        weekly_hours=dict.fromkeys(grid, 40),
+        ending_streak=dict.fromkeys(grid, 0),
+        coverage=[],
+        warnings=[],
+    )
+
+
+def test_rotation_summary_empty_when_no_weeks_stored(db: str) -> None:
+    """Cold start: nothing generated yet, nothing to summarize."""
+    conn = store.connect(db)
+    dept_id = _seed_cadence_facility(conn, weeks=0)
+    assert service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, None) == {}
+    conn.close()
+
+
+def test_rotation_summary_shows_raw_counts_when_on_track(db: str) -> None:
+    """One stored week isn't enough elapsed time to flag anyone overdue on
+    either axis — but the raw counts still show.
+
+    Structural facts only: rendering them into a sentence is web.i18n's job
+    (see tests/test_i18n.py), so the strings live and stay correct in both
+    languages instead of only English."""
+    conn = store.connect(db)
+    dept_id = _seed_cadence_facility(conn, weeks=1)
+    latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
+
+    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+
+    assert summaries["A"].sunday_window_weeks == 4
+    assert summaries["A"].sunday_fulls == 1
+    assert summaries["A"].sunday_halves == 0
+    assert summaries["A"].sunday_overdue_weeks is None
+    assert summaries["A"].sunday_cycle_weeks is None
+    assert summaries["B"].sunday_fulls == 0
+    assert summaries["B"].sunday_halves == 0
+    assert summaries["B"].sunday_overdue_weeks is None
+    assert summaries["B"].weekend_count == 0
+    assert summaries["B"].weekend_overdue_weeks is None
+    conn.close()
+
+
+def test_rotation_summary_flags_sunday_overdue_with_no_claimed_cause(
+    db: str,
+) -> None:
+    """B and C never take a full Sunday across 6 lopsided weeks — overdue past
+    the 3-week observed cadence — but every one of those Sundays was engine-
+    chosen rest (never her own request), so no cause is claimed."""
+    conn = store.connect(db)
+    dept_id = _seed_cadence_facility(conn, weeks=6)
+    last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
+    latest = store.load_roster(conn, dept_id, last)
+
+    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+
+    assert summaries["B"].sunday_overdue_weeks == 7
+    assert summaries["B"].sunday_cycle_weeks == 3
+    assert summaries["B"].sunday_self_requested_misses == 0
+    conn.close()
+
+
+def test_rotation_summary_flags_sunday_overdue_with_self_requested_cause(
+    db: str,
+) -> None:
+    """B is overdue on full Sundays, and 3 of her last 4 Sundays were her own
+    D(r)/leave pin, not the roster's doing — the note must say so."""
+    conn = store.connect(db)
+    first = datetime.date.fromisoformat(_SUNDAY)
+    _facility_id, dept_id = store.save_combined_facility(
+        conn, OWNER, "SelfCause", _CADENCE_TEAM
+    )
+    b_sundays = [
+        ShiftState.REST,
+        ShiftState.REST,
+        ShiftState.REST_REQUESTED,
+        ShiftState.REST_REQUESTED,
+        ShiftState.REST_REQUESTED,
+        ShiftState.REST,
+    ]
+    for n, b_state in enumerate(b_sundays):
+        store.save_roster(
+            conn,
+            dept_id,
+            _sunday_week(
+                first + datetime.timedelta(days=7 * n),
+                {"A": ShiftState.FULL, "B": b_state, "C": ShiftState.REST},
+            ),
+        )
+    latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=35))
+
+    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+
+    assert summaries["B"].sunday_overdue_weeks == 7
+    assert summaries["B"].sunday_cycle_weeks == 3
+    assert summaries["B"].sunday_self_requested_misses == 3
+    assert summaries["B"].sunday_window_weeks == 4
+    conn.close()
+
+
+_W = ShiftState.PM  # a worked day, standing in for any working shift
+_R = ShiftState.REST  # an engine-chosen rest day
+
+
+def _weekend_grid(sun_mon_off: bool, fri_sat_off: bool) -> list[ShiftState]:
+    """One nurse's week: Tue-Thu always worked; Sun/Mon and Fri/Sat off or
+    worked per the flags — the only days S17 completion/tee-up cares about."""
+    sun = _R if sun_mon_off else _W
+    mon = _R if sun_mon_off else _W
+    fri = _R if fri_sat_off else _W
+    sat = _R if fri_sat_off else _W
+    return [sun, mon, _W, _W, _W, fri, sat]
+
+
+def test_rotation_summary_flags_weekend_off_overdue_not_teed_up(db: str) -> None:
+    """A completes a weekend-off block every single seam across 5 weeks
+    (avg 1/week -> 3-week cadence for 3 floor nurses); B never rests a
+    weekend day at all, including the latest week, so she's overdue and not
+    mid-block."""
+    conn = store.connect(db)
+    first = datetime.date.fromisoformat(_SUNDAY)
+    _facility_id, dept_id = store.save_combined_facility(
+        conn, OWNER, "WeekendOverdue", _CADENCE_TEAM
+    )
+    for n in range(5):
+        store.save_roster(
+            conn,
+            dept_id,
+            _grid_week(
+                first + datetime.timedelta(days=7 * n),
+                {
+                    "A": _weekend_grid(sun_mon_off=True, fri_sat_off=True),
+                    "B": _weekend_grid(sun_mon_off=False, fri_sat_off=False),
+                    "C": _weekend_grid(sun_mon_off=False, fri_sat_off=False),
+                },
+            ),
+        )
+    latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=28))
+
+    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+
+    assert summaries["B"].weekend_overdue_weeks == 5
+    assert summaries["B"].weekend_cycle_weeks == 3
+    assert summaries["B"].weekend_teed_up is False
+    conn.close()
+
+
+def test_rotation_summary_names_the_open_block_when_teed_up(db: str) -> None:
+    """B never rests a weekend day for 4 weeks, then rests Fri+Sat in the
+    latest week — overdue, but mid-block, so the wording names the open
+    block instead of just the gap."""
+    conn = store.connect(db)
+    first = datetime.date.fromisoformat(_SUNDAY)
+    _facility_id, dept_id = store.save_combined_facility(
+        conn, OWNER, "WeekendTeedUp", _CADENCE_TEAM
+    )
+    for n in range(4):
+        store.save_roster(
+            conn,
+            dept_id,
+            _grid_week(
+                first + datetime.timedelta(days=7 * n),
+                {
+                    "A": _weekend_grid(sun_mon_off=True, fri_sat_off=True),
+                    "B": _weekend_grid(sun_mon_off=False, fri_sat_off=False),
+                    "C": _weekend_grid(sun_mon_off=False, fri_sat_off=False),
+                },
+            ),
+        )
+    store.save_roster(
+        conn,
+        dept_id,
+        _grid_week(
+            first + datetime.timedelta(days=28),
+            {
+                "A": _weekend_grid(sun_mon_off=True, fri_sat_off=True),
+                "B": _weekend_grid(sun_mon_off=False, fri_sat_off=True),
+                "C": _weekend_grid(sun_mon_off=False, fri_sat_off=False),
+            },
+        ),
+    )
+    latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=28))
+
+    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+
+    assert summaries["B"].weekend_teed_up is True
+    assert summaries["B"].weekend_overdue_weeks is not None
+    conn.close()
+
+
+def test_rotation_summary_excludes_the_srn(db: str) -> None:
+    """The SRN's schedule is fixed (4-7, off weekends) and outside S16/S17 —
+    she never appears in the rotation summary."""
+    conn = store.connect(db)
+    team = _CADENCE_TEAM + [Nurse("Chief", Rank.SRN)]
+    dept_id = _seed_cadence_facility_with_team(conn, weeks=1, team=team)
+    latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
+
+    summaries = service.rotation_summary_for(conn, dept_id, team, latest)
+
+    assert "Chief" not in summaries
+    conn.close()
+
+
+def test_team_page_shows_rotation_summary_for_overdue_nurse(
+    db: str, client: FlaskClient
+) -> None:
+    """The Team page surfaces the same fairness facts as the roster-page
+    warning, but in plain English with the raw counts alongside."""
+    conn = store.connect(db)
+    _seed_cadence_facility(conn, weeks=6)
+    conn.close()
+
+    resp = client.get("/facility/Cadence/team")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sunday shifts (last 4 weeks): 0 full day, 0 half day" in body, body
+    assert "had a full-day Sunday in 7 weeks" in body, body
+    assert "about every 3 weeks" in body, body
+
+
+def test_team_page_shows_rotation_summary_in_afrikaans(
+    db: str, client: FlaskClient
+) -> None:
+    """The rotation summary is a display feature like any other page text —
+    switching to Afrikaans must translate it too, not just the page chrome
+    around it (the 2026-09-10 feature shipped this English-only; see
+    tests/test_i18n.py for the rendering unit tests this gap prompted)."""
+    conn = store.connect(db)
+    _seed_cadence_facility(conn, weeks=6)
+    conn.close()
+    client.set_cookie("lang", "af")
+
+    resp = client.get("/facility/Cadence/team")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sunday shifts (last 4 weeks)" not in body, body
+    assert "had a full-day Sunday in 7 weeks" not in body, body
+    assert "7" in body and "3" in body, body
+
+
+def test_team_page_has_no_rotation_summary_before_any_week_is_generated(
+    db: str, client: FlaskClient
+) -> None:
+    """Cold start: a team with no stored weeks yet renders cleanly, with
+    nothing to summarize — no crash, no fabricated badge."""
+    conn = store.connect(db)
+    store.save_combined_facility(conn, OWNER, "NoWeeksYet", _CADENCE_TEAM)
+    conn.close()
+
+    resp = client.get("/facility/NoWeeksYet/team")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sunday shifts" not in body
+
+
+def _seed_cadence_facility_with_team(
+    conn: store.Connection, weeks: int, team: list[Nurse]
+) -> int:
+    """Like ``_seed_cadence_facility`` but for a caller-supplied team."""
+    _facility_id, dept_id = store.save_combined_facility(conn, OWNER, "Team", team)
+    first = datetime.date.fromisoformat(_SUNDAY)
+    for n in range(weeks):
+        store.save_roster(
+            conn,
+            dept_id,
+            _sunday_week(first + datetime.timedelta(days=7 * n), _CADENCE_SUNDAYS),
+        )
+    return dept_id
+
+
 def test_generate_flashes_the_quality_note(
     client: FlaskClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
