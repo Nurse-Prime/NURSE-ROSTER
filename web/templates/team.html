@@ -115,4 +115,9 @@
   <a class="add-link" href="{{ url_for('pages.nurse_add', **facility.url_kwargs) }}">
     {{ icon('plus', 18) }} {{ t('action.add_nurse') }}
   </a>
+  {% if not select_mode %}
+    <a class="add-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+      {{ icon('users', 18) }} {{ t('team.edit') }}
+    </a>
+  {% endif %}
 {% endblock %}

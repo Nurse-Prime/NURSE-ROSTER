@@ -384,6 +384,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- one facility ---
     "action.generate_next": {"en": "Generate next week", "af": "Skep volgende week"},
     "team.heading": {"en": "Team", "af": "Span"},
+    "team.edit": {"en": "Edit team", "af": "Wysig span"},
     "team.staff": {"en": "staff", "af": "personeel"},
     "team.rotation_intro": {
         "en": "How Sunday and weekend duty has been shared out recently.",
@@ -696,6 +697,62 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Please enter a name and choose a rank.",
         "af": "Voer asseblief 'n naam in en kies 'n rang.",
     },
+    "error.team_empty": {
+        "en": "Enter at least one team member's name and rank before saving.",
+        "af": "Voer minstens een spanlid se naam en rang in voordat jy stoor.",
+    },
+    "team_edit.title": {"en": "Edit team", "af": "Wysig span"},
+    "team_edit.intro": {
+        "en": (
+            "Change names, ranks or midwife details, or use a blank row to add staff. "
+            "Mark anyone leaving the team for review before saving."
+        ),
+        "af": (
+            "Verander name, range of vroedvroubesonderhede, of gebruik 'n leë ry om "
+            "personeel by te voeg. Merk enigiemand wat die span verlaat om dit na te "
+            "gaan voordat jy stoor."
+        ),
+    },
+    "team_edit.remove": {
+        "en": "Remove from current team",
+        "af": "Verwyder uit huidige span",
+    },
+    "team_edit.review": {"en": "Review changes", "af": "Gaan veranderinge na"},
+    "team_edit.confirm_title": {
+        "en": "Review team changes",
+        "af": "Gaan spanveranderinge na",
+    },
+    "team_edit.confirm_note": {
+        "en": (
+            "Check the changes before saving. A rename also updates saved rosters; "
+            "removing someone leaves their saved roster entries intact. After adding "
+            "staff, review their carry-over on the register before generating."
+        ),
+        "af": (
+            "Gaan die veranderinge na voordat jy stoor. 'n Naamverandering werk ook "
+            "deur na gestoorde roosters; verwydering laat hul gestoorde roosterinskrywings "
+            "onveranderd. Nadat jy personeel bygevoeg het, gaan hul oordrag op die "
+            "register na voordat jy 'n rooster skep."
+        ),
+    },
+    "team_edit.added_prefix": {"en": "Add:", "af": "Voeg by:"},
+    "team_edit.removing_heading": {
+        "en": "Will be removed from the current team",
+        "af": "Word uit die huidige span verwyder",
+    },
+    "team_edit.no_rn_left": {
+        "en": (
+            "These changes leave no Registered Nurse on the team. The roster engine "
+            "will refuse to generate a week until an RN is on the team."
+        ),
+        "af": (
+            "Hierdie veranderinge laat geen geregistreerde verpleegkundige in die span "
+            "nie. Die rooster-enjin sal weier om 'n week te skep totdat 'n "
+            "geregistreerde verpleegkundige deel van die span is."
+        ),
+    },
+    "team_edit.back_to_edit": {"en": "Back to editing", "af": "Terug na wysiging"},
+    "team_edit.save": {"en": "Save team changes", "af": "Stoor spanveranderinge"},
     # --- generate flow ---
     "generate.title": {"en": "Generate roster", "af": "Skep rooster"},
     # v1 scope, said plainly: the first external user (2026-07-13) marked up her
@@ -785,6 +842,14 @@ _CATALOG: dict[str, dict[str, str]] = {
     "flash.nurse_added": {
         "en": "Nurse added: {name}.",
         "af": "Verpleegkundige bygevoeg: {name}.",  # review
+    },
+    "flash.team_saved": {
+        "en": "Team entered ({n} staff). You can update it later using Edit team.",
+        "af": "Span ingevoer ({n} personeel). Jy kan dit later met Wysig span bywerk.",
+    },
+    "flash.team_updated": {
+        "en": "Team updated: {added} added, {updated} changed, {removed} removed.",
+        "af": "Span bygewerk: {added} bygevoeg, {updated} verander, {removed} verwyder.",
     },
     "flash.nurse_updated": {"en": "Changes saved.", "af": "Veranderinge gestoor."},
     "flash.nurse_removed": {
@@ -1148,6 +1213,18 @@ _CATALOG: dict[str, dict[str, str]] = {
     "sheet.week_ending": {"en": "Week ending", "af": "Week eindig"},  # review
     "col.name_and_rank": {"en": "Name and Rank", "af": "Naam en Rang"},  # review
     "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
+    "sheet.team_entry_instruction": {
+        "en": (
+            "Enter each team member's name and select their rank. Fill in the whole "
+            "team before tapping Add staff. Blank rows are ignored; you can add or "
+            "edit members later from the Team page."
+        ),
+        "af": (
+            "Voer elke spanlid se naam in en kies hul rang. Vul die hele span in "
+            "voordat jy Voeg personeel by tik. Leë rye word geïgnoreer; jy kan later "
+            "lede op die Span-blad byvoeg of wysig."
+        ),
+    },
     "warn.assumed_fresh": {
         "en": "{names} — assumed to start fresh on Sunday. Check before you sign.",
         "af": (
@@ -1170,8 +1247,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Deel met die matrone",  # review
     },
     "sheet.say_type_names": {
-        "en": "Type each name and tap her rank.",
-        "af": "Tik elke naam en tik haar rang.",  # review
+        "en": "Enter names and select ranks.",
+        "af": "Voer name in en kies range.",  # review
     },
     "col.nurse": {"en": "Nurse", "af": "Verpleegkundige"},
     "col.hrs": {"en": "Hrs", "af": "Ure"},

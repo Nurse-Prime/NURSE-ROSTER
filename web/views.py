@@ -313,6 +313,88 @@ def facility(name: str, department: str | None = None) -> ResponseReturnValue:
 _BLANK_NAME_LINES = 6
 
 
+def _team_edit_lines_from_form(form: Mapping[str, str]) -> list[_TeamEditLine]:
+    """Read the existing-member and blank-addition rows in display order."""
+    indexes = sorted(
+        int(key.removeprefix("edit-name-"))
+        for key in form
+        if key.startswith("edit-name-") and key.removeprefix("edit-name-").isdigit()
+    )
+    return [
+        _TeamEditLine(
+            index=i,
+            original_name=form.get(f"edit-original-{i}", ""),
+            name=form.get(f"edit-name-{i}", "").strip(),
+            rank=_parse_rank(form.get(f"edit-rank-{i}", "")),
+            is_midwife=form.get(f"edit-midwife-{i}") == "on",
+            remove=form.get(f"edit-remove-{i}") == "on",
+        )
+        for i in indexes
+    ]
+
+
+def _team_changes_from_form(
+    fac: ResolvedUnit, lines: list[_TeamEditLine]
+) -> tuple[list[tuple[str, Nurse]], list[Nurse], list[str]]:
+    """Validate the submitted rows and build updates, additions, and removals."""
+    current = {n.name: n for n in fac.nurses}
+    updates: list[tuple[str, Nurse]] = []
+    additions: list[Nurse] = []
+    removals: list[str] = []
+    seen_originals: set[str] = set()
+
+    for line in lines:
+        if line.original_name:
+            if line.original_name in seen_originals:
+                raise ValueError("A team member appears more than once.")
+            seen_originals.add(line.original_name)
+            if line.original_name not in current:
+                raise ValueError(
+                    "The team changed while you were editing. Reload and try again."
+                )
+            if line.remove:
+                removals.append(line.original_name)
+                continue
+        elif line.remove:
+            raise ValueError("A new team row cannot be marked for removal.")
+
+        if not line.name:
+            if line.original_name:
+                raise ValueError(
+                    f"Enter a name for {line.original_name}, or mark the row for removal."
+                )
+            continue
+        if line.rank is None:
+            raise ValueError(f"Choose a rank for {line.name}.")
+
+        nurse = Nurse(
+            name=line.name,
+            rank=line.rank,
+            is_midwife=line.is_midwife,
+        )
+        if line.original_name:
+            updates.append((line.original_name, nurse))
+        else:
+            additions.append(nurse)
+
+    update_sources = {old_name for old_name, _ in updates}
+    final_names = [
+        n.name
+        for n in fac.nurses
+        if n.name not in update_sources and n.name not in removals
+    ]
+    final_names.extend(nurse.name for _, nurse in updates)
+    final_names.extend(nurse.name for nurse in additions)
+    if len(final_names) != len(set(final_names)):
+        raise ValueError("Each team member must have a different name.")
+    if any(nurse.name in removals for _, nurse in updates) or any(
+        nurse.name in removals for nurse in additions
+    ):
+        raise ValueError("A removed name cannot be reused in the same save.")
+
+    return updates, additions, removals
+
+
 @bp.route("/facility/<name>/sheet", methods=["GET", "POST"])
 @bp.route("/facility/<name>/d/<department>/sheet", methods=["GET", "POST"])
 def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
@@ -346,14 +428,26 @@ def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
             for line in lines
             if line.name and line.rank is not None
         ]
-        if nurses:
-            try:
-                store.add_nurses(conn, fac.id, nurses)
-            except ValueError as exc:
-                return render_template(
-                    "sheet.html", **_sheet_context(fac, error=str(exc), entered=lines)
-                )
-            _audit("nurse.add", fac.id)
+        if not nurses:
+            return render_template(
+                "sheet.html",
+                **_sheet_context(
+                    fac,
+                    error=i18n.translate("error.team_empty", g.lang),
+                    entered=lines,
+                ),
+            )
+        try:
+            store.add_nurses(conn, fac.id, nurses)
+        except ValueError as exc:
+            return render_template(
+                "sheet.html", **_sheet_context(fac, error=str(exc), entered=lines)
+            )
+        _audit("nurse.add", fac.id)
+        flash(
+            i18n.translate("flash.team_saved", g.lang).format(n=len(nurses)),
+            "success",
+        )
         # POST-redirect-GET, matching generate(): a refresh must never re-post
         # the team.
         return redirect(_unit_url("pages.sheet", fac))
@@ -505,6 +599,18 @@ class _TeamLine:
 
     name: str
     rank: Rank | None
+
+
+@dataclass(frozen=True)
+class _TeamEditLine:
+    """One existing or new member row submitted by the bulk team editor."""
+
+    index: int
+    original_name: str
+    name: str
+    rank: Rank | None
+    is_midwife: bool
+    remove: bool
 
 
 def _team_lines_from_form(form: Mapping[str, str]) -> list[_TeamLine]:
@@ -779,6 +885,126 @@ def team(name: str, department: str | None = None) -> str:
             for name, summary in facts.items()
         },
     )
+
+
+@bp.route("/facility/<name>/team/edit", methods=["GET", "POST"])
+@bp.route("/facility/<name>/d/<department>/team/edit", methods=["GET", "POST"])
+def team_edit(name: str, department: str | None = None) -> ResponseReturnValue:
+    """Edit, add, and explicitly remove team members in one reviewed save."""
+    conn = get_connection()
+    fac = _resolve_department_or_404(name, department)
+
+    if request.method == "GET":
+        lines = [
+            _TeamEditLine(
+                index=i,
+                original_name=nurse.name,
+                name=nurse.name,
+                rank=nurse.rank,
+                is_midwife=nurse.is_midwife,
+                remove=False,
+            )
+            for i, nurse in enumerate(order_by_rank(fac.nurses))
+        ]
+        lines.extend(
+            _TeamEditLine(
+                index=i,
+                original_name="",
+                name="",
+                rank=None,
+                is_midwife=True,
+                remove=False,
+            )
+            for i in range(len(lines), len(lines) + 6)
+        )
+        return render_template(
+            "team_edit.html",
+            facility=fac,
+            lines=lines,
+            ranks=_RANKS,
+            error=None,
+        )
+
+    lines = _team_edit_lines_from_form(request.form)
+    try:
+        updates, additions, removals = _team_changes_from_form(fac, lines)
+    except ValueError as exc:
+        return render_template(
+            "team_edit.html",
+            facility=fac,
+            lines=lines,
+            ranks=_RANKS,
+            error=str(exc),
+        )
+
+    phase = request.form.get("phase")
+    if phase in ("review", "edit"):
+        if phase == "edit":
+            return render_template(
+                "team_edit.html",
+                facility=fac,
+                lines=lines,
+                ranks=_RANKS,
+                error=None,
+            )
+
+        removed_members = [n for n in fac.nurses if n.name in removals]
+        replaced_names = {old_name for old_name, _ in updates}
+        current_by_name = {n.name: n for n in fac.nurses}
+        changed_updates = [
+            (old_name, nurse)
+            for old_name, nurse in updates
+            if current_by_name[old_name] != nurse
+        ]
+        remaining = [
+            n
+            for n in fac.nurses
+            if n.name not in removals and n.name not in replaced_names
+        ]
+        remaining.extend(nurse for _, nurse in updates)
+        remaining.extend(additions)
+        leaves_no_rn = not any(n.rank is Rank.RN for n in remaining)
+        return render_template(
+            "team_edit_confirm.html",
+            facility=fac,
+            lines=lines,
+            ranks=_RANKS,
+            updates=changed_updates,
+            additions=additions,
+            removals=removed_members,
+            leaves_no_rn=leaves_no_rn,
+        )
+
+    if phase != "save":
+        abort(400, "Unknown team edit action.")
+
+    try:
+        summary = store.save_team_changes(
+            conn,
+            fac.id,
+            updates,
+            additions,
+            removals,
+        )
+    except (KeyError, ValueError) as exc:
+        return render_template(
+            "team_edit.html",
+            facility=fac,
+            lines=lines,
+            ranks=_RANKS,
+            error=str(exc),
+        )
+
+    _audit("nurse.team_update", fac.id)
+    flash(
+        i18n.translate("flash.team_updated", g.lang).format(
+            added=summary.added,
+            updated=summary.updated,
+            removed=summary.removed,
+        ),
+        "success",
+    )
+    return redirect(_unit_url("pages.team", fac))
 
 
 @bp.route("/facility/<name>/team/delete", methods=["GET", "POST"])

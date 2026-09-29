@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('team_edit.confirm_title') }} &mdash; {{ facility.full_name }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+    {{ icon('chevron-right', 18) }} {{ t('team_edit.title') }}
+  </a>
+
+  <h1>{{ t('team_edit.confirm_title') }}</h1>
+  <p class="muted">{{ unit_name(facility) }}</p>
+  <p>{{ t('team_edit.confirm_note') }}</p>
+
+  {% if updates or additions %}
+    <ul class="cards">
+      {% for old_name, nurse in updates %}
+        <li class="card">
+          {{ old_name }} &rarr; {{ nurse.name }}
+          <span class="muted">&middot; {{ nurse.rank.value }}</span>
+        </li>
+      {% endfor %}
+      {% for nurse in additions %}
+        <li class="card">
+          {{ t('team_edit.added_prefix') }} {{ nurse.name }}
+          <span class="muted">&middot; {{ nurse.rank.value }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if removals %}
+    <h2>{{ t('team_edit.removing_heading') }}</h2>
+    <ul class="cards">
+      {% for nurse in removals %}
+        <li class="card">
+          {{ nurse.name }} <span class="muted">&middot; {{ nurse.rank.value }}</span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if leaves_no_rn %}
+    <div class="banner-warn" role="alert">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ t('team_edit.no_rn_left') }}</span>
+    </div>
+  {% endif %}
+
+  <form class="form" method="post" action="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% for line in lines %}
+      <input type="hidden" name="edit-name-{{ line.index }}" value="{{ line.name }}" />
+      {% if line.original_name %}
+        <input type="hidden" name="edit-original-{{ line.index }}" value="{{ line.original_name }}" />
+      {% endif %}
+      {% if line.rank %}
+        <input type="hidden" name="edit-rank-{{ line.index }}" value="{{ line.rank.value }}" />
+      {% endif %}
+      {% if line.is_midwife %}
+        <input type="hidden" name="edit-midwife-{{ line.index }}" value="on" />
+      {% endif %}
+      {% if line.remove %}
+        <input type="hidden" name="edit-remove-{{ line.index }}" value="on" />
+      {% endif %}
+    {% endfor %}
+    <div class="action-bar">
+      <button type="submit" class="btn btn-secondary" name="phase" value="edit">
+        {{ t('team_edit.back_to_edit') }}
+      </button>
+      <button type="submit" class="btn danger" name="phase" value="save">
+        {{ t('team_edit.save') }}
+      </button>
+    </div>
+  </form>
+{% endblock %}

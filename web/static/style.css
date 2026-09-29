@@ -1022,6 +1022,21 @@ thead .name-col { background: var(--color-sunken); }
 .add-link .icon { color: currentColor; }
 
 .form { margin-top: var(--space-2); }
+.team-entry-instruction {
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--color-info-bg);
+  color: var(--color-info-ink);
+  line-height: 1.45;
+}
+.team-edit-row {
+  min-width: 0;
+  margin: 0 0 var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
 .field { display: block; margin-bottom: var(--space-4); }
 .field-label {
   display: block;

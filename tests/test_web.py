@@ -1546,6 +1546,145 @@ def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
     assert b"already has a nurse" in resp.data
 
 
+def test_initial_sheet_explains_bulk_entry_and_confirms_saved_members(
+    dsn: str,
+) -> None:
+    assert _run(dsn, "add-facility", "Fresh") == 0
+    client = _client_for(dsn)
+    instructions = client.get("/facility/Fresh/sheet").get_data(as_text=True)
+    assert "Fill in the whole team before tapping Add staff" in instructions
+
+    resp = client.post(
+        "/facility/Fresh/sheet",
+        data={
+            "name-0": "Another RN",
+            "rank-0": "RN",
+            "name-1": "",
+            "rank-1": "",
+        },
+        follow_redirects=True,
+    )
+    body = resp.get_data(as_text=True)
+
+    assert "Team entered (1 staff)." in body
+    assert "Edit team" in body
+
+
+def test_empty_initial_team_submit_explains_what_to_enter(dsn: str) -> None:
+    assert _run(dsn, "add-facility", "Fresh") == 0
+    client = _client_for(dsn)
+    resp = client.post(
+        "/facility/Fresh/sheet",
+        data={"name-0": "", "rank-0": ""},
+    )
+
+    assert resp.status_code == 200
+    assert "Enter at least one team member's name and rank" in resp.get_data(
+        as_text=True
+    )
+
+
+def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
+    client: FlaskClient,
+) -> None:
+    base = "/facility/Aranos/team/edit"
+    data = {
+        "phase": "review",
+        "edit-original-0": "SRN1",
+        "edit-name-0": "SRN1",
+        "edit-rank-0": "SRN",
+        "edit-midwife-0": "on",
+        "edit-original-1": "RN1",
+        "edit-name-1": "RN1 Renamed",
+        "edit-rank-1": "RN",
+        "edit-midwife-1": "on",
+        "edit-original-2": "RN2",
+        "edit-name-2": "RN2",
+        "edit-rank-2": "RN",
+        "edit-midwife-2": "on",
+        "edit-original-3": "EN1",
+        "edit-name-3": "EN1",
+        "edit-rank-3": "EN",
+        "edit-midwife-3": "on",
+        "edit-remove-3": "on",
+        "edit-original-4": "EN2",
+        "edit-name-4": "EN2",
+        "edit-rank-4": "EN",
+        "edit-midwife-4": "on",
+        "edit-original-5": "EN3",
+        "edit-name-5": "EN3",
+        "edit-rank-5": "EN",
+        "edit-midwife-5": "on",
+        "edit-original-6": "EN4",
+        "edit-name-6": "EN4",
+        "edit-rank-6": "EN",
+        "edit-midwife-6": "on",
+        "edit-name-7": "Late RN",
+        "edit-rank-7": "RN",
+        "edit-midwife-7": "on",
+    }
+
+    review = client.post(base, data=data)
+    review_body = review.get_data(as_text=True)
+    assert review.status_code == 200
+    assert "RN1 → RN1 Renamed" in review_body
+    assert "EN1" in review_body
+    assert "Late RN" in review_body
+
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    department_id = _department_id(conn, "Aranos")
+    before_names = {
+        n.name for n in store.load_department(conn, department_id).nurses
+    }
+    conn.close()
+    assert "RN1" in before_names
+    assert "RN1 Renamed" not in before_names
+
+    data["phase"] = "save"
+    saved = client.post(base, data=data, follow_redirects=True)
+    saved_body = saved.get_data(as_text=True)
+    assert saved.status_code == 200
+    assert "Team updated: 1 added, 1 changed, 1 removed." in saved_body
+    assert "RN1 Renamed" in saved_body
+    assert "Late RN" in saved_body
+    assert "EN1" not in saved_body
+
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    department_id = _department_id(conn, "Aranos")
+    current_names = {n.name for n in store.load_department(conn, department_id).nurses}
+    historical_names = set(
+        store.load_roster(
+            conn, department_id, datetime.date.fromisoformat(_SUNDAY)
+        ).grid
+    )
+    conn.close()
+    assert "RN1 Renamed" in current_names
+    assert "EN1" not in current_names
+    assert "RN1 Renamed" in historical_names
+    assert "EN1" in historical_names
+    sheet = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert 'name="last_off:Late RN"' in sheet
+
+
+def test_bulk_team_editor_rejects_duplicate_names_without_saving(
+    client: FlaskClient,
+) -> None:
+    resp = client.post(
+        "/facility/Aranos/team/edit",
+        data={
+            "phase": "review",
+            "edit-original-0": "SRN1",
+            "edit-name-0": "RN1",
+            "edit-rank-0": "SRN",
+            "edit-midwife-0": "on",
+        },
+    )
+    body = resp.get_data(as_text=True)
+    assert resp.status_code == 200
+    assert "Each team member must have a different name" in body
+    assert 'value="RN1"' in body
+
+
 def test_add_nurse_without_rank_is_rejected(client: FlaskClient) -> None:
     resp = client.post(
         "/facility/Aranos/team/add", data={"nurse_name": "No Rank", "rank": ""}
