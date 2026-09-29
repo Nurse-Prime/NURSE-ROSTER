@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('team_edit.title') }} &mdash; {{ facility.full_name }}{% endblock %}
+{% block content %}
+  <a class="back-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <h1>{{ t('team_edit.title') }}</h1>
+  <p class="muted">{{ unit_name(facility) }}</p>
+  <p>{{ t('team_edit.intro') }}</p>
+
+  {% if error %}
+    <div class="banner-warn" role="alert">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ error }}</span>
+    </div>
+  {% endif %}
+
+  <form class="form" method="post" action="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% for line in lines %}
+      <fieldset class="card team-edit-row">
+        {% if line.original_name %}
+          <input type="hidden" name="edit-original-{{ line.index }}" value="{{ line.original_name }}" />
+        {% endif %}
+        <label class="field">
+          <span class="field-label">{{ t('field.name') }}</span>
+          <input
+            type="text"
+            name="edit-name-{{ line.index }}"
+            value="{{ line.name }}"
+            autocomplete="off"
+            {% if line.original_name and not line.remove %}required{% endif %}
+          />
+        </label>
+        <label class="field">
+          <span class="field-label">{{ t('field.rank') }}</span>
+          <select name="edit-rank-{{ line.index }}">
+            <option value="" {% if not line.rank %}selected{% endif %}>{{ t('field.choose') }}</option>
+            {% for rank in ranks %}
+              <option value="{{ rank.value }}" {% if line.rank == rank %}selected{% endif %}>
+                {{ rank.value }}
+              </option>
+            {% endfor %}
+          </select>
+        </label>
+        <label class="check">
+          <input
+            type="checkbox"
+            name="edit-midwife-{{ line.index }}"
+            {% if line.is_midwife %}checked{% endif %}
+          />
+          <span>{{ t('field.midwife') }}</span>
+        </label>
+        {% if line.original_name %}
+          <label class="check danger">
+            <input
+              type="checkbox"
+              name="edit-remove-{{ line.index }}"
+              {% if line.remove %}checked{% endif %}
+            />
+            <span>{{ t('team_edit.remove') }}</span>
+          </label>
+        {% endif %}
+      </fieldset>
+    {% endfor %}
+    <div class="action-bar">
+      <a class="btn btn-secondary" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+        {{ t('action.cancel') }}
+      </a>
+      <button type="submit" class="btn btn-primary" name="phase" value="review">
+        {{ t('team_edit.review') }}
+      </button>
+    </div>
+  </form>
+{% endblock %}

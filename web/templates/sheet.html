@@ -32,6 +32,17 @@
     </dl>
   </header>
 
+  {% if state == 'empty' %}
+    <p class="team-entry-instruction">{{ t('sheet.team_entry_instruction') }}</p>
+  {% else %}
+    <div class="section-row">
+      <span></span>
+      <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+        {{ t('team.edit') }}
+      </a>
+    </div>
+  {% endif %}
+
   {# Cold start only: once a roster exists the streak carries forward and this
      never appears again — which is what makes a tap per nurse acceptable. #}
   {% if show_carry %}

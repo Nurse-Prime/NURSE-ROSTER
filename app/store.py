@@ -101,6 +101,15 @@ class StoredDepartment:
 
 
 @dataclass(frozen=True)
+class TeamChangeSummary:
+    """Counts of team edits actually persisted by :func:`save_team_changes`."""
+
+    added: int
+    updated: int
+    removed: int
+
+
+@dataclass(frozen=True)
 class StoredFacility:
     """A facility (the building/organisation) as it lives in the database.
 
@@ -471,6 +480,122 @@ def update_nurse(
         raise KeyError(f"department {department_id} has no nurse named {name!r}")
 
 
+def save_team_changes(
+    conn: Connection,
+    department_id: int,
+    updates: list[tuple[str, Nurse]],
+    additions: list[Nurse],
+    removals: list[str],
+) -> TeamChangeSummary:
+    """Apply a bulk team edit as one transaction, preserving renamed history.
+
+    Renames are staged through unique temporary names so swaps and longer rename
+    cycles do not collide with the department's unique-name constraint. The same
+    staging names are carried through stored roster rows, keeping the week seam
+    matched to the right nurse. Removed nurses leave historical roster snapshots
+    untouched.
+    """
+    _require_department(conn, department_id)
+    current = {n.name: n for n in _load_nurses(conn, department_id)}
+    update_names = [old_name for old_name, _ in updates]
+    remove_names = set(removals)
+
+    if len(update_names) != len(set(update_names)):
+        raise ValueError("a team member was submitted more than once")
+    if len(removals) != len(remove_names):
+        raise ValueError("a team member was selected for removal more than once")
+    if not set(update_names) <= current.keys():
+        raise KeyError("the team changed while it was being edited; reload the page")
+    if not remove_names <= current.keys():
+        raise KeyError("the team changed while it was being edited; reload the page")
+    if remove_names & set(update_names):
+        raise ValueError("a team member cannot be edited and removed at the same time")
+
+    update_by_name = dict(updates)
+    if any(not nurse.name.strip() for nurse in [*update_by_name.values(), *additions]):
+        raise ValueError("every team member needs a name")
+
+    # A removed nurse's old name cannot be reused in the same save: their
+    # historical row may share a week with the nurse being renamed to that name.
+    if any(nurse.name in remove_names for nurse in [*update_by_name.values(), *additions]):
+        raise ValueError("a removed name cannot be reused in the same save")
+
+    unchanged_names = set(current) - set(update_names) - remove_names
+    final_names = [
+        *unchanged_names,
+        *(nurse.name for nurse in update_by_name.values()),
+        *(nurse.name for nurse in additions),
+    ]
+    if len(final_names) != len(set(final_names)):
+        raise ValueError("each team member must have a different name")
+
+    updated_count = sum(
+        current[old_name] != nurse for old_name, nurse in updates
+    )
+    try:
+        with conn.transaction():
+            live_names = {
+                _as_str(row[0])
+                for row in conn.execute(
+                    "SELECT name FROM nurse WHERE department_id = %s FOR UPDATE",
+                    (department_id,),
+                ).fetchall()
+            }
+            if not set(update_names) <= live_names or not remove_names <= live_names:
+                raise KeyError(
+                    "the team changed while it was being edited; reload the page"
+                )
+
+            removed_rows = []
+            if remove_names:
+                removed_rows = conn.execute(
+                    "DELETE FROM nurse "
+                    "WHERE department_id = %s AND name = ANY(%s) "
+                    "RETURNING name",
+                    (department_id, list(remove_names)),
+                ).fetchall()
+
+            occupied_names = set(current) | set(final_names)
+            staged: list[tuple[str, str, Nurse]] = []
+            for old_name, nurse in updates:
+                if old_name == nurse.name:
+                    continue
+                temporary_name = f"__team_edit_{uuid.uuid4().hex}"
+                while temporary_name in occupied_names:
+                    temporary_name = f"__team_edit_{uuid.uuid4().hex}"
+                occupied_names.add(temporary_name)
+                _rename_nurse_rows(conn, department_id, old_name, temporary_name)
+                staged.append((temporary_name, nurse.name, nurse))
+
+            for temporary_name, new_name, _nurse in staged:
+                _rename_nurse_rows(conn, department_id, temporary_name, new_name)
+
+            for old_name, nurse in updates:
+                target_name = nurse.name
+                cursor = conn.execute(
+                    "UPDATE nurse SET rank = %s, is_midwife = %s "
+                    "WHERE department_id = %s AND name = %s",
+                    (nurse.rank.value, nurse.is_midwife, department_id, target_name),
+                )
+                if cursor.rowcount == 0:
+                    raise KeyError(
+                        "the team changed while it was being edited; reload the page"
+                    )
+
+            _insert_nurses(conn, department_id, additions)
+    except psycopg.errors.UniqueViolation as exc:
+        raise ValueError(
+            "A team member with one of these names was added in another tab. "
+            "Reload the team and try again."
+        ) from exc
+
+    return TeamChangeSummary(
+        added=len(additions),
+        updated=updated_count,
+        removed=len(removed_rows),
+    )
+
+
 def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, int]:
     """The cold-start carry-over streak for each of a department's nurses.
 
@@ -575,27 +700,31 @@ def rename_nurse(
 
     try:
         with conn.transaction():
-            cursor = conn.execute(
-                "UPDATE nurse SET name = %s WHERE department_id = %s AND name = %s",
-                (new_name, department_id, old_name),
-            )
-            if cursor.rowcount == 0:
-                raise KeyError(
-                    f"department {department_id} has no nurse named {old_name!r}"
-                )
-            # Carry the name across stored rosters so the seam still matches and the
-            # historical record stays accurate. Table names are fixed literals.
-            for table in ("roster_nurse", "roster_cell"):
-                conn.execute(
-                    f"UPDATE {table} SET nurse_name = %s "  # noqa: S608
-                    "WHERE nurse_name = %s AND roster_id IN "
-                    "(SELECT id FROM roster WHERE department_id = %s)",
-                    (new_name, old_name, department_id),
-                )
+            _rename_nurse_rows(conn, department_id, old_name, new_name)
     except psycopg.errors.UniqueViolation as exc:
         raise ValueError(
             f"department {department_id} already has a nurse named {new_name!r}"
         ) from exc
+
+
+def _rename_nurse_rows(
+    conn: Connection, department_id: int, old_name: str, new_name: str
+) -> None:
+    """Rename one nurse and her stored roster rows within the current transaction."""
+    cursor = conn.execute(
+        "UPDATE nurse SET name = %s WHERE department_id = %s AND name = %s",
+        (new_name, department_id, old_name),
+    )
+    if cursor.rowcount == 0:
+        raise KeyError(f"department {department_id} has no nurse named {old_name!r}")
+    # The week seam matches by name; migrate every stored snapshot with the team row.
+    for table in ("roster_nurse", "roster_cell"):
+        conn.execute(
+            f"UPDATE {table} SET nurse_name = %s "  # noqa: S608
+            "WHERE nurse_name = %s AND roster_id IN "
+            "(SELECT id FROM roster WHERE department_id = %s)",
+            (new_name, old_name, department_id),
+        )
 
 
 def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> int:
