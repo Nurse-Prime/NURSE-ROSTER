@@ -13,6 +13,8 @@ These values are read by gunicorn when started with ``-c gunicorn.conf.py``.
 
 import os
 
+from gunicorn.glogging import Logger
+
 # Bind to the port Render injects (0.0.0.0 so the platform can reach us); fall
 # back to 8000 for a local ``gunicorn -c gunicorn.conf.py "web:create_app()"``.
 bind = f"0.0.0.0:{os.environ.get('PORT', '8000')}"
@@ -24,15 +26,31 @@ bind = f"0.0.0.0:{os.environ.get('PORT', '8000')}"
 timeout = 120
 graceful_timeout = 120
 
-# A couple of workers so one slow solve doesn't block every other request. Kept
-# small on purpose: CP-SAT is CPU/memory-heavy and Render instances are modest.
-# Override with the WEB_CONCURRENCY env var if the instance size changes.
+# Kept small on purpose: CP-SAT is CPU/memory-heavy and Render instances are
+# modest. Render sets WEB_CONCURRENCY from the instance's CPUs — 1 on the current
+# plan, so production runs a single worker and a solve holds up other requests
+# until it finishes. The "2" is only the local default.
 workers = int(os.environ.get("WEB_CONCURRENCY", "2"))
 
-# No gunicorn access log: its default line records the full URL, query string
-# included, plus the Referer — both can name a nurse or a sick-leave day. The
-# app writes its own request line (path only, nurse names redacted — see
-# docs/decisions/002-*.md), so nothing is lost. Errors still go to stderr, which
-# Render captures (no log files on ephemeral disks).
+
+class _NoAccessLog(Logger):
+    """gunicorn's logger with the access line switched off.
+
+    That line records the full URL, query string included, plus the Referer —
+    both can name a nurse or a sick-leave day. Setting ``accesslog = None`` is
+    not enough: Render sets ``GUNICORN_CMD_ARGS="--access-logfile - …"`` on
+    every Python service, and those args override this file. The logger class
+    isn't among them, so this holds. The app writes its own request line (path
+    only, nurse names redacted — see docs/decisions/002-*.md), so nothing is lost.
+    """
+
+    def access(
+        self, resp: object, req: object, environ: object, request_time: object
+    ) -> None:
+        return None
+
+
+logger_class = _NoAccessLog
 accesslog = None
+# Errors still go to stderr, which Render captures (no files on ephemeral disks).
 errorlog = "-"
