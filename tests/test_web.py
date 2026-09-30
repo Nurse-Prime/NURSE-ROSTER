@@ -1633,9 +1633,7 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
 
     conn = store.connect(client.application.config["DATABASE_URL"])
     department_id = _department_id(conn, "Aranos")
-    before_names = {
-        n.name for n in store.load_department(conn, department_id).nurses
-    }
+    before_names = {n.name for n in store.load_department(conn, department_id).nurses}
     conn.close()
     assert "RN1" in before_names
     assert "RN1 Renamed" not in before_names

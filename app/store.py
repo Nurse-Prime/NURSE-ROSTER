@@ -517,7 +517,9 @@ def save_team_changes(
 
     # A removed nurse's old name cannot be reused in the same save: their
     # historical row may share a week with the nurse being renamed to that name.
-    if any(nurse.name in remove_names for nurse in [*update_by_name.values(), *additions]):
+    if any(
+        nurse.name in remove_names for nurse in [*update_by_name.values(), *additions]
+    ):
         raise ValueError("a removed name cannot be reused in the same save")
 
     unchanged_names = set(current) - set(update_names) - remove_names
@@ -529,9 +531,7 @@ def save_team_changes(
     if len(final_names) != len(set(final_names)):
         raise ValueError("each team member must have a different name")
 
-    updated_count = sum(
-        current[old_name] != nurse for old_name, nurse in updates
-    )
+    updated_count = sum(current[old_name] != nurse for old_name, nurse in updates)
     try:
         with conn.transaction():
             live_names = {
