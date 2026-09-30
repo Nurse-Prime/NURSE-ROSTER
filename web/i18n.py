@@ -730,9 +730,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
         "af": (
             "Gaan die veranderinge na voordat jy stoor. 'n Naamverandering werk ook "
-            "deur na gestoorde roosters; verwydering laat hul gestoorde roosterinskrywings "
-            "onveranderd. Nadat jy personeel bygevoeg het, gaan hul oordrag op die "
-            "register na voordat jy 'n rooster skep."
+            "deur na gestoorde roosters; verwydering laat hul gestoorde "
+            "roosterinskrywings onveranderd. Nadat jy personeel bygevoeg het, "
+            "gaan hul oordrag op die register na voordat jy 'n rooster skep."
         ),
     },
     "team_edit.added_prefix": {"en": "Add:", "af": "Voeg by:"},
@@ -849,7 +849,10 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "flash.team_updated": {
         "en": "Team updated: {added} added, {updated} changed, {removed} removed.",
-        "af": "Span bygewerk: {added} bygevoeg, {updated} verander, {removed} verwyder.",
+        "af": (
+            "Span bygewerk: {added} bygevoeg, {updated} verander, "
+            "{removed} verwyder."
+        ),
     },
     "flash.nurse_updated": {"en": "Changes saved.", "af": "Veranderinge gestoor."},
     "flash.nurse_removed": {

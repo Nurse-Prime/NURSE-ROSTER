@@ -361,7 +361,8 @@ def _team_changes_from_form(
         if not line.name:
             if line.original_name:
                 raise ValueError(
-                    f"Enter a name for {line.original_name}, or mark the row for removal."
+                    f"Enter a name for {line.original_name}, "
+                    "or mark the row for removal."
                 )
             continue
         if line.rank is None:
