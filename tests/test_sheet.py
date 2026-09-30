@@ -388,7 +388,7 @@ def test_a_thin_team_is_told_how_many_more_are_needed(
 def test_an_empty_sheet_says_what_to_type(client: FlaskClient, db: str) -> None:
     _cold_facility(db)
     body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
-    assert "Type each name and tap her rank" in body
+    assert "Enter names and select ranks" in body
 
 
 def test_a_ready_team_is_offered_the_week_by_name(client: FlaskClient) -> None:

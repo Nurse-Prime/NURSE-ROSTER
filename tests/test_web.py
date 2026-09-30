@@ -1604,9 +1604,10 @@ def test_empty_initial_team_submit_explains_what_to_enter(dsn: str) -> None:
     )
 
     assert resp.status_code == 200
-    assert "Enter at least one team member's name and rank" in resp.get_data(
-        as_text=True
-    )
+    # The apostrophe is HTML-escaped in the page, so match around it.
+    body = resp.get_data(as_text=True)
+    assert "Enter at least one team member" in body
+    assert "s name and rank before saving" in body
 
 
 def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
@@ -1652,7 +1653,8 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     review = client.post(base, data=data)
     review_body = review.get_data(as_text=True)
     assert review.status_code == 200
-    assert "RN1 → RN1 Renamed" in review_body
+    # The template writes the arrow as an HTML entity.
+    assert "RN1 &rarr; RN1 Renamed" in review_body
     assert "EN1" in review_body
     assert "Late RN" in review_body
 
