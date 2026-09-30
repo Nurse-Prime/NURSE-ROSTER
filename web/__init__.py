@@ -88,12 +88,17 @@ _WRITE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 
 def _is_production() -> bool:
-    """Whether this process was declared a production deploy (``ENV=production``).
+    """Whether this process is a production deploy.
 
-    The one switch both the boot guard and the cookie-transport hardening key
-    off — set once in the host's environment, never inferred.
+    Declared by ``ENV=production``, or detected on Render, which always sets
+    ``RENDER=true``: detection fails closed, so a deploy that forgot to declare
+    itself still refuses the dev secrets rather than booting on them (see
+    docs/decisions/012-production-is-detected-not-declared.md). The one switch
+    the boot guard, the cookie-transport hardening and Sentry's environment
+    all key off.
     """
-    return os.environ.get("ENV", "").strip().lower() == "production"
+    declared = os.environ.get("ENV", "").strip().lower() == "production"
+    return declared or bool(os.environ.get("RENDER"))
 
 
 def _require_production_config() -> None:
@@ -119,9 +124,16 @@ def _require_production_config() -> None:
     missing = [name for name in required if not os.environ.get(name)]
     if missing:
         raise RuntimeError(
-            "ENV=production but these environment variables are not set: "
-            f"{', '.join(missing)}. Set them in the host's secret store — "
-            "they must never live in the repo (.env.example documents each)."
+            "This is a production deploy (ENV=production or RENDER is set) but "
+            f"these environment variables are not set: {', '.join(missing)}. Set "
+            "them in the host's secret store — they must never live in the repo "
+            "(.env.example documents each)."
+        )
+    if os.environ.get("SECRET_KEY") == _DEV_SECRET_KEY:
+        raise RuntimeError(
+            "SECRET_KEY is the public development key from the repo; anyone could "
+            "forge a session with it. Set a long random value in the host's "
+            "secret store."
         )
 
 
@@ -174,7 +186,7 @@ def create_app(dsn: str | None = None) -> Flask:
     # app build — configure_logging is idempotent and init_sentry no-ops with no
     # DSN — so tests that spin up many apps don't stack handlers or need the SDK.
     logging_config.configure_logging()
-    observability.init_sentry()
+    observability.init_sentry(production=_is_production())
     app = Flask(__name__)
     app.config["DATABASE_URL"] = (
         dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN

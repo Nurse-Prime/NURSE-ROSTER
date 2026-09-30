@@ -7,6 +7,7 @@ boot — a deploy can never silently run on the publicly-known dev values.
 
 import pytest
 
+import web
 from engine.config import STATUTORY_LIMITS, LegalLimits
 from web import create_app
 
@@ -58,10 +59,44 @@ def test_local_run_needs_no_environment(
     monkeypatch: pytest.MonkeyPatch, dsn: str
 ) -> None:
     """Without ENV=production, a fresh checkout boots on local defaults."""
-    for name in ("ENV", *_REQUIRED):
+    for name in ("ENV", "RENDER", *_REQUIRED):
         monkeypatch.delenv(name, raising=False)
     app = create_app(dsn)
     assert app.config["DATABASE_URL"] == dsn
+
+
+def test_render_counts_as_production_even_without_env(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    """Detection fails closed (decision 012): Render always sets RENDER=true,
+    so a deploy that forgot ENV=production still refuses to boot on the
+    publicly-known dev session key — which would let anyone forge a login."""
+    _set_all(monkeypatch, dsn)
+    monkeypatch.delenv("ENV")
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.delenv("SECRET_KEY")
+    with pytest.raises(RuntimeError, match="SECRET_KEY"):
+        create_app()
+
+
+def test_render_with_every_secret_boots_hardened(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    _set_all(monkeypatch, dsn)
+    monkeypatch.delenv("ENV")
+    monkeypatch.setenv("RENDER", "true")
+    app = create_app()
+    assert app.config["SESSION_COOKIE_SECURE"] is True
+
+
+def test_production_refuses_the_development_session_key(
+    monkeypatch: pytest.MonkeyPatch, dsn: str
+) -> None:
+    """Setting SECRET_KEY to the in-repo dev value is as bad as not setting it."""
+    _set_all(monkeypatch, dsn)
+    monkeypatch.setenv("SECRET_KEY", web._DEV_SECRET_KEY)
+    with pytest.raises(RuntimeError, match="development"):
+        create_app()
 
 
 # ---------------------------------------------------------------------------
