@@ -216,10 +216,10 @@ seed data for a user).
 safe local-stack defaults, so a fresh checkout runs with no setup. For local
 overrides copy `.env.example` to `.env` (gitignored; `python -m web` /
 `python -m app` load it automatically). Production sets `ENV=production` plus
-`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and `SECRET_KEY` in the
-host's secret store — with `ENV=production` the app refuses to boot unless all
-of them are explicitly set, so a deploy can never silently run on dev
-defaults.
+`DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
+and `SECRET_KEY` in the host's secret store — with `ENV=production` the app
+refuses to boot unless all of them are explicitly set, so a deploy can never
+silently run on dev defaults.
 
 ### Using it on a phone (build-plan W4)
 
@@ -265,12 +265,16 @@ project — completely separate from local dev (which uses the local stack).
 - **Python version:** pinned by `.python-version`
 - **Environment variables** (Render → service → Environment): `ENV=production`,
   `SECRET_KEY`, `DATABASE_URL` (the **Session pooler** URI — the direct
-  connection is IPv6-only), `SUPABASE_URL`, `SUPABASE_ANON_KEY`. With
-  `ENV=production` the app refuses to boot unless all are set.
+  connection is IPv6-only), `SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`. With `ENV=production` the app refuses to boot
+  unless all are set. Also set `SOLVER_WORKERS` (e.g. `2`) — not enforced at
+  boot, but without it solve quality decays on a small host; see
+  `docs/runbook.md` for the full table.
 - **Custom domain:** `off-on-duty.com` (Namecheap DNS → Render). The apex is an
   `A` record to Render's IP; `www` is a `CNAME` to the service. Setting
-  `CANONICAL_HOST=off-on-duty.com` makes the app 301-redirect `www` and the
-  `*.onrender.com` URL to the apex, so search engines index one address.
+  `CANONICAL_HOST=off-on-duty.com` makes the app 301-redirect `www` to the apex;
+  the `*.onrender.com` URL is left serving (Render's health check uses it) with
+  a `noindex` header, so search engines still index one address.
 - **Schema:** applied to the hosted project with `supabase db push` (the
   project is linked; migrations live in `supabase/migrations/`).
 - **Supabase Auth:** Site URL + Redirect URLs must include

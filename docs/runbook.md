@@ -8,9 +8,9 @@ Closes production-quality-checklist §15 [T2]. Keep it true as the setup changes
 | Piece | Where | Notes |
 |---|---|---|
 | Web app (Flask + engine, one process) | **Render** Web Service | Branch `main`, auto-deploy on push. Start command: `gunicorn -c gunicorn.conf.py "web:create_app()"` |
-| Public domain | **off-on-duty.com** (Namecheap DNS) | Apex is canonical; `www` + `*.onrender.com` redirect to it. Set `CANONICAL_HOST=off-on-duty.com` in Render. |
+| Public domain | **off-on-duty.com** (Namecheap DNS) | Apex is canonical; `www` redirects to it. The `*.onrender.com` URL is deliberately *not* redirected (Render's health check rides on it) — it answers with `X-Robots-Tag: noindex` instead. Set `CANONICAL_HOST=off-on-duty.com` in Render. |
 | Database + Auth | **Supabase** (hosted, London) | Postgres (RLS per owner) + GoTrue auth. Schema is owned by `supabase/migrations/`. |
-| CI | **GitHub Actions** (`.github/workflows/ci.yml`) | Lint+type, full test suite (Supabase CLI in CI), pip-audit. A red build blocks merge. |
+| CI | **GitHub Actions** (`.github/workflows/ci.yml`) | Configured (lint+type, full test suite, pip-audit) but **has never run** — every Actions run fails at startup (suspected billing, unconfirmed as of 2026-09-30). Until it runs, the **local full suite is the only gate**. |
 
 ## Environment variables (Render production)
 
@@ -26,6 +26,7 @@ The app **refuses to boot** with `ENV=production` unless every required secret i
 | `SUPABASE_ANON_KEY` | yes | Public client key |
 | `SUPABASE_SERVICE_ROLE_KEY` | **yes (new)** | Admin key for in-app account deletion. Supabase → Settings → API → `service_role`. Secret; server-side only. |
 | `CANONICAL_HOST` | yes | `off-on-duty.com` — single-host canonicalisation |
+| `SOLVER_WORKERS` | yes (e.g. `2`) | Caps CP-SAT's parallel search workers. Left unset on a ~1-CPU host, the library default thrashes the core and roster quality visibly decays (measured 2026-07-16). Not enforced at boot — a missing value degrades silently, so check it when recreating the service. |
 | `SENTRY_DSN` | optional (new) | If set, enables Sentry error tracking. Inert when unset. |
 | `RENDER_GIT_COMMIT` | set by Render | The running commit, recorded as the Sentry `release` so an alert names the deploy that broke. Nothing to configure — Render injects it. |
 
@@ -35,7 +36,9 @@ Secrets live **only** in Render's secret store, never in the repo (`.env.example
 
 Auto-deploy on push to `main`. To ship:
 
-1. Merge the PR to `main` (CI must be green).
+1. Run the full test suite locally and confirm it passes (`colima start && supabase start`,
+   then `./venv/bin/python -m pytest -q`, ~40 min) — CI does not run yet (see above).
+   Then merge the PR to `main`.
 2. **If the change includes a new DB migration** in `supabase/migrations/`, apply it to the
    hosted database **before** the app code that needs it goes live:
    `supabase db push` (the CLI is linked + logged in).

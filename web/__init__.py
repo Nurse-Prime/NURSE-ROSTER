@@ -11,13 +11,16 @@ Run it for development with ``python -m web`` (see :mod:`web.__main__`).
 
 import os
 import secrets
+from pathlib import Path
+from typing import Any
 from urllib.parse import urlsplit
 
 from flask import Flask, Response, abort, g, redirect, request, url_for
+from werkzeug.security import safe_join
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from app import store
-from web import auth, i18n, logging_config, observability
+from web import assets, auth, i18n, logging_config, observability
 from web.db import close_connection
 from web.views import bp
 
@@ -221,6 +224,27 @@ def create_app(dsn: str | None = None) -> Flask:
     # after_request sees g.owner_id once the login wall below has set it.
     observability.register_request_logging(app)
     observability.register_error_handlers(app)
+
+    @app.url_defaults
+    def _version_static_urls(endpoint: str, values: dict[str, Any]) -> None:
+        """Give every stylesheet and script URL its content version (``?v=``).
+
+        A changed file then has a new URL, so the service worker's cache-first
+        rule can never serve a stale copy (see :mod:`web.assets`). A file that
+        can't be read keeps a plain URL — an error page must still render.
+        """
+        filename = values.get("filename")
+        if endpoint != "static" or "v" in values or not isinstance(filename, str):
+            return
+        if not filename.endswith(assets.VERSIONED_SUFFIXES) or not app.static_folder:
+            return
+        path = safe_join(app.static_folder, filename)
+        if path is None:
+            return
+        try:
+            values["v"] = assets.asset_version(Path(path))
+        except OSError:
+            return
 
     @app.before_request
     def _canonical_host_redirect() -> WerkzeugResponse | None:

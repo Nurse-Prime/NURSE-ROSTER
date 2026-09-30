@@ -43,6 +43,13 @@ if TYPE_CHECKING:
 _REQUEST_ID_ATTR = "request_id"
 _REQUEST_START_ATTR = "_request_start"
 
+# The only request headers a Sentry event keeps (lower-cased) — enough to tell
+# a phone from a desktop and a form post from a page load, nothing that names
+# a person or a previous page.
+_SENTRY_HEADERS_KEPT = frozenset(
+    {"user-agent", "content-type", "content-length", "host"}
+)
+
 
 def init_sentry() -> bool:
     """Initialise Sentry iff ``SENTRY_DSN`` is set; otherwise do nothing (§8 [T2]).
@@ -79,9 +86,14 @@ def init_sentry() -> bool:
             # that preceded it.
             LoggingIntegration(event_level=None),
         ],
-        # Don't attach request bodies/headers to events — they can carry the
-        # email, password, or session cookie we are careful never to log (§8).
+        # Keeps cookies, the client IP and the auth headers off events. It does
+        # NOT keep off form bodies, frame locals, the query string or Referer —
+        # the two options below and _scrub_event handle those (§8).
         send_default_pii=False,
+        # A form body can hold a nurse's name, a marked day-off grid, an email.
+        max_request_body_size="never",
+        # Every frame's locals would otherwise ride along — nurse_name included.
+        include_local_variables=False,
         environment=os.environ.get("ENV", "development"),
         # Which deploy broke. Render exposes the running commit as
         # RENDER_GIT_COMMIT; unset locally, and Sentry simply records no release.
@@ -96,16 +108,30 @@ def init_sentry() -> bool:
 def _scrub_event(event: "Event", _hint: "Hint") -> "Event":
     """Strip a nurse's name out of a Sentry event before it leaves the process (§8).
 
-    ``send_default_pii=False`` already keeps bodies, headers and cookies off the
-    event, but not the URL — and one route names a nurse in the path (see
-    :func:`web.logging_config.redact_path`, the single source of that rule). The
-    transaction gets the same treatment, since it is derived from the same path.
+    ``send_default_pii=False`` keeps cookies and the client IP off the event, but
+    not the URL, the query string, the body, or the Referer. One route names a
+    nurse in the path (see :func:`web.logging_config.redact_path`, the single
+    source of that rule); the query string can carry a marked day-off grid with
+    leave types (``?off=Name|date|leave:sick``); the Referer is the previous
+    page's full URL. The path is redacted, the query string and body are
+    dropped, and only an allow-list of headers survives — so a header added at
+    the edge (a forwarded client IP) can't slip through either. The transaction
+    is redacted too, since it is derived from the same path.
     """
     request_data = event.get("request")
     if isinstance(request_data, dict):
         url = request_data.get("url")
         if isinstance(url, str):
             request_data["url"] = logging_config.redact_path(url)
+        request_data.pop("query_string", None)
+        request_data.pop("data", None)
+        headers = request_data.get("headers")
+        if isinstance(headers, dict):
+            request_data["headers"] = {
+                name: value
+                for name, value in headers.items()
+                if name.lower() in _SENTRY_HEADERS_KEPT
+            }
     transaction = event.get("transaction")
     if isinstance(transaction, str):
         event["transaction"] = logging_config.redact_path(transaction)

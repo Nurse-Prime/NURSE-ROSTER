@@ -15,6 +15,7 @@ import json
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -49,7 +50,7 @@ from engine import (
     generate_warnings,
     team_summary,
 )
-from web import auth, directory, i18n
+from web import assets, auth, directory, i18n
 from web.db import get_connection
 from web.display import day_presence, group_by_rank, legend, order_by_rank, roster_rows
 from web.logging_config import log_audit, log_infeasible, log_solve, log_solve_timeout
@@ -186,12 +187,32 @@ def service_worker() -> ResponseReturnValue:
     A service worker only controls URLs beneath its own path, so it must live at
     ``/sw.js`` (not Flask's ``/static/…``) to control the whole app. Served
     ``no-cache`` so a deployed worker update is revalidated and reaches browsers
-    promptly rather than being pinned by an intermediary cache.
+    promptly rather than being pinned by an intermediary cache. Rendered, not a
+    static file: its shell list carries versioned URLs and its cache name is
+    derived from the assets it caches (:mod:`web.assets`).
     """
     static = current_app.static_folder
     if static is None:  # never None for a normal app; a plain abort beats an assert
         abort(500)  # (asserts are stripped under `python -O`, leaving a TypeError)
-    resp = send_from_directory(static, "sw.js", mimetype="text/javascript")
+    templates = Path(current_app.root_path) / (
+        current_app.template_folder or "templates"
+    )
+    shell = [
+        url_for("static", filename="style.css"),
+        url_for("static", filename="fonts/source-serif-4-latin.woff2"),
+        url_for("pages.manifest"),
+        url_for("static", filename="icons/icon-192.png"),
+        url_for("static", filename="icons/icon-512.png"),
+        url_for("pages.offline"),
+    ]
+    resp = Response(
+        render_template(
+            "sw.js",
+            shell=shell,
+            cache_version=assets.worker_cache_version(Path(static), templates),
+        ),
+        mimetype="text/javascript",
+    )
     resp.headers["Cache-Control"] = "no-cache"
     return resp
 

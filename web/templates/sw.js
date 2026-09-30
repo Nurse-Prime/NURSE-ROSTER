@@ -4,16 +4,14 @@
  * generating a week needs the server-side engine (OR-Tools), so that stays
  * online-only. Strategy: cache-first for static assets (CSS, icons, manifest);
  * network-first for page navigations, falling back to a cached offline page
- * when the network is unreachable. Bump CACHE_VERSION to retire an old cache. */
-const CACHE_VERSION = "roster-v9"; // v9: landing review fixes — retire the cached landing.css/og-image
-const SHELL = [
-  "/static/style.css",
-  "/static/fonts/source-serif-4-latin.woff2",
-  "/manifest.webmanifest",
-  "/static/icons/icon-192.png",
-  "/static/icons/icon-512.png",
-  "/offline",
-];
+ * when the network is unreachable.
+ *
+ * Rendered by the server (web.views.service_worker): stylesheet and script URLs
+ * carry a content version (?v=), and CACHE_VERSION is derived from those same
+ * versions, so any change ships a new worker that clears the old cache. Never
+ * bump it by hand — see docs/decisions/011-static-assets-are-content-versioned.md. */
+const CACHE_VERSION = {{ cache_version|tojson }};
+const SHELL = {{ shell|tojson }};
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE_VERSION).then((cache) => cache.addAll(SHELL)));
@@ -43,14 +41,17 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static assets: cache-first, filling the cache on the first network hit.
+  // Static assets: cache-first, filling the cache on the first good network hit.
+  // A failed response (a 5xx mid-deploy, a 404) is passed through, never kept.
   event.respondWith(
     caches.match(request).then(
       (hit) =>
         hit ||
         fetch(request).then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          if (response.ok) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put(request, copy));
+          }
           return response;
         })
     )

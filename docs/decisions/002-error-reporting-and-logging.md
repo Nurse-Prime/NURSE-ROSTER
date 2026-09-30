@@ -77,6 +77,27 @@ turned up one wrong assumption in the original wiring, described below.
    name. Facility names are deliberately still logged — a facility is an
    institution, not a person.
 
+9. **(2026-09-30, Claude — from the whole-project review.)** Item 8 closed the
+   path but three more sinks were still open, and item 3's comment wrongly said
+   `send_default_pii=False` kept bodies off events:
+   - **gunicorn's access log is off** (`accesslog = None`). Its default line
+     records the full URL *with* query string plus the Referer — the refusal
+     page's go-back link carries `?off=Name|date|leave:sick` — and those records
+     also reached Sentry as breadcrumbs. The app's own request line (item 1,
+     path only, redacted) already is the access log, so nothing is lost.
+   - **Sentry drops the body and frame locals** (`max_request_body_size="never"`,
+     `include_local_variables=False`); `send_default_pii=False` covers neither
+     (measured: form fields and `nurse_name` locals were on the event).
+   - **`_scrub_event` drops the query string and keeps only an allow-list of
+     headers** (User-Agent, Content-Type, Content-Length, Host) — the same
+     allow-list reasoning as item 2, so an edge-added client-IP header or the
+     Referer can't slip through.
+
+   **Known gap, not fixed here:** some store exception *messages* name a nurse
+   (e.g. "already has a nurse named 'X'"). They reach the server-side traceback
+   and a Sentry event's exception value. Fixing that means structured,
+   name-free errors from the store — scheduled with the Step 5 refactors.
+
 ## Rejected alternatives
 
 - **A rotating local log file** — ephemeral disk on Render; stdout is both
