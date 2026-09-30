@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Render the app icon (web/static/icons/icon.svg) to the PNG sizes the PWA needs:
-# the 192/512 manifest icons and the 180px Apple touch icon. Reuses the same
-# headless-Chrome approach as design/render-mockups.sh — no extra dependency.
+# the 192/512 manifest icons and the 180px Apple touch icon. Uses headless
+# Chrome — no extra dependency.
 # Re-run after editing icon.svg:
 #
 #     bash design/render-icons.sh

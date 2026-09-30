@@ -361,7 +361,8 @@ def _team_changes_from_form(
         if not line.name:
             if line.original_name:
                 raise ValueError(
-                    f"Enter a name for {line.original_name}, or mark the row for removal."
+                    f"Enter a name for {line.original_name}, "
+                    "or mark the row for removal."
                 )
             continue
         if line.rank is None:
@@ -1479,7 +1480,9 @@ def auth_callback() -> ResponseReturnValue:
     except auth.AuthError as exc:
         return render_template("login.html", error_key=exc.key)
     auth.login_session(signed_in)
-    return redirect(next_path or url_for("pages.home"))
+    # Re-checked here too: a ``next`` stored before a stricter check shipped
+    # must never be followed off-site.
+    return redirect(_safe_next(next_path) or url_for("pages.home"))
 
 
 @bp.route("/logout", methods=["POST"])
@@ -1603,11 +1606,19 @@ def _safe_next(value: str | None) -> str | None:
 
     Only a relative path beginning with a single ``/`` is accepted — anything
     else (absolute URLs, protocol-relative ``//evil``) is dropped, so the
-    ``next`` parameter can never become an open redirect.
+    ``next`` parameter can never become an open redirect. Backslashes and
+    control characters are refused outright: browsers read ``/\\`` as ``//``,
+    and Werkzeug strips a tab while building the ``Location`` header, turning
+    ``/<tab>/evil`` into ``//evil`` on the wire.
     """
-    if value and value.startswith("/") and not value.startswith("//"):
-        return value
-    return None
+    if not value or not value.startswith("/") or value.startswith("//"):
+        return None
+    if "\\" in value or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        return None
+    parts = urlsplit(value)
+    if parts.scheme or parts.netloc:
+        return None
+    return value
 
 
 def _external_url(path: str) -> str:

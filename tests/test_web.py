@@ -163,6 +163,31 @@ def test_auth_callback_signs_in(
         assert sess["auth"]["email"] == "nurse@example.com"
 
 
+def test_auth_callback_rechecks_a_stored_next(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``next`` already sitting in a session (stored before the stricter check
+    shipped) is re-validated on the way out, never followed off-site."""
+    fake = auth.AuthSession(
+        user_id=uuid.UUID("00000000-0000-0000-0000-0000000000aa"),
+        email="nurse@example.com",
+        access_token="at",
+        refresh_token="rt",
+        expires_at=int(time.time()) + 3600,
+    )
+    monkeypatch.setattr(
+        auth.AuthClient, "exchange_code", lambda self, code, verifier: fake
+    )
+    client.get("/login/google")
+    with client.session_transaction() as sess:
+        # Reassign the top-level key: a nested edit doesn't mark the session
+        # modified, so it would silently never be saved.
+        sess[auth._OAUTH_KEY] = {**sess[auth._OAUTH_KEY], "next": "/\t/evil.example"}
+    resp = client.get("/auth/callback?code=abc123")
+    assert resp.status_code == 302
+    assert "evil.example" not in resp.headers["Location"]
+
+
 def test_auth_callback_without_handshake_is_friendly(client: FlaskClient) -> None:
     """A callback with a code but no stored verifier (stale/forged) fails safe."""
     resp = client.get("/auth/callback?code=abc123")
@@ -1579,9 +1604,10 @@ def test_empty_initial_team_submit_explains_what_to_enter(dsn: str) -> None:
     )
 
     assert resp.status_code == 200
-    assert "Enter at least one team member's name and rank" in resp.get_data(
-        as_text=True
-    )
+    # The apostrophe is HTML-escaped in the page, so match around it.
+    body = resp.get_data(as_text=True)
+    assert "Enter at least one team member" in body
+    assert "s name and rank before saving" in body
 
 
 def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
@@ -1627,15 +1653,14 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     review = client.post(base, data=data)
     review_body = review.get_data(as_text=True)
     assert review.status_code == 200
-    assert "RN1 → RN1 Renamed" in review_body
+    # The template writes the arrow as an HTML entity.
+    assert "RN1 &rarr; RN1 Renamed" in review_body
     assert "EN1" in review_body
     assert "Late RN" in review_body
 
     conn = store.connect(client.application.config["DATABASE_URL"])
     department_id = _department_id(conn, "Aranos")
-    before_names = {
-        n.name for n in store.load_department(conn, department_id).nurses
-    }
+    before_names = {n.name for n in store.load_department(conn, department_id).nurses}
     conn.close()
     assert "RN1" in before_names
     assert "RN1 Renamed" not in before_names
@@ -1851,6 +1876,12 @@ def bare_client(dsn: str) -> FlaskClient:
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
     return app.test_client()
+
+
+def test_design_mockups_are_not_served(bare_client: FlaskClient) -> None:
+    """The June mockups carried real staff names and sat under the public
+    /static/ tree; they were removed 2026-09-30 and must stay unreachable."""
+    assert bare_client.get("/static/mockups/result.html").status_code == 404
 
 
 def test_manifest_served_at_root_with_correct_type(bare_client: FlaskClient) -> None:

@@ -14,7 +14,7 @@ from flask import Flask, session
 from flask.testing import FlaskClient
 
 from app import cli, store
-from web import auth, create_app
+from web import auth, create_app, views
 
 # Local GoTrue accepts any syntactically valid address (confirmations are off).
 _PASSWORD = "a-fine-password"
@@ -136,12 +136,44 @@ def test_login_then_logout_round_trip(client: FlaskClient) -> None:
     assert "/login" in resp.headers["Location"]
 
 
+@pytest.mark.parametrize(
+    "evil",
+    [
+        "https://evil.example/",
+        "//evil.example/x",
+        "javascript:alert(1)",
+        # Werkzeug strips the tab while building the Location header, so this
+        # arrives in the browser as "//evil.example" (review 2026-09-30).
+        "/\t/evil.example",
+        "/\\evil.example",  # browsers read "/\" as "//"
+        "/\r\n/evil.example",
+        "/\x0b/evil.example",
+        "/\x7f/evil.example",
+        "",
+    ],
+)
+def test_safe_next_rejects_anything_that_can_leave_the_site(evil: str) -> None:
+    assert views._safe_next(evil) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/facility/Aranos/sheet?week=2026-10-04",
+        "/facility/Aranos%2FOPD/team",
+        "/facility/Kéetmanshoop/sheet",
+    ],
+)
+def test_safe_next_keeps_a_same_site_path(path: str) -> None:
+    assert views._safe_next(path) == path
+
+
 def test_login_next_must_be_same_site(client: FlaskClient) -> None:
     """The next parameter can never become an open redirect."""
     email = _fresh_email()
     _signup(client, email)
     client.post("/logout")
-    for evil in ("https://evil.example/", "//evil.example/x"):
+    for evil in ("https://evil.example/", "//evil.example/x", "/\t/evil.example"):
         resp = client.post(
             "/login",
             data={"email": email, "password": _PASSWORD, "next": evil},
