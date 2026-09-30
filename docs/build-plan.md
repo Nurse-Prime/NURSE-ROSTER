@@ -663,7 +663,8 @@ All merged to `main` via the per-step PR pattern:
 
 - **W4** (branch `feat/w4-phone-access`, 2026-06-06) — **installable PWA + phone access**, the thinnest
   PWA over the existing app (no engine/store change). A `web/static/manifest.webmanifest` (standalone
-  display, brand theme colour, 192/512 icons incl. a maskable) + a minimal `web/static/sw.js` service
+  display, brand theme colour, 192/512 icons incl. a maskable) + a minimal `web/static/sw.js` (now a
+  rendered template, `web/templates/sw.js` — decision 011, 2026-09-30) service
   worker (cache-first static assets, network-first navigations with an `/offline` fallback — honest:
   **install + app shell only, not offline roster generation**, which needs the server engine) + an
   on-brand icon set (an SVG master rendered to PNG by `design/render-icons.sh`, reusing the headless
