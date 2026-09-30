@@ -7,7 +7,7 @@ Closes production-quality-checklist §15 [T2]. Keep it true as the setup changes
 
 | Piece | Where | Notes |
 |---|---|---|
-| Web app (Flask + engine, one process) | **Render** Web Service | Branch `main`, auto-deploy on push. Start command: `gunicorn -c gunicorn.conf.py "web:create_app()"` |
+| Web app (Flask + engine, one process) | **Render** Web Service | Branch `main`, auto-deploy on push. Start command: `gunicorn -c gunicorn.conf.py "web:create_app()"`. Render also sets `GUNICORN_CMD_ARGS="--preload --access-logfile - --bind=0.0.0.0:10000"` and `WEB_CONCURRENCY` (1 on the current plan), and both **override `gunicorn.conf.py`** — so the config file can't switch the access log off or pick the worker count on its own (see decision 002 item 9). |
 | Public domain | **off-on-duty.com** (Namecheap DNS) | Apex is canonical; `www` redirects to it. The `*.onrender.com` URL is deliberately *not* redirected (Render's health check rides on it) — it answers with `X-Robots-Tag: noindex` instead. Set `CANONICAL_HOST=off-on-duty.com` in Render. |
 | Database + Auth | **Supabase** (hosted, London) | Postgres (RLS per owner) + GoTrue auth. Schema is owned by `supabase/migrations/`. |
 | CI | **GitHub Actions** (`.github/workflows/ci.yml`) | Configured (lint+type, full test suite, pip-audit) but **has never run** — every Actions run fails at startup (suspected billing, unconfirmed as of 2026-09-30). Until it runs, the **local full suite is the only gate**. |

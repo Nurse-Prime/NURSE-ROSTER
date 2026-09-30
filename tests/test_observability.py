@@ -11,17 +11,20 @@ which needs the database; those are covered at integration (see the report), not
 here, because this file deliberately avoids the shared local Supabase.
 """
 
+import datetime
 import json
 import logging
 import runpy
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from flask import Flask, request
 from flask.testing import FlaskClient
+from gunicorn import config as gunicorn_config
 
 from web import create_app, logging_config, observability
 
@@ -430,15 +433,42 @@ def test_sentry_event_carries_no_query_body_referer_or_locals(
     assert "203.0.113.9" not in sent
 
 
-def test_gunicorn_writes_no_access_log() -> None:
-    """gunicorn's default access line logs the full URL (query string included)
-    and the Referer, both of which can name a nurse. The app's own request line,
-    path only and redacted, is the access log."""
-    config = runpy.run_path(
+def test_gunicorn_writes_no_access_line_even_when_render_turns_it_on() -> None:
+    """gunicorn's access line logs the full URL (query string included) and the
+    Referer, both of which can name a nurse. Render sets
+    GUNICORN_CMD_ARGS="--access-logfile - …" on every Python service, and those
+    args override the config file — so ``accesslog = None`` alone never took
+    effect in production (seen in Render's logs, 2026-09-30). The configured
+    logger class must write nothing even with the access log switched on; the
+    app's own request line, path only and redacted, is the access log."""
+    namespace = runpy.run_path(
         str(Path(__file__).resolve().parents[1] / "gunicorn.conf.py")
     )
-    assert config["accesslog"] is None
-    assert config["errorlog"] == "-"
+    cfg = gunicorn_config.Config()
+    for name, value in namespace.items():
+        if name in cfg.settings:
+            cfg.set(name, value)
+    cfg.set("accesslog", "-")  # exactly what Render's GUNICORN_CMD_ARGS does
+    logger = cfg.logger_class(cfg)
+    captured = _ListHandler()
+    logger.access_log.addHandler(captured)
+
+    logger.access(
+        SimpleNamespace(status="200 OK", sent=2244, headers=[]),
+        SimpleNamespace(headers=[]),
+        {
+            "REQUEST_METHOD": "GET",
+            "RAW_URI": "/team/delete?nurses=Maria+Nangolo",
+            "PATH_INFO": "/team/delete",
+            "QUERY_STRING": "nurses=Maria+Nangolo",
+            "SERVER_PROTOCOL": "HTTP/1.1",
+            "HTTP_REFERER": "https://off-on-duty.com/sheet?off=Maria|leave:sick",
+        },
+        datetime.timedelta(milliseconds=5),
+    )
+
+    assert captured.records == []
+    assert namespace["errorlog"] == "-"  # errors still reach Render's logs
 
 
 def test_sentry_records_the_release_and_keeps_pii_off(

@@ -80,11 +80,17 @@ turned up one wrong assumption in the original wiring, described below.
 9. **(2026-09-30, Claude — from the whole-project review.)** Item 8 closed the
    path but three more sinks were still open, and item 3's comment wrongly said
    `send_default_pii=False` kept bodies off events:
-   - **gunicorn's access log is off** (`accesslog = None`). Its default line
-     records the full URL *with* query string plus the Referer — the refusal
-     page's go-back link carries `?off=Name|date|leave:sick` — and those records
-     also reached Sentry as breadcrumbs. The app's own request line (item 1,
-     path only, redacted) already is the access log, so nothing is lost.
+   - **gunicorn's access line is off.** Its default line records the full URL
+     *with* query string plus the Referer — the refusal page's go-back link
+     carries `?off=Name|date|leave:sick` — and those records also reached
+     Sentry as breadcrumbs. The app's own request line (item 1, path only,
+     redacted) already is the access log, so nothing is lost. *Correction, same
+     day:* `accesslog = None` alone did nothing in production — Render sets
+     `GUNICORN_CMD_ARGS="--preload --access-logfile - --bind=0.0.0.0:10000"` on
+     every Python service, and those args override the config file (seen in
+     Render's logs after deploy). The config now sets a `logger_class` whose
+     access method writes nothing; Render's args don't touch the logger class,
+     and a test builds the logger with the access log switched on to prove it.
    - **Sentry drops the body and frame locals** (`max_request_body_size="never"`,
      `include_local_variables=False`); `send_default_pii=False` covers neither
      (measured: form fields and `nurse_name` locals were on the event).
