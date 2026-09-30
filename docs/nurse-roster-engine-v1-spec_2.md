@@ -169,4 +169,6 @@ So the question is asked **per nurse, not per facility**: any nurse with no stor
 
 *(This resolves the open question recorded in `docs/superpowers/specs/2026-08-20-onboarding-sheet-design.md`; see `docs/decisions/008-carry-over-is-per-nurse-not-per-facility.md`.)*
 
+**Weeks are planned strictly forward (ruling 2026-09-30).** The seam is only ever read backwards — each stored week was planned against the ending of the one before it — so only the week after the newest stored week can be generated, and deleting a week deletes every week after it. Otherwise a regenerated older week would leave the later stored week planned against a past that no longer exists, and a nurse could run past 6 days across that seam (H7) with nothing to catch it. See `docs/decisions/013-only-the-latest-week-can-change.md`.
+
 A full digital import of past handwritten rosters is deliberately **not** in v1 — OCR on an annotated, corrected, multi-code form is unreliable, and a confirmation step would cost the user more review time every week than the streak entry costs once.

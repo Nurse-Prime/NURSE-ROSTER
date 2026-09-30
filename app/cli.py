@@ -325,7 +325,28 @@ def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
     requests = [_parse_off(spec) for spec in args.off or []]
     leave = [_parse_leave(spec) for spec in args.leave or []]
 
-    result = service.generate_week(conn, department.id, args.week, requests, leave)
+    try:
+        result = service.generate_week(conn, department.id, args.week, requests, leave)
+    except service.LaterWeekStoredError as exc:
+        # Weeks are planned strictly forward (decision 013).
+        plannable = exc.latest_stored_week + datetime.timedelta(days=7)
+        print(
+            f"Error: the week of {exc.latest_stored_week.isoformat()} is already "
+            f"saved; weeks are planned in order. The next week you can generate "
+            f"is {plannable.isoformat()}.",
+            file=sys.stderr,
+        )
+        return _USER_ERROR
+    except service.CarryOverGapError as exc:
+        # A skipped week would leave the stored streak stale (spec H7).
+        contiguous = exc.last_stored_week + datetime.timedelta(days=7)
+        print(
+            f"Error: the last saved week is {exc.last_stored_week.isoformat()}; "
+            f"weeks are generated in order, so generate {contiguous.isoformat()} "
+            "next.",
+            file=sys.stderr,
+        )
+        return _USER_ERROR
     print(render_roster(result))
     return _OK if isinstance(result, RosterOutput) else _INFEASIBLE
 

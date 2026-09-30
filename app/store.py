@@ -925,6 +925,24 @@ def delete_rosters(
     return sorted(_as_date(row[0]) for row in rows)
 
 
+def delete_rosters_from(
+    conn: Connection, department_id: int, week_start: datetime.date
+) -> list[datetime.date]:
+    """Delete a department's stored weeks from ``week_start`` onward; return them.
+
+    Same shape as :func:`delete_rosters` — one transaction, one statement,
+    ``RETURNING`` so the caller reports what the database actually removed.
+    """
+    with conn.transaction():
+        rows = conn.execute(
+            "DELETE FROM roster "
+            "WHERE department_id = %s AND week_start >= %s "
+            "RETURNING week_start",
+            (department_id, week_start),
+        ).fetchall()
+    return sorted(_as_date(row[0]) for row in rows)
+
+
 def load_latest_roster_before(
     conn: Connection, department_id: int, week_start: datetime.date
 ) -> StoredRoster | None:

@@ -547,6 +547,12 @@ def sheet_generate(name: str, department: str | None = None) -> ResponseReturnVa
         # won't match the moved week's cells — correctly so.
         week = contiguous
         return refused(error=message)
+    except service.LaterWeekStoredError as exc:
+        # Weeks are planned strictly forward (decision 013): a later stored
+        # week was planned against this one's ending. Point the sheet at the
+        # one week that can be planned and say how to change an earlier one.
+        week = exc.latest_stored_week + datetime.timedelta(days=7)
+        return refused(error=_later_week_message(exc))
     except SolverTimedOut as exc:
         # A timeout is not a refusal (the week may be solvable), but a host that
         # times out repeatedly is decaying — make it queryable (§8).
@@ -1172,14 +1178,14 @@ def _prev_saturday_full_for(
 def roster_delete(
     name: str, week: str, department: str | None = None
 ) -> ResponseReturnValue:
-    """Delete one saved week, after a confirm page, so it can be redone.
+    """Delete one saved week — and every week after it — after a confirm page.
 
-    Far less destructive than deleting a facility (the week is regenerable in
-    one tap), so a confirm page + CSRF is enough — no typed-name ritual. The
-    confirm page spells out the seam consequence: a redo of the latest (or
-    only) week reuses the prior week's carry-over or the streaks entered at
-    team setup; deleting an OLDER week leaves a gap, and generating past a gap
-    asks for fresh carry-over (the existing gap guard).
+    Weeks are planned strictly forward (decision 013): a later week was planned
+    against this one's ending, so it cannot outlive it. The confirm page lists
+    those later weeks before anything is deleted. Far less destructive than
+    deleting a facility (weeks are regenerable), so a confirm page + CSRF is
+    enough — no typed-name ritual. Redoing the first week reuses the streaks
+    entered at team setup.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(name, department)
@@ -1190,13 +1196,27 @@ def roster_delete(
         abort(404, f"No saved roster for the week of {week}.")
 
     if request.method != "POST":
+        later_weeks = [
+            w
+            for w in service.weeks_deleted_with(conn, fac.id, week_start)
+            if w != week_start
+        ]
         return render_template(
-            "week_delete.html", facility=fac, week=week, week_start=week_start
+            "week_delete.html",
+            facility=fac,
+            week=week,
+            week_start=week_start,
+            later_weeks=later_weeks,
         )
 
-    store.delete_roster(conn, fac.id, week_start)
-    _audit("roster.delete", fac.id, week_start)
-    flash(i18n.translate("flash.week_deleted", g.lang), "success")
+    deleted = service.delete_week_and_later(conn, fac.id, week_start)
+    for deleted_week in deleted:
+        _audit("roster.delete", fac.id, deleted_week)
+    if len(deleted) == 1:
+        flash(i18n.translate("flash.week_deleted", g.lang), "success")
+    else:
+        message = i18n.translate("flash.weeks_deleted", g.lang)
+        flash(message.format(n=len(deleted)), "success")
     return redirect(_unit_url("pages.facility", fac))
 
 
@@ -1212,9 +1232,11 @@ def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValu
     fields for the POST. Malformed dates 404 (the `_parse_week_or_404`
     posture); weeks that don't exist are dropped rather than erroring (they
     may have been deleted in another tab); an empty surviving selection
-    bounces back with a flash, never an empty confirm or an error page. The
-    POST deletes in one transaction and audits/flash-counts what the database
-    reports deleted, not what the form claimed.
+    bounces back with a flash, never an empty confirm or an error page. Every
+    week after the earliest pick is deleted too (decision 013) — the confirm
+    page marks the ones she didn't pick, and the POST re-derives the set from
+    the earliest pick rather than trusting the form. It deletes in one
+    transaction and audits/flash-counts what the database reports deleted.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(name, department)
@@ -1233,14 +1255,18 @@ def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValu
         if not existing:
             flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
             return redirect(_unit_url("pages.weeks", fac, select="1"))
+        to_delete = service.weeks_deleted_with(conn, fac.id, min(existing))
         return render_template(
             "weeks_delete.html",
             facility=fac,
-            week_starts=existing,
-            confirm_label=_bulk_confirm_label(len(existing)),
+            week_starts=sorted(to_delete, reverse=True),
+            added_weeks=set(to_delete) - set(existing),
+            confirm_label=_bulk_confirm_label(len(to_delete)),
         )
 
-    deleted = store.delete_rosters(conn, fac.id, existing)
+    deleted = (
+        service.delete_week_and_later(conn, fac.id, min(existing)) if existing else []
+    )
     if not deleted:
         flash(i18n.translate("flash.no_weeks_selected", g.lang), "warning")
         return redirect(_unit_url("pages.weeks", fac))
@@ -1257,6 +1283,15 @@ def _bulk_confirm_label(n: int) -> str:
     if n == 1:
         return i18n.translate("weeks_delete.confirm_button_one", g.lang)
     return i18n.translate("weeks_delete.confirm_button", g.lang).format(n=n)
+
+
+def _later_week_message(exc: service.LaterWeekStoredError) -> str:
+    """The plain-language refusal for planning a week out of order (decision 013)."""
+    plannable = exc.latest_stored_week + datetime.timedelta(days=7)
+    return i18n.translate("error.later_week_stored", g.lang).format(
+        latest=exc.latest_stored_week.strftime("%a %d %b"),
+        next=plannable.strftime("%a %d %b"),
+    )
 
 
 @bp.route("/facility/<name>/generate", methods=["GET", "POST"])
@@ -1315,6 +1350,19 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                 "generate.html",
                 **_generate_context(
                     fac, contiguous, error=message, off_map=_off_map(off_values)
+                ),
+            )
+        except service.LaterWeekStoredError as exc:
+            # Weeks are planned strictly forward (decision 013) — same
+            # recovery as the sheet: move to the one plannable week.
+            plannable = exc.latest_stored_week + datetime.timedelta(days=7)
+            return render_template(
+                "generate.html",
+                **_generate_context(
+                    fac,
+                    plannable,
+                    error=_later_week_message(exc),
+                    off_map=_off_map(off_values),
                 ),
             )
         except SolverTimedOut as exc:
