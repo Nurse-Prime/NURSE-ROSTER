@@ -31,7 +31,20 @@
 
 /* --- the grid ------------------------------------------------------------ */
 
+.sheet-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-color: var(--color-primary) var(--color-sunken);
+}
+.sheet-scroll:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .sheet-grid {
+  min-width: max-content;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   overflow: hidden;
@@ -41,7 +54,7 @@
 .sheet-row {
   display: grid;
   grid-template-columns:
-    minmax(9rem, 1.6fr) repeat(7, minmax(2.6rem, 1fr)) minmax(2.5rem, 0.7fr);
+    minmax(13rem, 1.8fr) repeat(7, minmax(2.75rem, 1fr)) minmax(3rem, 0.7fr);
   align-items: stretch;
   border-top: 1px solid var(--border-subtle);
 }
@@ -101,17 +114,24 @@
 /* --- name entry (State 1) ------------------------------------------------ */
 
 .name-input {
-  min-height: var(--tap-min);
+  min-height: 3.25rem;
   width: 100%;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--color-border);
+  padding: 0 var(--space-3);
+  border: 2px solid var(--border-strong);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-ink);
   font: inherit;
+  font-size: 1rem;
+  box-shadow: 0 1px 2px rgb(38 33 30 / 0.06);
+}
+.name-input::placeholder {
+  color: var(--color-ink-faint);
+  opacity: 1;
 }
 .name-input:focus-visible {
   outline: none;
+  border-color: var(--color-primary);
   box-shadow: var(--focus-ring);
 }
 
@@ -237,6 +257,33 @@
   min-height: var(--tap-min);
 }
 
+.team-entry-instruction {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+  padding: var(--space-4);
+  border: 2px solid var(--color-primary);
+  border-left-width: 0.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-tint);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-1);
+}
+.team-entry-instruction > .icon {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+  color: var(--color-primary);
+}
+.team-entry-instruction h2 {
+  margin: 0 0 var(--space-1);
+  font-size: 1.05rem;
+}
+.team-entry-instruction p {
+  margin: 0;
+  line-height: 1.5;
+}
+
 /* The marking sheet slides over the register; scrolling it must not chain
    through to the page underneath (the register is long, so it would). */
 #markMenu .sheet {
@@ -282,5 +329,11 @@
   }
   .day-col.is-locked {
     opacity: 1;
+  }
+  .sheet-scroll {
+    overflow: visible;
+  }
+  .sheet-grid {
+    min-width: 0;
   }
 }

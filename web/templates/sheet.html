@@ -33,7 +33,13 @@
   </header>
 
   {% if state == 'empty' %}
-    <p class="team-entry-instruction">{{ t('sheet.team_entry_instruction') }}</p>
+    <section class="team-entry-instruction" aria-labelledby="team-entry-title">
+      {{ icon('users', 22) }}
+      <div>
+        <h2 id="team-entry-title">{{ t('sheet.team_entry_title') }}</h2>
+        <p>{{ t('sheet.team_entry_instruction') }}</p>
+      </div>
+    </section>
   {% else %}
     <div class="section-row">
       <span></span>
@@ -83,25 +89,27 @@
     action="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-    <div class="sheet-grid{{ ' is-empty' if state == 'empty' }}">
-      <div class="sheet-row sheet-cols">
-        <div class="name-col name-col-head">{{ t('col.name_and_rank') }}</div>
-        {% for day_name, day_num, iso in days %}
-          <div class="day-col{{ ' is-locked' if state == 'empty' }}">
-            <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
-          </div>
-        {% endfor %}
-        <div class="hrs-col">{{ t('col.hrs') }}</div>
+    <div class="sheet-scroll" role="region" aria-label="{{ t('sheet.grid_scroll_label') }}" tabindex="0">
+      <div class="sheet-grid{{ ' is-empty' if state == 'empty' }}">
+        <div class="sheet-row sheet-cols">
+          <div class="name-col name-col-head">{{ t('col.name_and_rank') }}</div>
+          {% for day_name, day_num, iso in days %}
+            <div class="day-col{{ ' is-locked' if state == 'empty' }}">
+              <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
+            </div>
+          {% endfor %}
+          <div class="hrs-col">{{ t('col.hrs') }}</div>
+        </div>
+        {% if state != 'empty' %}
+          {{ rank_band_rows(team_groups, days, off_map, cells_for, hours_for) }}
+        {% endif %}
+        {# Entry lines open the sheet, and come back under the saved bands whenever
+           a submit was refused — her typing must survive the re-render, or the
+           sheet silently eats a name (the worst failure this screen can have). #}
+        {% if state == 'empty' or entered %}
+          {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
+        {% endif %}
       </div>
-      {% if state != 'empty' %}
-        {{ rank_band_rows(team_groups, days, off_map, cells_for, hours_for) }}
-      {% endif %}
-      {# Entry lines open the sheet, and come back under the saved bands whenever
-         a submit was refused — her typing must survive the re-render, or the
-         sheet silently eats a name (the worst failure this screen can have). #}
-      {% if state == 'empty' or entered %}
-        {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
-      {% endif %}
     </div>
 
     {% if state == 'empty' or entered %}

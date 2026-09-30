@@ -676,6 +676,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- nurse add / edit ---
     "field.name": {"en": "Name", "af": "Naam"},
+    "field.enter_name": {"en": "Enter full name", "af": "Voer volle naam in"},
     "field.rank": {"en": "Rank", "af": "Rang"},
     "field.choose": {"en": "Choose…", "af": "Kies…"},
     "field.midwife": {"en": "Practises midwifery", "af": "Beoefen verloskunde"},
@@ -1215,15 +1216,23 @@ _CATALOG: dict[str, dict[str, str]] = {
     "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
     "sheet.team_entry_instruction": {
         "en": (
-            "Enter each team member's name and select their rank. Fill in the whole "
-            "team before tapping Add staff. Blank rows are ignored; you can add or "
-            "edit members later from the Team page."
+            "Enter a name and select one rank for every team member. When the whole "
+            "team is listed, tap Add staff once. Empty rows are ignored. You can "
+            "change the team later from the Team page."
         ),
         "af": (
-            "Voer elke spanlid se naam in en kies hul rang. Vul die hele span in "
-            "voordat jy Voeg personeel by tik. Leë rye word geïgnoreer; jy kan later "
-            "lede op die Span-blad byvoeg of wysig."
+            "Voer 'n naam in en kies een rang vir elke spanlid. Wanneer die hele span "
+            "ingevul is, tik Voeg personeel by een keer. Leë rye word geïgnoreer. Jy "
+            "kan die span later op die Span-blad verander."
         ),
+    },
+    "sheet.team_entry_title": {
+        "en": "Enter your whole team before saving",
+        "af": "Voer jou hele span in voordat jy stoor",
+    },
+    "sheet.grid_scroll_label": {
+        "en": "Scrollable weekly staff register",
+        "af": "Blaaibare weeklikse personeelregister",
     },
     "warn.assumed_fresh": {
         "en": "{names} — assumed to start fresh on Sunday. Check before you sign.",
