@@ -621,7 +621,8 @@ CSS / facility all 200, unknown facility 404) and by eyeballing the rendered Ara
 All merged to `main` via the per-step PR pattern:
 - **W1** (PR #5) — read-only browsing (facilities → team → roster grid).
 - **Design + look** (PR #6) — `docs/ui-design-brief.md` + phone mockups (`web/static/mockups/`,
-  rendered to PNG by `design/render-mockups.sh`); the approved roster look promoted into the live
+  rendered to PNG by `design/render-mockups.sh` — both removed 2026-09-30: the mockups carried
+  real staff names and were publicly served); the approved roster look promoted into the live
   app: white cells with small tinted **colour tags** (Full/AM/PM/4-7/Leave, no emojis), rest
   receding, and **dated calendar headers** computed from the week. `CellStyle` dropped its icon field.
 - **Polish** (PR #7) — the whole Sun–Sat week now fits one phone screen (fixed table layout, names
@@ -679,8 +680,9 @@ All merged to `main` via the per-step PR pattern:
 *validation device*, not two shipped features — the product ships **one**. We initially leaned **B**
 (wizard) for tap-accuracy, but **flipped to A (the tap-grid)** for the real build: A's interactive
 mockup was already built, it mirrors the paper register, and it is the fastest way to put a working
-version in the nurse-in-charge's hands (which is how A-vs-B is ultimately settled). B's mockup is kept
-as a one-swap fallback.
+version in the nurse-in-charge's hands (which is how A-vs-B is ultimately settled). B's mockup was
+kept as a one-swap fallback until 2026-09-30, when all mockups were removed (real staff names,
+publicly served); it survives in git history.
 
 ## Whole-app review & hardening — `fix/review-findings` (2026-06-06)
 

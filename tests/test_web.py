@@ -1851,6 +1851,12 @@ def bare_client(dsn: str) -> FlaskClient:
     return app.test_client()
 
 
+def test_design_mockups_are_not_served(bare_client: FlaskClient) -> None:
+    """The June mockups carried real staff names and sat under the public
+    /static/ tree; they were removed 2026-09-30 and must stay unreachable."""
+    assert bare_client.get("/static/mockups/result.html").status_code == 404
+
+
 def test_manifest_served_at_root_with_correct_type(bare_client: FlaskClient) -> None:
     resp = bare_client.get("/manifest.webmanifest")
     assert resp.status_code == 200

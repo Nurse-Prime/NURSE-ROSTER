@@ -42,7 +42,8 @@ _db-backups/
 # Generated printable roster sheets — output, regenerated on demand
 *-roster.md
 
-# Generated mockup preview images — regenerate with design/render-mockups.sh
+# Old generated mockup preview images (the mockups were removed 2026-09-30:
+# they carried real staff names and were publicly served under /static/)
 design/previews/
 
 # Local Claude Code harness state (scheduling locks etc.) — never part of the repo
