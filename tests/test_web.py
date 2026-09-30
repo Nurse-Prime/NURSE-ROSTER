@@ -2834,7 +2834,7 @@ def test_weeks_delete_confirm_lists_newest_first(client: FlaskClient, db: str) -
     """The confirm page must agree with the selection page it was reached
     from: ``list_roster_weeks`` (and so the weeks-list page) orders newest
     first, so the confirm page's order must match, not the ascending order
-    ``delete_rosters`` happens to return."""
+    the delete itself happens to return."""
     _save_extra_week(db, _SUNDAY2)
     body = client.get(
         f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}&weeks={_SUNDAY2}"

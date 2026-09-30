@@ -378,7 +378,7 @@ def test_deleted_only_week_falls_back_to_team_setup_carry_over(
     assert isinstance(first, RosterOutput)
     assert not first.grid["EN_1"][0].is_working  # cold streak 6 → Sunday rest
 
-    store.delete_roster(conn, facility_id, _week(0))
+    service.delete_week_and_later(conn, facility_id, _week(0))
 
     redo = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(redo, RosterOutput)  # no RosterExistsError — slot is free
@@ -391,13 +391,17 @@ def test_a_week_with_a_later_stored_week_is_refused(
     """Weeks are planned strictly forward (decision 013).
 
     Week 2 was planned against week 1's ending. Re-creating week 1 after it was
-    removed (here straight through the store, the way the old delete page could)
+    removed (here with raw SQL: weeks deleted this way before the rule shipped
+    may still sit in production)
     would leave week 2 planned against a past that no longer exists — a nurse
     could then run past 6 days across that seam with nothing to catch it.
     """
     for n in range(3):
         store.save_roster(conn, solo_facility, _output(_week(n), {"A": 1}))
-    store.delete_roster(conn, solo_facility, _week(1))
+    conn.execute(
+        "DELETE FROM roster WHERE department_id = %s AND week_start = %s",
+        (solo_facility, _week(1)),
+    )
     calls: list[RosterInput] = []
 
     def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:

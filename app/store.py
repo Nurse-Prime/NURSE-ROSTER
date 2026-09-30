@@ -412,7 +412,7 @@ def remove_nurses(conn: Connection, department_id: int, names: list[str]) -> lis
     """Remove several nurses from a department's team at once; return who went.
 
     The bulk sibling of :func:`remove_nurse`, shaped exactly like
-    :func:`delete_rosters`: one transaction, one statement, and ``RETURNING``
+    :func:`delete_rosters_from`: one transaction, one statement, and ``RETURNING``
     makes it self-reporting so the caller's flash count and audit trail reflect
     what the database did rather than what a form claimed — a double submit
     yields a shorter list, never an error. Names not on the team are simply
@@ -880,58 +880,19 @@ def load_roster(
     return _build_stored_roster(conn, _as_int(row[0]), week_start, _as_int(row[1]))
 
 
-def delete_roster(
-    conn: Connection, department_id: int, week_start: datetime.date
-) -> None:
-    """Delete one saved week so the in-charge can generate it again.
-
-    A thin wrapper over :func:`delete_rosters` — one DELETE statement in the
-    codebase (the one-source-of-truth rule applied to SQL). The nurse rows'
-    cold-start ``carry_over_streak`` values are untouched: if the deleted week
-    was the department's only one, the next generate falls back to the streaks
-    entered at team setup, exactly as before the first generate (see
-    :func:`app.service._seam_inputs_for`). Raises ``KeyError`` if that week was
-    never saved — never a silent no-op.
-    """
-    if not delete_rosters(conn, department_id, [week_start]):
-        raise KeyError(
-            f"no roster for department {department_id} "
-            f"for the week of {week_start.isoformat()}"
-        )
-
-
-def delete_rosters(
-    conn: Connection, department_id: int, week_starts: list[datetime.date]
-) -> list[datetime.date]:
-    """Delete several saved weeks at once; return the weeks actually deleted.
-
-    One transaction, one statement — the per-nurse summary and grid rows
-    CASCADE with each roster row (the migration's ``on delete cascade`` FKs).
-    ``RETURNING`` makes the operation self-reporting: the caller's flash count
-    and audit trail reflect what the database did, not what a form claimed, so
-    a double submit yields a smaller list, never an error (spec 2026-07-16).
-    Weeks never saved are simply absent from the result; an empty input
-    returns ``[]`` without touching the database.
-    """
-    if not week_starts:
-        return []
-    with conn.transaction():
-        rows = conn.execute(
-            "DELETE FROM roster "
-            "WHERE department_id = %s AND week_start = ANY(%s) "
-            "RETURNING week_start",
-            (department_id, week_starts),
-        ).fetchall()
-    return sorted(_as_date(row[0]) for row in rows)
-
-
 def delete_rosters_from(
     conn: Connection, department_id: int, week_start: datetime.date
 ) -> list[datetime.date]:
     """Delete a department's stored weeks from ``week_start`` onward; return them.
 
-    Same shape as :func:`delete_rosters` — one transaction, one statement,
-    ``RETURNING`` so the caller reports what the database actually removed.
+    The only way a stored week is deleted: weeks are planned strictly forward,
+    so a week never outlives the one it was planned from (decision 013). One
+    transaction, one statement — the per-nurse summary and grid rows CASCADE
+    with each roster row. ``RETURNING`` makes it self-reporting, so the
+    caller's flash count and audit trail reflect what the database did, and a
+    double submit yields an empty list, never an error. The nurse rows'
+    cold-start ``carry_over_streak`` values are untouched: deleting every week
+    makes the next generate fall back to the streaks entered at team setup.
     """
     with conn.transaction():
         rows = conn.execute(
