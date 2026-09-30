@@ -29,6 +29,10 @@ graceful_timeout = 120
 # Override with the WEB_CONCURRENCY env var if the instance size changes.
 workers = int(os.environ.get("WEB_CONCURRENCY", "2"))
 
-# Log to stdout/stderr so Render captures it (no log files on ephemeral disks).
-accesslog = "-"
+# No gunicorn access log: its default line records the full URL, query string
+# included, plus the Referer — both can name a nurse or a sick-leave day. The
+# app writes its own request line (path only, nurse names redacted — see
+# docs/decisions/002-*.md), so nothing is lost. Errors still go to stderr, which
+# Render captures (no log files on ephemeral disks).
+accesslog = None
 errorlog = "-"

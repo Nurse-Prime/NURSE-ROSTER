@@ -13,12 +13,14 @@ here, because this file deliberately avoids the shared local Supabase.
 
 import json
 import logging
+import runpy
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
-from flask import Flask
+from flask import Flask, request
 from flask.testing import FlaskClient
 
 from web import create_app, logging_config, observability
@@ -387,6 +389,58 @@ def test_sentry_event_url_is_scrubbed_of_the_nurse_name(
     assert url.endswith("/team/-/edit")
 
 
+def test_sentry_event_carries_no_query_body_referer_or_locals(
+    sentry_events: list[dict[str, Any]],
+) -> None:
+    """Nothing that can name a nurse reaches Sentry (§8, review 2026-09-30).
+
+    ``send_default_pii=False`` stops none of these: the query string (the
+    refusal page's go-back link carries ``?off=Name|date|leave:sick``), the form
+    body, the Referer (the previous page's full URL), an edge-added client-IP
+    header, and the crashing frame's local variables.
+    """
+    app = _app()
+
+    @app.route("/boom-form", methods=["POST"])
+    def _boom_form() -> str:
+        nurse_name = request.form["nurse_name"]  # a local the frame would carry
+        raise RuntimeError(f"synthetic failure ({len(nurse_name)} chars)")
+
+    response = app.test_client().post(
+        "/boom-form?off=Maria%20Nangolo|2026-10-04|leave:sick",
+        data={"nurse_name": "Maria Nangolo"},
+        headers={
+            "Referer": "https://off-on-duty.com/sheet?nurses=Maria%20Nangolo",
+            "Cf-Connecting-Ip": "203.0.113.9",
+        },
+    )
+
+    assert response.status_code == 500
+    assert len(sentry_events) == 1
+    event = sentry_events[0]
+    # Source context is lines of *our code* around each frame — never user data
+    # in production, but this test's own source spells the name out.
+    for exception in event["exception"]["values"]:
+        for frame in exception["stacktrace"]["frames"]:
+            for key in ("pre_context", "context_line", "post_context"):
+                frame.pop(key, None)
+    sent = json.dumps(event, default=str)
+    assert "Maria" not in sent and "Nangolo" not in sent
+    assert "leave:sick" not in sent
+    assert "203.0.113.9" not in sent
+
+
+def test_gunicorn_writes_no_access_log() -> None:
+    """gunicorn's default access line logs the full URL (query string included)
+    and the Referer, both of which can name a nurse. The app's own request line,
+    path only and redacted, is the access log."""
+    config = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "gunicorn.conf.py")
+    )
+    assert config["accesslog"] is None
+    assert config["errorlog"] == "-"
+
+
 def test_sentry_records_the_release_and_keeps_pii_off(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -401,6 +455,9 @@ def test_sentry_records_the_release_and_keeps_pii_off(
         # Bodies and headers carry the email, password, or session cookie that the
         # log formatter's allow-list is built to keep out (§8) — same rule here.
         assert options["send_default_pii"] is False
+        # send_default_pii does not cover these two (review 2026-09-30).
+        assert options["max_request_body_size"] == "never"
+        assert options["include_local_variables"] is False
     finally:
         sentry_sdk.get_global_scope().set_client(None)
 
