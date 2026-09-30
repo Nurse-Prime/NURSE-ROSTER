@@ -163,6 +163,31 @@ def test_auth_callback_signs_in(
         assert sess["auth"]["email"] == "nurse@example.com"
 
 
+def test_auth_callback_rechecks_a_stored_next(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A ``next`` already sitting in a session (stored before the stricter check
+    shipped) is re-validated on the way out, never followed off-site."""
+    fake = auth.AuthSession(
+        user_id=uuid.UUID("00000000-0000-0000-0000-0000000000aa"),
+        email="nurse@example.com",
+        access_token="at",
+        refresh_token="rt",
+        expires_at=int(time.time()) + 3600,
+    )
+    monkeypatch.setattr(
+        auth.AuthClient, "exchange_code", lambda self, code, verifier: fake
+    )
+    client.get("/login/google")
+    with client.session_transaction() as sess:
+        # Reassign the top-level key: a nested edit doesn't mark the session
+        # modified, so it would silently never be saved.
+        sess[auth._OAUTH_KEY] = {**sess[auth._OAUTH_KEY], "next": "/\t/evil.example"}
+    resp = client.get("/auth/callback?code=abc123")
+    assert resp.status_code == 302
+    assert "evil.example" not in resp.headers["Location"]
+
+
 def test_auth_callback_without_handshake_is_friendly(client: FlaskClient) -> None:
     """A callback with a code but no stored verifier (stale/forged) fails safe."""
     resp = client.get("/auth/callback?code=abc123")
