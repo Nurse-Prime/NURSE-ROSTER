@@ -5,6 +5,7 @@ solve_week() is the only public entry point. It returns either a RosterOutput
 """
 
 import datetime
+import os
 
 from ortools.sat.python import cp_model
 from ortools.sat.python.cp_model_helper import CpSolverStatus
@@ -57,6 +58,12 @@ _PHASE_B_MIN_SECONDS = 1.0
 # week staffable without splits — the slice exists only so a pathological
 # model can never eat phase A/B's time.
 _PHASE_A0_FRACTION = 0.25
+
+# Set by the test suite only: budgets become CP-SAT deterministic time on a
+# fixed worker count, so a test gets the same search on any machine (see
+# docs/decisions/014-tests-solve-on-deterministic-time.md).
+_DETERMINISTIC_ENV = "ROSTER_SOLVER_DETERMINISTIC"
+_DETERMINISTIC_WORKERS = 8
 
 
 class SolverTimedOut(RuntimeError):
@@ -185,6 +192,7 @@ def solve_week(
     # (empty exprs, no solve) for undeclared facilities: their model and
     # trajectory are byte-identical to today's.
     declared_wall = 0.0
+    declared_spent = 0.0
     declared_proofs_complete = True
     if roster_input.allow_short_staffed:
         for tier_expr in (rn_less_expr, shortfall_expr):
@@ -192,6 +200,7 @@ def solve_week(
                 model, tier_expr, time_limit_s * _PHASE_A0_FRACTION, num_workers
             )
             declared_wall += solver_t.wall_time
+            declared_spent += _spent(solver_t)
             if status_t == cp_model.INFEASIBLE:
                 return _diagnose_infeasibility(
                     nurses,
@@ -319,7 +328,7 @@ def solve_week(
     )
 
     remaining = max(
-        time_limit_s - declared_wall - solver_a0.wall_time - solver_a.wall_time,
+        time_limit_s - declared_spent - _spent(solver_a0) - _spent(solver_a),
         _PHASE_B_MIN_SECONDS,
     )
     solver_b = _make_solver(remaining, num_workers)
@@ -396,12 +405,33 @@ def _make_solver(time_limit_s: float, num_workers: int | None) -> cp_model.CpSol
     CP-SAT runs workers in parallel (fast), so the exact roster is not guaranteed
     identical run-to-run — but every roster it returns is provably legal, and the
     soft rules drive it to the same *quality* (see tests/test_golden_aranos).
+
+    Under ``ROSTER_SOLVER_DETERMINISTIC`` (tests only) the budget is CP-SAT
+    deterministic time on a fixed, interleaved worker count instead, so the
+    same budget gives the same roster on any machine.
     """
     solver = cp_model.CpSolver()
+    if _deterministic():
+        workers = num_workers or _DETERMINISTIC_WORKERS
+        solver.parameters.max_deterministic_time = time_limit_s
+        solver.parameters.num_workers = workers
+        solver.parameters.interleave_search = workers > 1
+        return solver
     solver.parameters.max_time_in_seconds = time_limit_s
     if num_workers is not None:
         solver.parameters.num_workers = num_workers
     return solver
+
+
+def _deterministic() -> bool:
+    return os.environ.get(_DETERMINISTIC_ENV) == "1"
+
+
+def _spent(solver: cp_model.CpSolver) -> float:
+    """Budget a finished solve used, in the units ``_make_solver`` limited it by."""
+    if _deterministic():
+        return float(solver.response_proto.deterministic_time)
+    return float(solver.wall_time)
 
 
 def _lock_structural_minimum(
