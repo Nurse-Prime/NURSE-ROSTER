@@ -22,6 +22,10 @@ from engine.model import (
 if TYPE_CHECKING:
     from flask.testing import FlaskClient
 
+# Solve on deterministic time so a result never depends on how fast or how many
+# cores the machine has (docs/decisions/014-tests-solve-on-deterministic-time.md).
+os.environ.setdefault("ROSTER_SOLVER_DETERMINISTIC", "1")
+
 # ---------------------------------------------------------------------------
 # Database fixtures (P2: Postgres, served by the local Supabase stack)
 # ---------------------------------------------------------------------------
