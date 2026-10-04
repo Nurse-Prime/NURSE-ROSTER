@@ -492,6 +492,21 @@ def test_sentry_records_the_release_and_keeps_pii_off(
         sentry_sdk.get_global_scope().set_client(None)
 
 
+def test_sentry_labels_a_detected_production_deploy_as_production(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Render deploy without ENV is still production (decision 012) — its
+    alerts must not be filed under "development"."""
+    sentry_sdk = pytest.importorskip("sentry_sdk")
+    monkeypatch.setenv("SENTRY_DSN", _FAKE_DSN)
+    monkeypatch.delenv("ENV", raising=False)
+    try:
+        assert observability.init_sentry(production=True) is True
+        assert sentry_sdk.get_client().options["environment"] == "production"
+    finally:
+        sentry_sdk.get_global_scope().set_client(None)
+
+
 # ---------------------------------------------------------------------------
 # Solver observability (2026-07-16 production finding): the SOLVER_WORKERS
 # knob and the per-solve stats line — how we see decay instead of guessing.

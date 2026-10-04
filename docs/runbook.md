@@ -14,12 +14,14 @@ Closes production-quality-checklist §15 [T2]. Keep it true as the setup changes
 
 ## Environment variables (Render production)
 
-The app **refuses to boot** with `ENV=production` unless every required secret is set
-(it names the missing ones — see `_require_production_config`).
+The app **refuses to boot** as a production deploy — `ENV=production`, **or** running on
+Render (which always sets `RENDER`) — unless every required secret is set, and it refuses
+the in-repo development `SECRET_KEY` outright (it names what's wrong — see
+`_require_production_config` and decision 012).
 
 | Variable | Required? | Purpose |
 |---|---|---|
-| `ENV=production` | yes | Turns on the boot-time secret guard |
+| `ENV=production` | yes | Declares production. Render is detected even without it, but keep it set — it is how every other host is told. |
 | `SECRET_KEY` | yes | Signs the session cookie |
 | `DATABASE_URL` | yes | Supabase Postgres connection string |
 | `SUPABASE_URL` | yes | GoTrue base URL |

@@ -51,13 +51,16 @@ _SENTRY_HEADERS_KEPT = frozenset(
 )
 
 
-def init_sentry() -> bool:
+def init_sentry(production: bool = False) -> bool:
     """Initialise Sentry iff ``SENTRY_DSN`` is set; otherwise do nothing (§8 [T2]).
 
     Returns ``True`` when Sentry was initialised, ``False`` when it stayed inert
     (no DSN, or the SDK is not installed). The import lives *inside* the ``dsn``
     branch so neither type-checking nor a normal run needs ``sentry-sdk`` present
     — it is an optional production dependency the host installs and enables.
+    ``production`` comes from the app factory's own detection (passed in rather
+    than imported, which would be circular), so a deploy detected without
+    ``ENV`` is still filed under "production".
     """
     dsn = os.environ.get("SENTRY_DSN", "").strip()
     if not dsn:
@@ -94,7 +97,9 @@ def init_sentry() -> bool:
         max_request_body_size="never",
         # Every frame's locals would otherwise ride along — nurse_name included.
         include_local_variables=False,
-        environment=os.environ.get("ENV", "development"),
+        environment=(
+            "production" if production else os.environ.get("ENV", "development")
+        ),
         # Which deploy broke. Render exposes the running commit as
         # RENDER_GIT_COMMIT; unset locally, and Sentry simply records no release.
         release=os.environ.get("RENDER_GIT_COMMIT") or None,
