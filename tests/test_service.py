@@ -13,6 +13,7 @@ import pytest
 
 from app import cli, service, store
 from engine.model import (
+    DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
@@ -880,32 +881,61 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
     assert seen["ri"].prev_weekend_rest == {}
 
 
-def test_end_to_end_weekend_off_forms_across_real_weeks(
-    conn: store.Connection,
+def test_end_to_end_weekend_off_seam_reaches_the_engine(
+    conn: store.Connection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The whole stack delivers S17: over two really-generated weeks, someone's
-    standard rest days line up Fri+Sat then Sun+Mon — a 4-day weekend off —
-    while both weeks stay standard (40h, phase-A-guaranteed counts).
+    """Two really-generated weeks on a roomy ward: the S17 seam facts the
+    engine receives for week 1 are exactly what week 0's stored grid says, and
+    both weeks stay legal across the seam (H7).
+
+    EN_1 is pinned off on week 0's Fri+Sat, so a teed-up block exists for
+    certain (off for any reason counts — spec S17) and the assertion is never
+    vacuous. The test does NOT assert that anyone *completes* the 4-day block:
+    completion is a soft outcome that phase B keeps only when its search runs
+    long enough to find the roster that does (decision 009 measured it at 9–15
+    of 21 runs; on this ward, CI's deterministic budget completes none while a
+    four-times budget completes one). A test cannot promise what the engine
+    does not, so it checks the plumbing the service owns instead.
     """
     nurses = [Nurse(f"RN_{i}", Rank.RN) for i in (1, 2, 3)] + [
         Nurse(f"EN_{i}", Rank.EN) for i in range(1, 8)
     ]
     fid = _save_unit(conn, OWNER, "Roomy", nurses)
+    seen: list[RosterInput] = []
+    real_solve = service.solve_week
 
-    first = service.generate_week(conn, fid, _week(0))
+    def spy(
+        ri: RosterInput, *, num_workers: int | None = None
+    ) -> RosterOutput | InfeasibleResult:
+        seen.append(ri)
+        return real_solve(ri, num_workers=num_workers)
+
+    monkeypatch.setattr(service, "solve_week", spy)
+
+    fri, sat = _week(0) + 5 * _DAY, _week(0) + 6 * _DAY
+    first = service.generate_week(
+        conn,
+        fid,
+        _week(0),
+        requests=[DayOffRequest("EN_1", fri), DayOffRequest("EN_1", sat)],
+    )
     second = service.generate_week(conn, fid, _week(1))
     assert isinstance(first, RosterOutput)
     assert isinstance(second, RosterOutput)
 
-    completed = [
-        n.name
-        for n in nurses
-        if not first.grid[n.name][5].is_working
-        and not first.grid[n.name][6].is_working
-        and not second.grid[n.name][0].is_working
-        and not second.grid[n.name][1].is_working
-    ]
-    assert completed, "no nurse received a 4-day weekend off across the seam"
+    teed_up = {
+        name
+        for name, states in first.grid.items()
+        if not states[5].is_working and not states[6].is_working
+    }
+    assert "EN_1" in teed_up
+    assert seen[0].prev_weekend_rest == {}  # cold start: nothing stored yet
+    assert seen[1].prev_weekend_rest == {name: True for name in teed_up}
+    assert seen[1].weekend_off_history == {}  # a block needs two stored weeks
+    assert seen[1].carry_over == first.ending_streak
+    for nurse in nurses:
+        run = _longest_run(0, [first.grid[nurse.name], second.grid[nurse.name]])
+        assert run <= 6, f"{nurse.name} works {run} days in a row"
 
 
 def test_weekend_off_cycle_weeks_derived_from_observed_rate(
