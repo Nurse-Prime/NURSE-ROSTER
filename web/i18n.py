@@ -548,6 +548,21 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Please enter a facility name.",
         "af": "Voer asseblief 'n fasiliteit se naam in.",
     },
+    "error.later_week_stored": {
+        "en": (
+            "The week of {latest} is already planned, and weeks are planned in "
+            "order so each carries the one before it forward. The next week you "
+            "can plan is {next}, so we've switched to it below. To change an "
+            "earlier week, delete it — every week after it is deleted with it."
+        ),
+        "af": (
+            "Die week van {latest} is reeds beplan, en weke word in volgorde "
+            "beplan sodat elkeen die een daarvoor oordra. Die volgende week wat "
+            "jy kan beplan, is {next}, so ons het hieronder daarna oorgeskakel. "
+            "Om 'n vroeër week te verander, skrap dit — elke week daarna word "
+            "saam geskrap."
+        ),  # review
+    },
     "error.carry_over_gap": {
         "en": (
             "Rosters are built week by week so each one carries last week's duty "
@@ -1497,17 +1512,25 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "week_delete.seam_note": {
         "en": (
-            "When you regenerate, the tool uses the week before it for carry-over "
-            "— or, if this was your first week, the last-6-days answers from your "
-            "team setup. Deleting an older week leaves a gap, and generating past "
-            "a gap will ask you to enter carry-over afresh."
+            "Weeks are planned in order, each carrying the week before it forward "
+            "— that is what stops anyone working past the legal 6 days in a row. "
+            "So deleting a week also deletes every week after it: they were "
+            "planned from this one. When you regenerate, the tool uses the week "
+            "before it for carry-over — or, if this was your first week, the "
+            "answers from your team setup."
         ),
         "af": (
-            "Wanneer jy weer skep, gebruik die instrument die week daarvoor vir "
-            "oordrag — of, as dit jou eerste week was, die laaste-6-dae-antwoorde "
-            "van jou spanopstelling. Om 'n ouer week te skrap laat 'n gaping, en "
-            "om verby 'n gaping te skep sal vra dat jy oordrag opnuut invoer."
-        ),
+            "Weke word in volgorde beplan, elkeen dra die week daarvoor oor — dit "
+            "keer dat iemand verby die wetlike 6 dae agtereen werk. Om 'n week te "
+            "skrap, skrap dus ook elke week daarna: hulle is uit hierdie een "
+            "beplan. Wanneer jy weer skep, gebruik die instrument die week "
+            "daarvoor vir oordrag — of, as dit jou eerste week was, die antwoorde "
+            "van jou spanopstelling."
+        ),  # review
+    },
+    "week_delete.also_deleted": {
+        "en": "These later weeks will be deleted too:",
+        "af": "Hierdie latere weke sal ook geskrap word:",  # review
     },
     "week_delete.confirm_button": {
         "en": "Delete this week's roster",
@@ -1534,15 +1557,21 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "weeks_delete.seam_note": {
         "en": (
-            "When you regenerate, each week uses the week before it for "
-            "carry-over. Deleting older weeks leaves gaps, and generating past "
-            "a gap will ask you to enter carry-over afresh."
+            "Weeks are planned in order, each carrying the week before it "
+            "forward. So every week after the earliest one you picked is deleted "
+            "too — they were planned from it. When you regenerate, each week "
+            "uses the week before it for carry-over."
         ),
         "af": (
-            "Wanneer jy weer skep, gebruik elke week die week daarvoor vir "
-            "oordrag. Om ouer weke te skrap laat gapings, en om verby 'n "
-            "gaping te skep sal vra dat jy oordrag opnuut invoer."
+            "Weke word in volgorde beplan, elkeen dra die week daarvoor oor. Elke "
+            "week ná die vroegste een wat jy gekies het, word dus ook geskrap — "
+            "hulle is daaruit beplan. Wanneer jy weer skep, gebruik elke week die "
+            "week daarvoor vir oordrag."
         ),  # review
+    },
+    "weeks_delete.added_marker": {
+        "en": "comes after a week you picked",
+        "af": "kom ná 'n week wat jy gekies het",  # review
     },
     "weeks_delete.confirm_button_one": {
         "en": "Delete 1 week",

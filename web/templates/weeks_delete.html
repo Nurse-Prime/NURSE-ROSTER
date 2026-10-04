@@ -27,6 +27,9 @@
         <span class="card-static">
           {{ icon('calendar', 18) }}
           {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}
+          {% if week_start in added_weeks %}
+            <span class="muted">&middot; {{ t('weeks_delete.added_marker') }}</span>
+          {% endif %}
         </span>
       </li>
     {% endfor %}

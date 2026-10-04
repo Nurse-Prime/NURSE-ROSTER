@@ -69,6 +69,55 @@ class CarryOverGapError(Exception):
         )
 
 
+class LaterWeekStoredError(Exception):
+    """A roster was requested for a week that a later stored week already follows.
+
+    Weeks are planned strictly forward (decision 013): each stored week was
+    planned against the ending of the one before it. Creating or re-creating an
+    earlier week would leave the later week planned against a past that no
+    longer exists, so a nurse could run past 6 days across that seam (spec H7)
+    with nothing to catch it. Only the week after the newest stored week can be
+    planned; changing an older week means deleting it and every week after it
+    (:func:`delete_week_and_later`). Carries both week-starts so the caller can
+    point at the week that *can* be planned.
+    """
+
+    def __init__(
+        self, latest_stored_week: datetime.date, requested_week: datetime.date
+    ) -> None:
+        """Record both week-starts so the caller can name them and recover."""
+        self.latest_stored_week = latest_stored_week
+        self.requested_week = requested_week
+        super().__init__(
+            f"a later week is already stored: latest {latest_stored_week.isoformat()}, "
+            f"requested {requested_week.isoformat()} — weeks are planned in order"
+        )
+
+
+def weeks_deleted_with(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> list[datetime.date]:
+    """The stored weeks deleting ``week_start`` takes with it, oldest first.
+
+    That week and every stored week after it (decision 013) — what a confirm
+    page lists before :func:`delete_week_and_later` does it.
+    """
+    return sorted(
+        w for w in store.list_roster_weeks(conn, department_id) if w >= week_start
+    )
+
+
+def delete_week_and_later(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> list[datetime.date]:
+    """Delete a stored week and every week after it; return what was deleted.
+
+    The only way to change an older week (decision 013): the later weeks were
+    planned against it, so they cannot outlive it. One transaction.
+    """
+    return store.delete_rosters_from(conn, department_id, week_start)
+
+
 def generate_week(
     conn: store.Connection,
     department_id: int,
@@ -90,12 +139,15 @@ def generate_week(
 
     Returns the engine's result unchanged: a ``RosterOutput`` (which is
     persisted) or an ``InfeasibleResult`` (which is not — there is no legal week
-    to store). Raises ``KeyError`` if the department is unknown, and
+    to store). Raises ``KeyError`` if the department is unknown,
     ``store.RosterExistsError`` if a roster for this week already exists (an
-    approved week is never silently overwritten).
+    approved week is never silently overwritten), and
+    :class:`LaterWeekStoredError` if a later week is already stored (weeks are
+    planned in order — decision 013).
     """
     department = store.load_department(conn, department_id)  # KeyError if unknown
     _ensure_week_free(conn, department_id, week_start)
+    _ensure_no_later_week(conn, department_id, week_start)
 
     # The standing short-staffed declaration lives on the parent facility
     # (rulings D2/D3): one load, passed through verbatim — the service adds
@@ -638,3 +690,14 @@ def _ensure_week_free(
         f"a roster for the week of {week_start.isoformat()} already exists "
         f"for department {department_id}"
     )
+
+
+def _ensure_no_later_week(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> None:
+    """Fail before solving if any stored week comes after this one (decision 013)."""
+    later = [w for w in store.list_roster_weeks(conn, department_id) if w > week_start]
+    if later:
+        raise LaterWeekStoredError(
+            latest_stored_week=max(later), requested_week=week_start
+        )

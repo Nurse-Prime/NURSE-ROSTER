@@ -1007,6 +1007,26 @@ def test_generate_across_a_gap_explains_instead_of_crashing(
     assert client.get("/facility/Aranos/week/2026-06-14").status_code == 404
 
 
+def test_generate_before_a_stored_week_explains_and_moves_forward(
+    client: FlaskClient,
+) -> None:
+    """Weeks are planned strictly forward (decision 013). _SUNDAY is stored, so
+    the week before it can't be planned: a plain-language nudge, the form moved
+    to the one week that can be, and nothing saved — never a crash."""
+    resp = client.post("/facility/Aranos/generate", data={"week": "2026-05-24"})
+    assert resp.status_code == 200
+    assert b"weeks are planned in order" in resp.data
+    assert b'value="2026-06-07"' in resp.data
+    assert client.get("/facility/Aranos/week/2026-05-24").status_code == 404
+
+
+def test_sheet_generate_before_a_stored_week_explains(client: FlaskClient) -> None:
+    resp = client.post("/facility/Aranos/sheet/generate", data={"week": "2026-05-24"})
+    assert resp.status_code == 200
+    assert b"weeks are planned in order" in resp.data
+    assert client.get("/facility/Aranos/week/2026-05-24").status_code == 404
+
+
 def test_generate_seam_holds_across_two_weeks(client: FlaskClient) -> None:
     # Two consecutive weeks both generate through the web layer (the seam loads
     # week N-1's ending streak as week N's carry-over inside the service).
@@ -2817,7 +2837,7 @@ def test_weeks_delete_confirm_lists_newest_first(client: FlaskClient, db: str) -
     """The confirm page must agree with the selection page it was reached
     from: ``list_roster_weeks`` (and so the weeks-list page) orders newest
     first, so the confirm page's order must match, not the ascending order
-    ``delete_rosters`` happens to return."""
+    the delete itself happens to return."""
     _save_extra_week(db, _SUNDAY2)
     body = client.get(
         f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}&weeks={_SUNDAY2}"
@@ -2855,24 +2875,81 @@ def test_weeks_delete_unknown_facility_is_404(client: FlaskClient) -> None:
     assert resp.status_code == 404
 
 
-def test_weeks_bulk_delete_post_deletes_selected_and_flashes_count(
+def test_weeks_bulk_delete_post_deletes_from_the_earliest_pick_onward(
     client: FlaskClient, db: str
 ) -> None:
-    """The full bulk round trip: two of three weeks go, the third survives."""
+    """The full bulk round trip (decision 013): picking the middle week deletes
+    it and the week after it; the week before it survives."""
     _save_extra_week(db, _SUNDAY2)
     _save_extra_week(db, _SUNDAY3)
 
     resp = client.post(
         "/facility/Aranos/weeks/delete",
-        data={"weeks": [_SUNDAY, _SUNDAY3]},
+        data={"weeks": [_SUNDAY2]},
         follow_redirects=True,
     )
 
     assert resp.status_code == 200
     assert "2 weeks deleted" in resp.get_data(as_text=True)
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 404
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY2}").status_code == 404
     assert client.get(f"/facility/Aranos/week/{_SUNDAY3}").status_code == 404
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY2}").status_code == 200
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 200
+
+
+def test_weeks_bulk_delete_never_leaves_a_later_week_behind(
+    client: FlaskClient, db: str
+) -> None:
+    """Picking weeks 1 and 3 used to leave week 2 planned against a deleted
+    week 1 — the seam hazard decision 013 closes. Every later week goes."""
+    _save_extra_week(db, _SUNDAY2)
+    _save_extra_week(db, _SUNDAY3)
+
+    client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY, _SUNDAY3]})
+
+    for week in (_SUNDAY, _SUNDAY2, _SUNDAY3):
+        assert client.get(f"/facility/Aranos/week/{week}").status_code == 404
+
+
+def test_weeks_delete_confirm_marks_the_later_weeks_it_adds(
+    client: FlaskClient, db: str
+) -> None:
+    _save_extra_week(db, _SUNDAY2)
+    _save_extra_week(db, _SUNDAY3)
+
+    body = client.get(f"/facility/Aranos/weeks/delete?weeks={_SUNDAY2}").get_data(
+        as_text=True
+    )
+
+    assert "Sun 07 Jun 2026" in body and "Sun 14 Jun 2026" in body
+    assert "Sun 31 May 2026" not in body
+    assert body.count("comes after a week you picked") == 1
+    assert body.count('name="weeks"') == 2
+    assert "Delete 2 weeks" in body
+
+
+def test_week_delete_confirm_lists_the_later_weeks_that_go_too(
+    client: FlaskClient, db: str
+) -> None:
+    _save_extra_week(db, _SUNDAY2)
+    _save_extra_week(db, _SUNDAY3)
+
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY2}/delete").get_data(as_text=True)
+    assert "These later weeks will be deleted too" in body
+    assert "Sun 14 Jun 2026" in body
+
+    resp = client.post(
+        f"/facility/Aranos/week/{_SUNDAY2}/delete", follow_redirects=True
+    )
+    assert "2 weeks deleted" in resp.get_data(as_text=True)
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY3}").status_code == 404
+    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 200
+
+
+def test_week_delete_confirm_for_the_latest_week_lists_nothing_else(
+    client: FlaskClient,
+) -> None:
+    body = client.get(f"/facility/Aranos/week/{_SUNDAY}/delete").get_data(as_text=True)
+    assert "These later weeks will be deleted too" not in body
 
 
 def test_weeks_bulk_delete_post_single_week_uses_singular_flash(

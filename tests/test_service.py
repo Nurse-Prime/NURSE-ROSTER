@@ -14,6 +14,8 @@ import pytest
 from app import cli, service, store
 from engine.model import (
     InfeasibleResult,
+    LeaveEntry,
+    LeaveType,
     Nurse,
     Rank,
     RosterInput,
@@ -24,6 +26,7 @@ from engine.model import (
 from tests.conftest import OWNER
 
 _SUN = datetime.date(2026, 5, 31)  # a Sunday (matches conftest.TEST_WEEK_START)
+_DAY = datetime.timedelta(days=1)
 
 
 def _week(n: int) -> datetime.date:
@@ -375,11 +378,132 @@ def test_deleted_only_week_falls_back_to_team_setup_carry_over(
     assert isinstance(first, RosterOutput)
     assert not first.grid["EN_1"][0].is_working  # cold streak 6 → Sunday rest
 
-    store.delete_roster(conn, facility_id, _week(0))
+    service.delete_week_and_later(conn, facility_id, _week(0))
 
     redo = service.generate_week(conn, facility_id, _week(0))
     assert isinstance(redo, RosterOutput)  # no RosterExistsError — slot is free
     assert not redo.grid["EN_1"][0].is_working  # same team-setup carry-over
+
+
+def test_a_week_with_a_later_stored_week_is_refused(
+    conn: store.Connection, solo_facility: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Weeks are planned strictly forward (decision 013).
+
+    Week 2 was planned against week 1's ending. Re-creating week 1 after it was
+    removed (here with raw SQL: weeks deleted this way before the rule shipped
+    may still sit in production)
+    would leave week 2 planned against a past that no longer exists — a nurse
+    could then run past 6 days across that seam with nothing to catch it.
+    """
+    for n in range(3):
+        store.save_roster(conn, solo_facility, _output(_week(n), {"A": 1}))
+    conn.execute(
+        "DELETE FROM roster WHERE department_id = %s AND week_start = %s",
+        (solo_facility, _week(1)),
+    )
+    calls: list[RosterInput] = []
+
+    def fake_solve(ri: RosterInput, **_kw: object) -> RosterOutput:
+        calls.append(ri)
+        return _output(ri.week_start, {"A": 1})
+
+    monkeypatch.setattr(service, "solve_week", fake_solve)
+
+    with pytest.raises(service.LaterWeekStoredError) as excinfo:
+        service.generate_week(conn, solo_facility, _week(1))
+
+    assert calls == []  # refused before the solver ran
+    assert excinfo.value.latest_stored_week == _week(2)
+    assert excinfo.value.requested_week == _week(1)
+    assert store.list_roster_weeks(conn, solo_facility) == [_week(2), _week(0)]
+
+
+def test_a_week_before_the_first_stored_week_is_refused(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """Planning backwards from the first week is the same hazard: the stored
+    first week was planned from the onboarding answers, not from this one."""
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
+
+    with pytest.raises(service.LaterWeekStoredError) as excinfo:
+        service.generate_week(conn, solo_facility, _week(-1))
+
+    assert excinfo.value.latest_stored_week == _week(0)
+
+
+def test_deleting_a_week_deletes_every_later_week_too(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    for n in range(4):
+        store.save_roster(conn, solo_facility, _output(_week(n), {"A": 1}))
+
+    assert service.weeks_deleted_with(conn, solo_facility, _week(1)) == [
+        _week(1),
+        _week(2),
+        _week(3),
+    ]
+    deleted = service.delete_week_and_later(conn, solo_facility, _week(1))
+
+    assert deleted == [_week(1), _week(2), _week(3)]
+    assert store.list_roster_weeks(conn, solo_facility) == [_week(0)]
+
+
+def test_deleting_the_latest_week_deletes_only_that_week(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    for n in range(2):
+        store.save_roster(conn, solo_facility, _output(_week(n), {"A": 1}))
+
+    assert service.delete_week_and_later(conn, solo_facility, _week(1)) == [_week(1)]
+    assert store.list_roster_weeks(conn, solo_facility) == [_week(0)]
+
+
+def _longest_run(carry_in: int, weeks: list[list[ShiftState]]) -> int:
+    """The longest run of consecutive working days, counting the carried streak."""
+    run = longest = carry_in
+    for day in (state for week in weeks for state in week):
+        run = run + 1 if day.is_working else 0
+        longest = max(longest, run)
+    return longest
+
+
+def test_redoing_an_older_week_keeps_the_seam_legal_end_to_end(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """The real engine, through store → service: three stored weeks, redo the
+    middle one with new leave, plan forward again — no nurse ever works more
+    than 6 days in a row across either seam (spec H7).
+
+    The three starting weeks are stored directly (the two later ones are
+    deleted unread), so only the two weeks under test are solved. Week 0 ends
+    EN_2 on a 5-day streak, which puts real pressure on the first seam.
+    """
+    facility_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
+    ending = {n.name: 5 if n.name == "EN_2" else 1 for n in base_nurses}
+    for n in range(3):
+        store.save_roster(conn, facility_id, _output(_week(n), ending))
+
+    service.delete_week_and_later(conn, facility_id, _week(1))
+    assert store.list_roster_weeks(conn, facility_id) == [_week(0)]
+
+    # Sun–Mon, not mid-week: two leave days after a carried streak can trip the
+    # H10-vs-H7 refusal still awaiting a ruling (review 2026-09-30, ruling #1),
+    # which is not what this test is about.
+    leave = [LeaveEntry("EN_1", _week(1), _week(1) + _DAY, LeaveType.SICK)]
+    week1 = service.generate_week(conn, facility_id, _week(1), leave=leave)
+    week2 = service.generate_week(conn, facility_id, _week(2))
+    assert isinstance(week1, RosterOutput) and isinstance(week2, RosterOutput)
+
+    week0 = store.load_roster(conn, facility_id, _week(0))
+    for nurse in base_nurses:
+        if nurse.rank == Rank.SRN:
+            continue
+        run = _longest_run(
+            week0.ending_streak.get(nurse.name, 0),
+            [week1.grid[nurse.name], week2.grid[nurse.name]],
+        )
+        assert run <= 6, f"{nurse.name} works {run} days in a row"
 
 
 # ---------------------------------------------------------------------------

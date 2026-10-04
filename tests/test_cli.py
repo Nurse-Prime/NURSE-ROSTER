@@ -77,6 +77,24 @@ def test_generate_then_show(db: str, capsys: pytest.CaptureFixture[str]) -> None
     assert "SRN1" in shown
 
 
+def test_generate_out_of_order_is_a_user_error_not_a_crash(
+    db: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Both week-order refusals used to fall through to "unexpected internal
+    error" (exit 4). They are the user's to fix: a plain message and exit 2."""
+    _make_facility(db)
+    assert _run(db, "generate", "Aranos", "--week", _SUNDAY) == 0
+    capsys.readouterr()
+
+    assert _run(db, "generate", "Aranos", "--week", "2026-05-24") == 2
+    err = capsys.readouterr().err
+    assert "planned in order" in err and "2026-06-07" in err
+
+    assert _run(db, "generate", "Aranos", "--week", "2026-06-14") == 2
+    err = capsys.readouterr().err
+    assert "generated in order" in err and "2026-06-07" in err
+
+
 def test_generate_honours_day_off_request(
     db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:

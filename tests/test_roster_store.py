@@ -153,78 +153,46 @@ def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> 
     assert loaded.ending_streak == {"A. Martin": 2}
 
 
-# --- deleting a saved week (redo support) -----------------------------------
+# --- deleting stored weeks (decision 013: a week takes every later one) ------
 
 
-def test_delete_roster_removes_only_that_week(conn: store.Connection) -> None:
-    store.save_roster(conn, 1, _output(_SUN, streak=5))
-    store.save_roster(conn, 1, _output(_SUN + datetime.timedelta(days=7), streak=2))
-
-    store.delete_roster(conn, 1, _SUN + datetime.timedelta(days=7))
-
-    with pytest.raises(KeyError):
-        store.load_roster(conn, 1, _SUN + datetime.timedelta(days=7))
-    # The earlier week is untouched.
-    assert store.load_roster(conn, 1, _SUN).ending_streak == {"A. Martin": 5}
-    # The grid rows cascaded with the roster row — no orphans left behind.
-    cells = conn.execute("SELECT count(*) FROM roster_cell").fetchone()
-    assert cells is not None and int(cells[0]) == 7  # one week × 7 days
-
-
-def test_delete_roster_unknown_week_raises(conn: store.Connection) -> None:
-    with pytest.raises(KeyError):
-        store.delete_roster(conn, 1, _SUN)
-
-
-def test_delete_roster_leaves_cold_start_streaks(conn: store.Connection) -> None:
-    """Deleting the only week must not touch the streaks entered at team setup:
-    they are exactly what the redo falls back to."""
-    store.set_carry_over_streaks(conn, 1, {"A. Martin": 4})
-    store.save_roster(conn, 1, _output(_SUN, streak=6))
-
-    store.delete_roster(conn, 1, _SUN)
-
-    assert store.load_carry_over_streaks(conn, 1) == {"A. Martin": 4}
-
-
-# --- deleting several weeks at once (bulk delete, spec 2026-07-16) ----------
-
-
-def test_delete_rosters_removes_exactly_the_given_weeks(
+def test_delete_rosters_from_removes_that_week_and_every_later_one(
     conn: store.Connection,
 ) -> None:
-    """Only the listed weeks go; the rest — and their grid rows — survive."""
     week2 = _SUN + datetime.timedelta(days=7)
     week3 = _SUN + datetime.timedelta(days=14)
     for week in (_SUN, week2, week3):
         store.save_roster(conn, 1, _output(week, streak=0))
 
-    deleted = store.delete_rosters(conn, 1, [week3, _SUN])
+    assert store.delete_rosters_from(conn, 1, week2) == [week2, week3]
 
-    assert deleted == [_SUN, week3]  # ascending, regardless of input order
-    assert store.list_roster_weeks(conn, 1) == [week2]
-    # The two weeks' grid rows cascaded away; one week x 7 days remains.
+    assert store.list_roster_weeks(conn, 1) == [_SUN]
+    # The deleted weeks' grid rows cascaded away; one week x 7 days remains.
     cells = conn.execute("SELECT count(*) FROM roster_cell").fetchone()
     assert cells is not None and int(cells[0]) == 7
 
 
-def test_delete_rosters_ignores_unknown_weeks(conn: store.Connection) -> None:
-    """A week already gone (double submit) shrinks the result, never errors."""
+def test_delete_rosters_from_with_nothing_to_delete_is_empty(
+    conn: store.Connection,
+) -> None:
+    """A double submit (the weeks already gone) returns [], never errors."""
     store.save_roster(conn, 1, _output(_SUN, streak=0))
-
-    deleted = store.delete_rosters(conn, 1, [_SUN, _SUN + datetime.timedelta(days=7)])
-
-    assert deleted == [_SUN]
-    assert store.list_roster_weeks(conn, 1) == []
-
-
-def test_delete_rosters_empty_input_is_a_noop(conn: store.Connection) -> None:
-    store.save_roster(conn, 1, _output(_SUN, streak=0))
-    assert store.delete_rosters(conn, 1, []) == []
+    assert store.delete_rosters_from(conn, 1, _SUN + datetime.timedelta(days=7)) == []
     assert store.list_roster_weeks(conn, 1) == [_SUN]
 
 
-def test_delete_rosters_is_department_scoped(conn: store.Connection) -> None:
+def test_delete_rosters_from_leaves_cold_start_streaks(conn: store.Connection) -> None:
+    """Deleting every week must not touch the streaks entered at team setup:
+    they are exactly what the redo falls back to."""
+    store.set_carry_over_streaks(conn, 1, {"A. Martin": 4})
+    store.save_roster(conn, 1, _output(_SUN, streak=6))
+
+    store.delete_rosters_from(conn, 1, _SUN)
+
+    assert store.load_carry_over_streaks(conn, 1) == {"A. Martin": 4}
+
+
+def test_delete_rosters_from_is_department_scoped(conn: store.Connection) -> None:
     """The same week in another department is untouched (tenant safety)."""
     store.save_combined_facility(
         conn, OWNER, "Other HC", [Nurse("B. Naris", Rank.RN)]
@@ -232,7 +200,7 @@ def test_delete_rosters_is_department_scoped(conn: store.Connection) -> None:
     store.save_roster(conn, 1, _output(_SUN, streak=0))
     store.save_roster(conn, 2, _output(_SUN, streak=0))
 
-    assert store.delete_rosters(conn, 1, [_SUN]) == [_SUN]
+    assert store.delete_rosters_from(conn, 1, _SUN) == [_SUN]
 
     assert store.list_roster_weeks(conn, 1) == []
     assert store.list_roster_weeks(conn, 2) == [_SUN]

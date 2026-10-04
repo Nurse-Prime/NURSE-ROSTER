@@ -20,6 +20,20 @@
 
   <p class="muted">{{ t('week_delete.seam_note') }}</p>
 
+  {% if later_weeks %}
+    <p><strong>{{ t('week_delete.also_deleted') }}</strong></p>
+    <ul class="cards">
+      {% for later in later_weeks %}
+        <li class="card">
+          <span class="card-static">
+            {{ icon('calendar', 18) }}
+            {{ t('week.of') }} {{ later.strftime('%a %d %b %Y') }}
+          </span>
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
   {# A week is regenerable in one tap, so a confirm page + CSRF is enough —
      no typed-name ritual like the facility delete. #}
   <form
