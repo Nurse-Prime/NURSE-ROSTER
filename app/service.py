@@ -13,6 +13,7 @@ live in the engine, persistence lives in :mod:`app.store`.
 
 import datetime
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from app import store
@@ -29,6 +30,14 @@ from engine import (
     SundayHistory,
     solve_week,
 )
+
+# The solver as this layer sees it: a RosterInput in, the engine's answer out.
+# ``generate_week`` takes one as a parameter, with the real CP-SAT engine as the
+# default, so a caller can substitute a configured variant of the real thing
+# (the web app binds its host's worker cap) or a recorded answer (the test
+# suite, see tests/fakes.py). The service owns the seam and the persistence,
+# never the search, so it does not care which it was handed.
+SolveWeek = Callable[[RosterInput], RosterOutput | InfeasibleResult]
 
 # S16 lookback: how many stored weeks feed the Sunday-rotation history — about
 # one rotation cycle at Aranos scale (engine spec §1, "Sunday history").
@@ -124,7 +133,8 @@ def generate_week(
     week_start: datetime.date,
     requests: list[DayOffRequest] | None = None,
     leave: list[LeaveEntry] | None = None,
-    num_workers: int | None = None,
+    *,
+    solve: SolveWeek = solve_week,
 ) -> RosterOutput | InfeasibleResult:
     """Generate, persist, and return one week's roster for a department.
 
@@ -137,7 +147,10 @@ def generate_week(
     ``RosterInput`` needs no facility config — only the team and this week's
     pins.
 
-    Returns the engine's result unchanged: a ``RosterOutput`` (which is
+    ``solve`` is the solver to run — the real engine by default; the web app
+    passes the engine with its worker cap bound in, and tests pass a fake.
+
+    Returns the solver's result unchanged: a ``RosterOutput`` (which is
     persisted) or an ``InfeasibleResult`` (which is not — there is no legal week
     to store). Raises ``KeyError`` if the department is unknown,
     ``store.RosterExistsError`` if a roster for this week already exists (an
@@ -172,10 +185,7 @@ def generate_week(
         allow_short_staffed=facility.short_staffed,
     )
 
-    # num_workers caps CP-SAT's parallelism; None keeps the library default.
-    # The web layer owns the value (SOLVER_WORKERS): on a ~1-CPU production
-    # host the many-worker default thrashes and the search decays (2026-07-16).
-    result = solve_week(roster_input, num_workers=num_workers)
+    result = solve(roster_input)
     if isinstance(result, RosterOutput):
         store.save_roster(conn, department_id, result)
     return result

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import psycopg
 import pytest
 
-from app import store
+from app import service, store
 from engine.config import STATUTORY_LIMITS, LegalLimits
 from engine.model import (
     DayOffRequest,
@@ -16,8 +16,11 @@ from engine.model import (
     Nurse,
     Rank,
     RosterInput,
+    RosterOutput,
     SundayHistory,
 )
+from tests import fakes
+from tests.seed import SEED_TEAM, SEED_WEEK
 
 if TYPE_CHECKING:
     from flask.testing import FlaskClient
@@ -80,28 +83,13 @@ def conn(dsn: str) -> Iterator[store.Connection]:
 # Web fixtures (shared by tests/test_web.py and tests/test_sheet.py)
 # ---------------------------------------------------------------------------
 
-_SEEDED_WEEK = "2026-05-31"  # == TEST_WEEK_START, the suite's fixed Sunday
-
-# Six floor nurses: the floor is fixed law at 3 (2026-07-14 standard-week
-# ruling — the web/CLI paths can no longer lower it), so a floor-3 ward needs
-# >=42 block-presences (3 x 14) and six floor nurses supply exactly that —
-# zero slack. This is a DELIBERATE trade (measured 2026-07-14): at zero slack
-# H10 leaves CP-SAT no placement freedom and each seeded solve finishes in
-# ~1.4s; any surplus nurse triggers a 15–30s phase-B polish per solve and
-# multiplies this file's wall-clock several-fold (~8 min → ~46 min measured
-# with one extra EN). The boundary is not a decay risk — the hard rules
-# (H10/H8/H9) cannot bend under time pressure. If a boundary flake ever
-# appears, the fix is a test-scoped solver-budget knob, not fixture growth;
-# a test needing headroom grows its own team locally instead.
-_TEAM = [
-    ("SRN1", "SRN"),
-    ("RN1", "RN"),
-    ("RN2", "RN"),
-    ("EN1", "EN"),
-    ("EN2", "EN"),
-    ("EN3", "EN"),
-    ("EN4", "EN"),
-]
+# The seeded team and week live in tests/seed.py, shared with the script that
+# records the real engine's answer for them (tests/fixtures/seeded_week.json).
+# The web and service tests replay that recording instead of solving
+# (tests/fakes.py, decision 016), so the fixture's size no longer sets the
+# suite's wall-clock; its shape is kept because the tests were written to it.
+_SEEDED_WEEK = SEED_WEEK.isoformat()
+_TEAM = list(SEED_TEAM)
 
 
 def _run(path: str, *args: str) -> int:
@@ -113,11 +101,25 @@ def _run(path: str, *args: str) -> int:
 
 @pytest.fixture
 def db(dsn: str) -> str:
-    """The per-test clean database, seeded with one facility, a team, one week."""
+    """The per-test clean database, seeded with one facility, a team, one week.
+
+    The team is entered through the CLI; the week is the real engine's recorded
+    answer for it, replayed through the service (tests/fakes.py) rather than
+    solved again for every test.
+    """
     assert _run(dsn, "add-facility", "Aranos") == 0
     for name, rank in _TEAM:
         assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
-    assert _run(dsn, "generate", "Aranos", "--week", _SEEDED_WEEK) == 0
+    conn = store.connect(dsn)
+    try:
+        facility = store.load_facility_by_name(conn, OWNER, "Aranos")
+        [(department_id, _name)] = store.list_departments(conn, facility.id)
+        result = service.generate_week(
+            conn, department_id, SEED_WEEK, solve=fakes.replay_solver
+        )
+    finally:
+        conn.close()
+    assert isinstance(result, RosterOutput)
     return dsn
 
 
@@ -134,6 +136,9 @@ def client(db: str) -> "FlaskClient":
     app = create_app(db)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True  # the login wall has dedicated tests
+    # No CP-SAT search behind the pages: the recorded seed week is replayed and
+    # any other input gets the deterministic template (tests/fakes.py).
+    app.config["SOLVE_WEEK"] = fakes.replay_solver
     return app.test_client()
 
 
