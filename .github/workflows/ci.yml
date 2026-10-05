@@ -4,22 +4,26 @@
 # push; a red build blocks release") and §5 [T2] ("dependencies scanned for known
 # vulnerabilities").
 #
-# Three jobs, by infrastructure need:
-#   - lint   : black/ruff/mypy. Needs NO services, so it always runs and fails fast.
-#   - test   : the full pytest suite, on pull requests only. The store/service/web/
-#              auth tests need a live Supabase stack (Postgres + GoTrue), so this
-#              job stands one up with the Supabase CLI before running pytest.
-#   - audit  : pip-audit for known CVEs. Report-only (see the job for why).
+# Four jobs, by infrastructure need (decision 017):
+#   - lint        : black/ruff/mypy. Needs NO services, so it always runs and fails fast.
+#   - test-app    : every test marked `db` — store, service, CLI, web, auth. Needs
+#                   the Supabase stack (Postgres + GoTrue), which the job starts with
+#                   the Supabase CLI. A few minutes: the web tests replay a recorded
+#                   solve instead of searching (decision 016). Runs on every push
+#                   and every pull request.
+#   - test-engine : everything NOT marked `db` — the engine suite, real CP-SAT
+#                   solves, no services. The slow one (tens of minutes), so it runs
+#                   on pull requests only and in parallel with test-app.
+#   - audit       : pip-audit for known CVEs. Report-only (see the job for why).
 #
-# Why the Supabase CLI (not a bare Postgres service container): the suite is split
-# by infra — engine/unit tests need nothing, but store/service/web tests need
+# The `db` marker is added at collection time by tests/conftest.py from the
+# fixtures a test asks for, so the split can never go stale when a test is added.
+#
+# Why the Supabase CLI (not a bare Postgres service container): the app tests need
 # Postgres with supabase/migrations/ applied, AND tests/test_auth.py exercises the
 # *real* GoTrue auth service (sign-up/sign-in/refresh). `supabase start` brings up
-# Postgres (port 54322, migrations auto-applied) and GoTrue (port 54321) together,
-# and the well-known local demo anon key is already the baked-in default in
-# web/__init__.py — so the ENTIRE suite runs green in CI with no skips and no
-# markers. A Postgres-only service container would have forced us to skip every
-# auth test, which is exactly the "fake-green" we're avoiding.
+# both, and the well-known local demo anon key is already the baked-in default in
+# web/__init__.py — so the whole marked set runs green in CI with no skips.
 
 name: CI
 
@@ -70,13 +74,10 @@ jobs:
         run: mypy engine/ app/ web/
 
   # ---------------------------------------------------------------------------
-  # Full test suite against a live Supabase stack (Postgres + GoTrue).
+  # Application tests (`db`) against a live Supabase stack — every push and PR.
   # ---------------------------------------------------------------------------
-  test:
-    name: Tests
-    # PRs only: the suite costs ~65–87 runner minutes against the free 2,000 a
-    # month (docs/decisions/015-full-tests-run-on-pull-requests-only.md).
-    if: github.event_name == 'pull_request'
+  test-app:
+    name: Application tests (store, service, web, auth)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -106,12 +107,8 @@ jobs:
       - name: Start Supabase stack
         run: supabase start -x studio,imgproxy,inbucket,realtime,storage-api,vector,edge-runtime
 
-      # The whole suite is runnable here: engine/unit tests need nothing; the
-      # store/service/web/auth tests reach the stack started above on the default
-      # local ports that conftest.py and web/__init__.py already point at.
-      # --cov records a coverage number so §3 [T2] ("you know the number") holds.
-      - name: Run pytest with coverage
-        run: pytest --cov=engine --cov=app --cov=web --cov-report=term-missing
+      - name: Run the database-backed tests with coverage
+        run: pytest -m db --cov=app --cov=web --cov-report=term-missing
 
       # Surface the stack's logs if anything failed, to debug without re-running.
       - name: Supabase logs on failure
@@ -121,6 +118,34 @@ jobs:
       - name: Stop Supabase stack
         if: always()
         run: supabase stop || true
+
+  # ---------------------------------------------------------------------------
+  # Engine tests (real CP-SAT solves, no services) — pull requests only.
+  # Tens of minutes against the free plan's 2,000 runner minutes a month, so a
+  # push to main relies on the PR run that preceded it (decision 015, kept for
+  # this job alone).
+  # ---------------------------------------------------------------------------
+  test-engine:
+    name: Engine tests (real solves)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+
+      - name: Install dependencies (app + dev)
+        run: pip install -r requirements-dev.txt
+
+      - name: Run the engine tests with coverage
+        run: pytest -m "not db" --cov=engine --cov-report=term-missing
 
   # ---------------------------------------------------------------------------
   # Dependency vulnerability scan (§5 [T2]).

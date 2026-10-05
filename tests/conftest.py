@@ -29,6 +29,20 @@ if TYPE_CHECKING:
 # cores the machine has (docs/decisions/014-tests-solve-on-deterministic-time.md).
 os.environ.setdefault("ROSTER_SOLVER_DETERMINISTIC", "1")
 
+# Every test that asks for one of these fixtures reaches the database, and is
+# marked ``db`` at collection so CI can run the rest — the engine suite — with
+# no Supabase stack at all (decision 017). Derived from the fixtures, never
+# listed by file, so a new test lands in the right job by construction.
+_DB_FIXTURES = frozenset({"dsn", "conn", "db", "client"})
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    """Mark the tests that need the database (see ``_DB_FIXTURES``)."""
+    for item in items:
+        if _DB_FIXTURES & set(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.db)
+
+
 # ---------------------------------------------------------------------------
 # Database fixtures (P2: Postgres, served by the local Supabase stack)
 # ---------------------------------------------------------------------------
