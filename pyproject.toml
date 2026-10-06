@@ -16,6 +16,11 @@ line-length = 88
 # E = pycodestyle errors, F = Pyflakes, I = isort
 select = ["E", "F", "I"]
 
+[tool.pytest.ini_options]
+markers = [
+    "real_solver: runs the real CP-SAT engine (slow); unmarked tests use tests/fakes.py",
+]
+
 [tool.mypy]
 python_version = "3.14"
 strict = true

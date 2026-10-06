@@ -62,6 +62,7 @@ def test_team_lists_added_nurses(db: str, capsys: pytest.CaptureFixture[str]) ->
     assert "SRN1" in out and "EN4" in out
 
 
+@pytest.mark.real_solver
 def test_generate_then_show(db: str, capsys: pytest.CaptureFixture[str]) -> None:
     _make_facility(db)
     capsys.readouterr()
@@ -77,6 +78,7 @@ def test_generate_then_show(db: str, capsys: pytest.CaptureFixture[str]) -> None
     assert "SRN1" in shown
 
 
+@pytest.mark.real_solver
 def test_generate_out_of_order_is_a_user_error_not_a_crash(
     db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -95,6 +97,7 @@ def test_generate_out_of_order_is_a_user_error_not_a_crash(
     assert "generated in order" in err and "2026-06-07" in err
 
 
+@pytest.mark.real_solver
 def test_generate_honours_day_off_request(
     db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:

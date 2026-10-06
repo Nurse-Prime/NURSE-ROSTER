@@ -504,15 +504,28 @@ Android.
 ## 8. Testing
 
 ```bash
-pytest                                   # everything (539 tests)
+pytest                                   # everything
 pytest tests/test_h10.py                 # one file
 pytest -k "rn_floor"                     # by name
+pytest -m "not real_solver" tests/test_service.py   # skip the real searches
 pytest --cov=engine --cov-report=term-missing
 ```
 
-**The suite takes minutes, not seconds.** Most tests run real CP-SAT solves
-rather than mocking the solver — that is the point: mocking the solver would
-test the mock. Budget for it, and run a targeted file while iterating.
+**The engine tests take minutes, not seconds.** Everything under `engine/` is
+tested against real CP-SAT solves rather than a mock of the solver — mocking
+the solver would test the mock. Budget for it, and run a targeted file while
+iterating.
+
+**The layers above the engine do not solve.** `generate_week` takes the solver
+as a parameter, and the web and service tests pass a double from
+`tests/fakes.py`: the seeded fixture week replays the real engine's recorded
+answer (`tests/fixtures/seeded_week.json`), any other input gets a
+deterministic standard-week template, and the refusal and timeout paths have
+factories. Every double still runs the engine's own validation and capacity
+precheck, so refusal pages are tested against the real messages. The few
+tests that must search for real carry the `real_solver` marker. To refresh
+the recording after an engine change that alters the seed's answer, run
+`python scripts/record_seeded_week.py` and review the diff (decision 016).
 
 **Some tests need the local Supabase stack running.** Anything under
 `test_store`, `test_service`, `test_web`, `test_auth` talks to real Postgres, and
@@ -545,9 +558,9 @@ black . && ruff check . && mypy engine/ app/ web/ && pytest
 All four must pass. `mypy` runs in **strict** mode; type hints are used
 throughout and are not optional.
 
-> **Note on CI:** the GitHub Actions workflow exists but has never completed a
-> run — it has been failing at startup. Treat a green push as unproven and run
-> the suite locally.
+> **Note on CI:** lint, type-check and the dependency audit run on every push;
+> the full suite runs on pull requests (decision 015). A cancelled run is not a
+> green one: merge only on a completed, passing run.
 
 ---
 

@@ -26,6 +26,7 @@ from flask import Flask, request
 from flask.testing import FlaskClient
 from gunicorn import config as gunicorn_config
 
+from engine import solve_week
 from web import create_app, logging_config, observability
 
 # A DSN that is never connected to — these tests only hit routes that don't touch
@@ -536,6 +537,18 @@ def test_solver_workers_garbage_is_ignored_not_fatal(
     monkeypatch.setenv("SOLVER_WORKERS", "many")
     app = create_app(_OFFLINE_DSN)
     assert app.config["SOLVER_WORKERS"] is None
+
+
+def test_solve_week_is_the_engine_with_the_worker_cap_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The handlers' solver is the real engine with this host's cap bound in,
+    so the cap reaches CP-SAT without the service knowing about workers."""
+    monkeypatch.setenv("SOLVER_WORKERS", "2")
+    app = create_app(_OFFLINE_DSN)
+    solve = app.config["SOLVE_WEEK"]
+    assert solve.func is solve_week
+    assert solve.keywords == {"num_workers": 2}
 
 
 def test_log_solve_emits_stats_and_identifiers_only(

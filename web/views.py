@@ -529,9 +529,9 @@ def sheet_generate(name: str, department: str | None = None) -> ResponseReturnVa
             week,
             requests,
             leave,
-            # The host's CP-SAT worker cap (SOLVER_WORKERS): on ~1 CPU the
-            # library's many-worker default thrashes and quality decays.
-            num_workers=current_app.config.get("SOLVER_WORKERS"),
+            # The configured solver: the real engine with this host's worker
+            # cap bound in (web.create_app), or a test's fake.
+            solve=current_app.config["SOLVE_WEEK"],
         )
     except store.RosterExistsError:  # this week is already generated
         return refused(already_exists=True)
@@ -1324,9 +1324,9 @@ def generate(name: str, department: str | None = None) -> ResponseReturnValue:
                 week,
                 requests,
                 leave,
-                # The host's CP-SAT worker cap (SOLVER_WORKERS): on ~1 CPU the
-                # library's many-worker default thrashes and quality decays.
-                num_workers=current_app.config.get("SOLVER_WORKERS"),
+                # The configured solver: the real engine with this host's worker
+                # cap bound in (web.create_app), or a test's fake.
+                solve=current_app.config["SOLVE_WEEK"],
             )
         except store.RosterExistsError:  # this week is already generated
             return render_template(

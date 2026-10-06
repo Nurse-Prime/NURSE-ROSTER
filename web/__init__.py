@@ -9,6 +9,7 @@ only: ``web`` imports ``app`` and ``engine``, and nothing imports ``web``
 Run it for development with ``python -m web`` (see :mod:`web.__main__`).
 """
 
+import functools
 import os
 import secrets
 from pathlib import Path
@@ -20,6 +21,7 @@ from werkzeug.security import safe_join
 from werkzeug.wrappers import Response as WerkzeugResponse
 
 from app import store
+from engine import solve_week
 from web import assets, auth, i18n, logging_config, observability
 from web.db import close_connection
 from web.views import bp
@@ -193,6 +195,12 @@ def create_app(dsn: str | None = None) -> Flask:
     )
     # Solver parallelism cap (2026-07-16 decay finding) — see the parser's why.
     app.config["SOLVER_WORKERS"] = _solver_workers_from_env()
+    # The solver the generate handlers hand to app.service.generate_week: the
+    # real engine with this host's worker cap bound in. Tests put a fake here
+    # so the web layer is exercised without a CP-SAT search (tests/fakes.py).
+    app.config["SOLVE_WEEK"] = functools.partial(
+        solve_week, num_workers=app.config["SOLVER_WORKERS"]
+    )
     # Supabase Auth (P3). The session cookie is signed with SECRET_KEY — the dev
     # default is fine locally; production MUST set it from the host's secrets (P4).
     app.config["SUPABASE_URL"] = os.environ.get("SUPABASE_URL", _LOCAL_SUPABASE_URL)
