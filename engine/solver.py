@@ -6,6 +6,7 @@ solve_week() is the only public entry point. It returns either a RosterOutput
 
 import datetime
 import os
+from dataclasses import dataclass
 
 from ortools.sat.python import cp_model
 from ortools.sat.python.cp_model_helper import CpSolverStatus
@@ -45,19 +46,21 @@ from engine.warnings import coverage_summary, generate_warnings
 
 _SOLVER_TIME_LIMIT_SECONDS = 30.0
 
-# Phase A (RN pair count only) gets this share of the budget — measured ~0.1s
-# single-worker at real ward size, so half is generous headroom; phase B
-# (full objective) gets whatever phase A left unused.
-_PHASE_A_FRACTION = 0.5
+# Each phase-A tier's share of the whole budget (decision 021). The pairs tier
+# measured ~0.1s single-worker at real ward size, so half is generous
+# headroom; the split tier proves 0 almost instantly on any week staffable
+# without splits, and the two declared tiers behave the same — their quarter
+# slices exist only so a pathological model can never eat the later tiers'
+# time. The ledger (:class:`_Budget`) caps every slice by what is still left,
+# so the declared tiers' shares (1.25 of the limit, summed) can no longer
+# overrun the contract the way the hand-written sequence did.
+_SPLITS_FRACTION = 0.25
+_PAIRS_FRACTION = 0.5
+_DECLARED_TIER_FRACTION = 0.25
 
 # Phase B always gets at least this much, so a phase A that somehow ate the
 # whole budget still leaves the warm start a chance to be accepted.
 _PHASE_B_MIN_SECONDS = 1.0
-
-# Phase A0 (split count alone) budget share. Proves 0 almost instantly on any
-# week staffable without splits — the slice exists only so a pathological
-# model can never eat phase A/B's time.
-_PHASE_A0_FRACTION = 0.25
 
 # Set by the test suite only: budgets become CP-SAT deterministic time on a
 # fixed worker count, so a test gets the same search on any machine (see
@@ -190,57 +193,24 @@ def solve_week(
     rn_less_expr = cp_model.LinearExpr.sum(rn_less)
     shortfall_expr = cp_model.LinearExpr.sum(shortfalls)
 
-    # --- Declared tiers (rulings D2/D3): RN-less blocks, then staff
-    # shortfall, each proven minimal and locked before anything else — the
-    # safety tier outranks the comfort tier (design §3). Skipped entirely
-    # (empty exprs, no solve) for undeclared facilities: their model and
-    # trajectory are byte-identical to today's.
-    declared_wall = 0.0
-    declared_spent = 0.0
-    declared_proofs_complete = True
-    if roster_input.allow_short_staffed:
-        for tier_expr in (rn_less_expr, shortfall_expr):
-            solver_t, status_t = _lock_structural_minimum(
-                model, tier_expr, time_limit_s * _PHASE_A0_FRACTION, num_workers
-            )
-            declared_wall += solver_t.wall_time
-            declared_spent += _spent(solver_t)
-            if status_t == cp_model.INFEASIBLE:
-                return _diagnose_infeasibility(
-                    nurses,
-                    roster_input.requests,
-                    roster_input.leave,
-                    roster_input.history.carry_over,
-                    roster_input.history.prev_saturday_full,
-                    roster_input.limits,
-                    roster_input.week_start,
-                    allow_short_staffed=True,
-                )
-            if status_t == cp_model.UNKNOWN:
-                raise SolverTimedOut(
-                    f"No roster found within {time_limit_s:.0f}s, and the week "
-                    "was not proven impossible — it may be solvable. "
-                    "Try again or simplify."
-                )
-            if status_t not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-                raise RuntimeError(
-                    f"Solver returned an unexpected status: "
-                    f"{solver_t.status_name(status_t)}"
-                )
-            if status_t != cp_model.OPTIMAL:
-                declared_proofs_complete = False
-
-    # --- Phase A0: minimal split count alone (design 2026-07-17). On any week
-    # staffable without splits this proves 0 in well under a second and pins
-    # the split vars away, so phase A below then searches with EXACTLY the
-    # pre-exemption objective — the exemption costs normal weeks nothing, in
-    # result or in search trajectory. Only a genuinely-forced week carries a
-    # nonzero bound forward. A true lexicographic tier, no big-M weights.
-    model.minimize(splits_expr)
-    solver_a0 = _make_solver(time_limit_s * _PHASE_A0_FRACTION, num_workers)
-    status_a0 = solver_a0.solve(model)
-
-    if status_a0 == cp_model.INFEASIBLE:
+    # --- Phase A: the structural tiers, in lexicographic order (spec §5;
+    # design 2026-07-17; rulings D2/D3). Each is minimised alone, proven as
+    # far as its budget slice allows, and locked as a hard bound before the
+    # next begins. A declared facility carries two extra tiers in front;
+    # an undeclared one gets exactly the two comfort tiers, same slices and
+    # same objectives as before the tiers became data, so its search
+    # trajectory is unchanged.
+    tiers = _tiers_for(
+        roster_input.allow_short_staffed,
+        rn_less_expr,
+        shortfall_expr,
+        splits_expr,
+        pairs_expr,
+        completion_misses,
+    )
+    budget = _Budget(time_limit_s)
+    locked = _lock_tiers(model, tiers, budget, num_workers)
+    if locked is None:
         return _diagnose_infeasibility(
             nurses,
             roster_input.requests,
@@ -251,74 +221,12 @@ def solve_week(
             roster_input.week_start,
             allow_short_staffed=roster_input.allow_short_staffed,
         )
+    solver_a = locked.last_solver
 
-    # UNKNOWN: the time limit hit before the week was proven solvable or impossible.
-    # Never report "infeasible" here — we have not shown the week is impossible.
-    if status_a0 == cp_model.UNKNOWN:
-        raise SolverTimedOut(
-            f"No roster found within {time_limit_s:.0f}s, and the week "
-            "was not proven impossible — it may be solvable. Try again or simplify."
-        )
-
-    if status_a0 not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
-        raise RuntimeError(
-            f"Solver returned an unexpected status: {solver_a0.status_name(status_a0)}"
-        )
-
-    # Lock the proven split minimum (FEASIBLE locks the incumbent — phase B
-    # may still reduce it, and the quality note says the proof was cut short).
-    model.add(splits_expr <= round(solver_a0.objective_value))
-
-    # --- Phase A: RN pair count only — the pre-exemption objective, verbatim.
-    # Measured ~0.1s single-worker at real ward size, so half the budget is
-    # generous; the remainder goes to phase B.
-    #
-    # S17(ii) TIE-BREAK (regression fix 2026-09-09): pair-minimal rosters are
-    # plentiful — phase A's optimum is 0 pairs on almost every week — and which
-    # one it hands phase B as a warm start was arbitrary. That made the S17
-    # completion facet, a 60-point term, decay under the time limit: phase B
-    # never closes its optimality gap on a real ward, so a term that small is
-    # below the noise floor and "completion outweighs tee-up" (spec S17) held
-    # only by luck. Breaking phase A's tie toward closing teed-up weekend-off
-    # blocks makes the warm start already carry them, and phase B then keeps
-    # them unless the full objective genuinely pays to break one. No tier is
-    # inverted: phase B's weights are untouched, so S13/S14 still outrank S17
-    # and the rule still collapses gracefully. The scale keeps pairs strictly
-    # dominant — one pair costs more than every completion miss combined — and
-    # the whole tie-break vanishes (no vars, same objective, same trajectory)
-    # on the ordinary week where no due nurse is teed up.
-    if completion_misses:
-        model.minimize(
-            pairs_expr * (len(completion_misses) + 1)
-            + cp_model.LinearExpr.sum(completion_misses)
-        )
-    else:
-        model.minimize(pairs_expr)
-    solver_a = _make_solver(time_limit_s * _PHASE_A_FRACTION, num_workers)
-    status_a = solver_a.solve(model)
-
-    if status_a == cp_model.UNKNOWN:
-        raise SolverTimedOut(
-            f"No roster found within {time_limit_s:.0f}s, and the week "
-            "was not proven impossible — it may be solvable. Try again or simplify."
-        )
-
-    if status_a not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        # Phase A0 already produced a roster satisfying every constraint here
-        # (its own solution respects the split bound it set), so INFEASIBLE —
-        # or anything else — is a model-building bug, never user error.
-        raise RuntimeError(
-            f"Solver returned an unexpected status: {solver_a.status_name(status_a)}"
-        )
-
-    # --- Phase B: full objective, with the split count (locked after phase
-    # A0) and the RN-pair count locked so each can improve but never regress,
-    # warm-started from phase A's roster so the first incumbent already has
-    # the fewest possible of both. Stopping early costs polish only.
-    # Read the pair count off the solution, not off the objective value: with
-    # the S17 tie-break above, phase A's objective is no longer the count.
-    model.add(pairs_expr <= round(solver_a.value(pairs_expr)))
+    # --- Phase B: full objective, with every tier's count locked so each can
+    # improve but never regress, warm-started from the last tier's roster so
+    # the first incumbent already has the fewest possible of each. Stopping
+    # early costs polish only.
     for n_idx in range(len(nurses)):
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():
@@ -330,28 +238,15 @@ def solve_week(
         + pairs_expr * objective.FORCED_PAIR_WEIGHT
         + cp_model.LinearExpr.sum(arrangement)
     )
-
-    remaining = max(
-        time_limit_s - declared_spent - _spent(solver_a0) - _spent(solver_a),
-        _PHASE_B_MIN_SECONDS,
-    )
-    solver_b = _make_solver(remaining, num_workers)
+    solver_b = _make_solver(budget.final_slice(), num_workers)
     status_b = solver_b.solve(model)
 
     # The quality note treats a cut-short structural proof the same whichever
-    # tier it happened in (declared tiers, splits at A0, pairs at A) — the
-    # stats keep phase A's true status for the log line. A declared facility's
-    # own tiers must ALSO be proven (declared_proofs_complete) before the note
-    # can stay silent — an unproven RN-less/shortfall minimum is exactly the
-    # same "quality may have decayed" fact as an unproven split/pair minimum.
-    note_status_a = (
-        status_a
-        if (status_a0 == cp_model.OPTIMAL and declared_proofs_complete)
-        else cp_model.FEASIBLE
-    )
-    wall_time = (
-        declared_wall + solver_a0.wall_time + solver_a.wall_time + solver_b.wall_time
-    )
+    # tier it happened in — the stats keep the pairs tier's true status for
+    # the log line.
+    note_status_a = locked.folded_status
+    wall_time = locked.wall_time + solver_b.wall_time
+    status_a = locked.statuses[-1]
 
     if status_b in (cp_model.OPTIMAL, cp_model.FEASIBLE):
         stats = SolveStats(
@@ -374,10 +269,10 @@ def solve_week(
 
     if status_b == cp_model.UNKNOWN:
         # Phase B ran out of time before even accepting its warm start — fall
-        # back to phase A's roster: provably legal, split and RN pair counts
-        # at their locked minima, arrangement unpolished. Never discard a
-        # legal roster for lack of polish. Phase B produced no solution, so
-        # it has no objective/bound.
+        # back to phase A's roster: provably legal, every tier's count at its
+        # locked minimum, arrangement unpolished. Never discard a legal
+        # roster for lack of polish. Phase B produced no solution, so it has
+        # no objective/bound.
         stats = SolveStats(
             phase_a_status=solver_a.status_name(status_a),
             phase_b_status=solver_b.status_name(status_b),
@@ -401,6 +296,186 @@ def solve_week(
     raise RuntimeError(
         f"Phase B returned an impossible status: {solver_b.status_name(status_b)}"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase A as data: the tiers, the budget ledger, and the one loop (decision 021)
+# ---------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class _Tier:
+    """One structural count to prove minimal and lock before the next tier.
+
+    ``expr`` is the count (a sum of indicator variables). ``fraction`` is the
+    tier's share of the whole budget. ``tie_break`` is an optional list of
+    indicators the tier prefers low *among* count-minimal rosters: the
+    objective becomes ``expr * (len + 1) + sum(tie_break)``, which keeps the
+    count strictly dominant (one more of the count costs more than every
+    tie-break term together), so the lock still reads the count itself off
+    the solution rather than the objective value.
+    """
+
+    name: str
+    expr: cp_model.LinearExpr
+    fraction: float
+    tie_break: tuple[cp_model.IntVar, ...] = ()
+
+    def objective(self) -> cp_model.LinearExpr:
+        if not self.tie_break:
+            return self.expr
+        return self.expr * (len(self.tie_break) + 1) + cp_model.LinearExpr.sum(
+            list(self.tie_break)
+        )
+
+
+def _tiers_for(
+    declared: bool,
+    rn_less_expr: cp_model.LinearExpr,
+    shortfall_expr: cp_model.LinearExpr,
+    splits_expr: cp_model.LinearExpr,
+    pairs_expr: cp_model.LinearExpr,
+    completion_misses: list[cp_model.IntVar],
+) -> list[_Tier]:
+    """The phase-A tiers for this facility, top tier first (spec §5).
+
+    Declared facilities (rulings D2/D3): RN-less blocks (H3), then staff
+    shortfall (H4) — the safety tier outranks the comfort tier. Everyone: rest
+    splits (H8) above RN adjacent-full pairs (H9) — rest is closer to the law's
+    spirit, so no pair saving may buy a split (ruling 2026-07-17).
+
+    The pairs tier carries the S17(ii) completion tie-break (regression fix
+    2026-09-09, design 2026-09-09-rotation-fairness-design.md §4): pair-minimal
+    rosters are plentiful — the optimum is 0 pairs on almost every week — and
+    which one is handed to phase B as its warm start was arbitrary. That let
+    the completion facet, a 60-point term, decay under the time limit: phase B
+    never closes its optimality gap on a real ward, so a term that small is
+    below the noise floor and "completion outweighs tee-up" (spec S17) held
+    only by luck. Breaking the tie toward closing teed-up weekend-off blocks
+    makes the warm start already carry them, and phase B then keeps them
+    unless the full objective genuinely pays to break one. No tier is
+    inverted: phase B's weights are untouched, so S13/S14 still outrank S17
+    and the rule still collapses gracefully. The tie-break vanishes (no vars,
+    same objective, same trajectory) on the ordinary week where no due nurse
+    is teed up.
+    """
+    tiers: list[_Tier] = []
+    if declared:
+        tiers.append(_Tier("rn_less", rn_less_expr, _DECLARED_TIER_FRACTION))
+        tiers.append(_Tier("shortfall", shortfall_expr, _DECLARED_TIER_FRACTION))
+    tiers.append(_Tier("splits", splits_expr, _SPLITS_FRACTION))
+    tiers.append(_Tier("pairs", pairs_expr, _PAIRS_FRACTION, tuple(completion_misses)))
+    return tiers
+
+
+class _Budget:
+    """A ledger over one solve's deadline (decision 021).
+
+    Each tier asks for its ``fraction`` of the whole and gets at most what is
+    still left after the phase-B reserve; phase B then gets whatever remains,
+    never less than the reserve. Spent time is measured in the units
+    :func:`_make_solver` limits by (``_spent``), so deterministic mode keeps
+    working. An undeclared facility's two tiers (0.25 + 0.5) can never reach
+    the cap, so its slices are exactly the fixed fractions they always were;
+    only a declared facility's overflow (1.25 of the limit before the reserve)
+    is actually trimmed.
+    """
+
+    def __init__(self, total: float, reserve: float = _PHASE_B_MIN_SECONDS) -> None:
+        self.total = total
+        self.reserve = reserve
+        self.spent = 0.0
+
+    @property
+    def remaining(self) -> float:
+        return max(self.total - self.spent, 0.0)
+
+    def slice_for(self, fraction: float) -> float:
+        """A tier's slice: its share, capped so the reserve stays untouched."""
+        return max(min(fraction * self.total, self.remaining - self.reserve), 0.0)
+
+    def final_slice(self) -> float:
+        """Phase B's slice: everything left, and never less than the reserve."""
+        return max(self.remaining, self.reserve)
+
+    def charge(self, solver: cp_model.CpSolver) -> None:
+        self.spent += _spent(solver)
+
+
+@dataclass(frozen=True)
+class _LockedTiers:
+    """What :func:`_lock_tiers` hands phase B: the last tier's solver (the
+    warm start and the fallback roster), every tier's status in order, and
+    the wall clock the tiers used."""
+
+    last_solver: cp_model.CpSolver
+    statuses: tuple[CpSolverStatus, ...]
+    wall_time: float
+
+    @property
+    def folded_status(self) -> CpSolverStatus:
+        """OPTIMAL only when every tier's minimum was proven — the quality
+        note treats a cut-short proof the same whichever tier it was in."""
+        if all(status == cp_model.OPTIMAL for status in self.statuses):
+            return cp_model.OPTIMAL
+        return cp_model.FEASIBLE
+
+
+def _lock_tiers(
+    model: cp_model.CpModel,
+    tiers: list[_Tier],
+    budget: _Budget,
+    num_workers: int | None,
+) -> _LockedTiers | None:
+    """Minimise each tier alone, in order, locking its count as a hard bound.
+
+    Returns ``None`` when the first tier proves the week INFEASIBLE, so the
+    caller can diagnose why: once any tier has produced a roster, every later
+    tier has an incumbent satisfying its bounds, so INFEASIBLE there is a
+    model-building bug and raises. UNKNOWN on any tier is a timeout, never a
+    proof of infeasibility — raises :class:`SolverTimedOut`, so the engine
+    never tells a nurse a week is impossible when it merely ran out of time.
+    FEASIBLE locks the incumbent (phase B may still reduce it, and the quality
+    note says the proof was cut short).
+    """
+    statuses: list[CpSolverStatus] = []
+    wall_time = 0.0
+    last_solver: cp_model.CpSolver | None = None
+    for position, tier in enumerate(tiers):
+        model.minimize(tier.objective())
+        solver = _make_solver(budget.slice_for(tier.fraction), num_workers)
+        status = solver.solve(model)
+
+        if status == cp_model.INFEASIBLE:
+            if position == 0:
+                return None
+            raise RuntimeError(
+                f"tier {tier.name!r} returned INFEASIBLE although the tier before "
+                "it produced a roster satisfying every bound"
+            )
+        if status == cp_model.UNKNOWN:
+            raise SolverTimedOut(
+                f"No roster found within {budget.total:.0f}s, and the week "
+                "was not proven impossible — it may be solvable. Try again or "
+                "simplify."
+            )
+        if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+            # MODEL_INVALID etc. is a bug in how we built the model, not a user error.
+            raise RuntimeError(
+                f"Solver returned an unexpected status: {solver.status_name(status)}"
+            )
+        # Read the count off the solution, not the objective value: with a
+        # tie-break the objective is no longer the count. The ledger is charged
+        # only here: a solve that ended in INFEASIBLE or UNKNOWN never reaches
+        # phase B, so its timings are never needed (and a stubbed solve in the
+        # timeout test has no response to read them from).
+        model.add(tier.expr <= round(solver.value(tier.expr)))
+        budget.charge(solver)
+        wall_time += solver.wall_time
+        statuses.append(status)
+        last_solver = solver
+    assert last_solver is not None  # tiers is never empty (_tiers_for)
+    return _LockedTiers(last_solver, tuple(statuses), wall_time)
 
 
 def _make_solver(time_limit_s: float, num_workers: int | None) -> cp_model.CpSolver:
@@ -436,23 +511,6 @@ def _spent(solver: cp_model.CpSolver) -> float:
     if _deterministic():
         return float(solver.response_proto.deterministic_time)
     return float(solver.wall_time)
-
-
-def _lock_structural_minimum(
-    model: cp_model.CpModel,
-    expr: cp_model.LinearExpr,
-    time_limit_s: float,
-    num_workers: int | None,
-) -> tuple[cp_model.CpSolver, CpSolverStatus]:
-    """Minimise one structural count alone and lock its incumbent as a hard
-    bound (spec §5): a small objective proven fast, so 'only when forced'
-    never depends on the full search finishing (the H8/H9 tier pattern)."""
-    model.minimize(expr)
-    solver = _make_solver(time_limit_s, num_workers)
-    status = solver.solve(model)
-    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        model.add(expr <= round(solver.objective_value))
-    return solver, status
 
 
 # ---------------------------------------------------------------------------
@@ -633,8 +691,13 @@ def _generic_refusal() -> InfeasibleResult:
 _SOLO_RELAXATIONS = ("H7", "H9")
 
 # A 1-nurse model solves in milliseconds; bound each probe anyway so the
-# diagnosis path can never hang (production checklist §7).
+# diagnosis path can never hang (production checklist §7) — and bound the
+# whole diagnosis too (decision 021): a large ward runs up to three probes per
+# nurse, and only the total keeps the refusal inside the generate request's
+# time. The probes are conservative, so running out of budget just means a
+# less specific reason, never a wrong one.
 _SOLO_PROBE_SECONDS = 2.0
+_SOLO_DIAGNOSIS_SECONDS = 10.0
 
 
 def _solo_collision_refusal(
@@ -660,10 +723,20 @@ def _solo_collision_refusal(
     time to name the collision. Diagnosis only — the week is already proven
     infeasible, so a probe can sharpen the reason but never create a refusal.
     """
+    budget = _Budget(_SOLO_DIAGNOSIS_SECONDS, reserve=0.0)
     stuck: list[tuple[Nurse, list[str]]] = []
     for nurse in nurses:
+        if budget.remaining <= 0.0:
+            break  # out of time: the nurses left unprobed are not named
         if _solo_feasible(
-            nurse, requests, leave, carry_over, prev_saturday_full, limits, week_start
+            nurse,
+            requests,
+            leave,
+            carry_over,
+            prev_saturday_full,
+            limits,
+            week_start,
+            budget=budget,
         ):
             continue
         involved = [
@@ -678,6 +751,7 @@ def _solo_collision_refusal(
                 limits,
                 week_start,
                 drop=rule,
+                budget=budget,
             )
         ]
         stuck.append((nurse, involved))
@@ -716,6 +790,7 @@ def _solo_feasible(
     limits: LegalLimits,
     week_start: datetime.date,
     drop: str | None = None,
+    budget: _Budget | None = None,
 ) -> bool:
     """Can this nurse's own week be arranged at all, teammates aside?
 
@@ -726,7 +801,8 @@ def _solo_feasible(
     (this probe is feasibility-only), exactly matching the full model's
     forced-split semantics — a nurse whose week works only WITH a split is
     arrangeable, not stuck. Conservative: only a proven INFEASIBLE counts as
-    False — the trust guarantee never rests on a probe.
+    False — the trust guarantee never rests on a probe. ``budget`` is the
+    diagnosis-wide ledger: a probe never takes more than what is left of it.
     """
     model = cp_model.CpModel()
     shift_vars = _make_vars(model, [nurse])
@@ -740,8 +816,14 @@ def _solo_feasible(
         # model's H9 exemption does; for an EN the ban stays absolute.
         add_h9(model, shift_vars, [nurse], prev_saturday_full)
     add_h10(model, shift_vars, [nurse], requests, leave, week_start)
-    solver = _make_solver(_SOLO_PROBE_SECONDS, 1)
-    return solver.solve(model) != cp_model.INFEASIBLE
+    limit = _SOLO_PROBE_SECONDS
+    if budget is not None:
+        limit = min(limit, budget.remaining)
+    solver = _make_solver(limit, 1)
+    status = solver.solve(model)
+    if budget is not None:
+        budget.charge(solver)
+    return status != cp_model.INFEASIBLE
 
 
 def _solo_collision_reason(
@@ -873,10 +955,11 @@ def _quality_note(
     """A transient note when the search was cut short in a way that matters.
 
     The phase statuses are the sharp signal the phased design buys. A
-    structural tier (splits at A0, pairs at A) reported OPTIMAL means that
-    count is *proven* best; ``status_a`` arrives here already folded across
-    both tiers. A phase B that stopped at FEASIBLE is silent only while its
-    proven gap (objective vs ``best_bound``) stays small — a wide gap is
+    structural tier reported OPTIMAL means that count is *proven* best;
+    ``status_a`` arrives here already folded across every tier
+    (:attr:`_LockedTiers.folded_status`). A phase B that stopped at FEASIBLE
+    is silent only while its proven gap (objective vs ``best_bound``) stays
+    small — a wide gap is
     measured lost fairness, not missing proof, and is said out loud
     (2026-07-16 finding; threshold above). Every roster this note rides on is
     already legal — H10 is hard, so weekly counts can never decay regardless
