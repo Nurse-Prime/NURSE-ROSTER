@@ -30,8 +30,13 @@ enabled in the schema but only bites once P3 connects as an authenticated role �
 a superuser/dev connection bypasses it, so app-level scoping here is the working
 control.
 
-Nurse identity is the name, unique within a department (the engine already keys
-nurses by name), enforced by a UNIQUE constraint in the migration.
+Nurse identity is the ``nurse.id`` row (architecture fix 4, decision 020). A
+stored week references the id, so a rename is one UPDATE and a departed nurse is
+*deactivated*, never deleted, because her row is the key her weeks hold. Names
+are unique only among a department's **active** members (a partial unique index
+in the migration), so a new hire may reuse a departed nurse's name without
+inheriting a row of her history. The engine still keys one week's solve by name,
+which stays sound because it only ever sees the active team.
 """
 
 import datetime
@@ -66,6 +71,10 @@ FACILITY_KIND_DEPARTMENTAL = "departmental"
 # The tables the migration creates; connect() refuses a database missing any.
 _TABLES = ("facility", "department", "nurse", "roster", "roster_nurse", "roster_cell")
 
+# The shape of export_owner_data()'s result; bumped when a field is added,
+# dropped or re-keyed, so a reader of an old file knows what it is looking at.
+EXPORT_FORMAT = 2
+
 
 class RosterExistsError(ValueError):
     """Raised when saving a week a department already has — never overwrite silently.
@@ -83,21 +92,63 @@ class RosterExistsError(ValueError):
 
 
 @dataclass(frozen=True)
+class StoredNurse:
+    """One ``nurse`` row: the identity a stored week references (decision 020).
+
+    ``id`` is the key ``roster_nurse`` / ``roster_cell`` hold. ``active`` is
+    whether she is on the team now; a nurse who left stays as an inactive row
+    for as long as a stored week references her. ``rank`` and ``is_midwife``
+    are ``None`` only on a departed nurse the migration reconstructed from a
+    stored name — facts the tool no longer knows and does not invent. An
+    active nurse always has both (a check constraint in the schema).
+    """
+
+    id: int
+    name: str
+    rank: Rank | None
+    is_midwife: bool | None
+    active: bool
+
+    def as_nurse(self) -> Nurse:
+        """This row as the engine's :class:`~engine.model.Nurse`.
+
+        Only an active member can be rostered, and only an active member is
+        guaranteed to carry the rank and midwife flag the engine needs.
+        """
+        if self.rank is None or self.is_midwife is None:
+            raise ValueError(
+                f"{self.name!r} is no longer on the team and her rank is unknown"
+            )
+        return Nurse(name=self.name, rank=self.rank, is_midwife=self.is_midwife)
+
+
+@dataclass(frozen=True)
 class StoredDepartment:
     """A department (roster unit) as it lives in the database: name plus team.
 
     ``id`` is the database key; callers pass it back to load or extend the
     department. ``facility_id`` names the parent facility it belongs to.
-    ``nurses`` is a plain engine type, so a caller can build a ``RosterInput``
-    from a StoredDepartment without touching this module. There is no coverage
-    config anymore (2026-07-14 standard-week ruling): the floor is fixed law,
-    not a per-department setting.
+    ``members`` is every nurse row the department holds, active or not, in
+    name order; ``nurses`` is the active team as plain engine types, so a
+    caller can build a ``RosterInput`` from a StoredDepartment without touching
+    this module. There is no coverage config anymore (2026-07-14 standard-week
+    ruling): the floor is fixed law, not a per-department setting.
     """
 
     id: int
     facility_id: int
     name: str
-    nurses: list[Nurse]
+    members: list[StoredNurse]
+
+    @property
+    def nurses(self) -> list[Nurse]:
+        """The active team — the only nurses the engine is ever handed."""
+        return [m.as_nurse() for m in self.members if m.active]
+
+    @property
+    def active_ids(self) -> set[int]:
+        """The row ids of the active team (what a stored week is matched on)."""
+        return {m.id for m in self.members if m.active}
 
 
 @dataclass(frozen=True)
@@ -138,17 +189,39 @@ class StoredRoster:
     Deliberately leaner than :class:`~engine.model.RosterOutput` — coverage and
     warnings are advisory/derivable and are not stored, so this type never
     pretends to carry data it doesn't have. ``ending_streak`` is the field the
-    following week reads back as its ``carry_over``. ``planned_target`` is a
-    legacy field: the per-week target choice was retired by the 2026-07-14
-    standard-week ruling (the floor is fixed law now); it is kept only so old
-    weeks' history export honestly, and every new week records the fixed floor.
+    following week reads back as its ``carry_over``.
+
+    The grid, hours and streaks are keyed by the nurse's *current* name (the
+    week references her row, and the row carries the name — so a rename shows
+    everywhere at once). ``nurse_ids`` maps each of those names to the row id
+    the week actually holds, so a caller can tell a departed nurse's week from
+    a namesake's: see :meth:`for_members`.
     """
 
     week_start: datetime.date
     grid: dict[str, list[ShiftState]]
     weekly_hours: dict[str, int]
     ending_streak: dict[str, int]
-    planned_target: int
+    nurse_ids: dict[str, int]
+
+    def for_members(self, member_ids: set[int]) -> "StoredRoster":
+        """This week restricted to the nurses whose row id is in ``member_ids``.
+
+        How the service reads history for the *current* team (decision 020):
+        a departed nurse and a new hire who reuses her name are different rows,
+        so matching on the id, not the name, keeps the departed nurse's streak
+        and rotation facts from being handed to the newcomer.
+        """
+        keep = {
+            name for name, nurse_id in self.nurse_ids.items() if nurse_id in member_ids
+        }
+        return StoredRoster(
+            week_start=self.week_start,
+            grid={n: s for n, s in self.grid.items() if n in keep},
+            weekly_hours={n: h for n, h in self.weekly_hours.items() if n in keep},
+            ending_streak={n: s for n, s in self.ending_streak.items() if n in keep},
+            nurse_ids={n: i for n, i in self.nurse_ids.items() if n in keep},
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -257,12 +330,8 @@ def save_department(
     try:
         with conn.transaction():
             cursor = conn.execute(
-                # coverage_target/coverage_floor are legacy columns — unread
-                # since the 2026-07-14 standard-week ruling (floor is law:
-                # LegalLimits.coverage_floor). Kept with their old defaults
-                # until a later housekeeping migration drops them.
-                "INSERT INTO department (facility_id, name, coverage_target, "
-                "coverage_floor) VALUES (%s, %s, 4, 3) RETURNING id",
+                "INSERT INTO department (facility_id, name) VALUES (%s, %s) "
+                "RETURNING id",
                 (facility_id, name),
             )
             department_id = _returned_id(cursor)
@@ -395,24 +464,23 @@ def _duplicate_name(conn: Connection, department_id: int, nurses: list[Nurse]) -
 
 
 def remove_nurse(conn: Connection, department_id: int, name: str) -> None:
-    """Remove one nurse from a department's current team.
+    """Take one nurse off a department's current team.
 
     Raises ``KeyError`` if the department or the nurse does not exist — never a
-    silent no-op. Past rosters are untouched: roster rows store the nurse's name
-    as a snapshot with no foreign key back to this table, so historical weeks
-    stay an accurate record of who was actually scheduled.
+    silent no-op. Past rosters are untouched: a nurse a stored week references
+    is *deactivated* (her row is the key those weeks hold — decision 020), so
+    historical weeks stay an accurate record of who was actually scheduled;
+    only a nurse no week ever held is deleted outright.
     """
     _require_department(conn, department_id)
-    cursor = conn.execute(
-        "DELETE FROM nurse WHERE department_id = %s AND name = %s",
-        (department_id, name),
-    )
-    if cursor.rowcount == 0:
+    with conn.transaction():
+        gone = _retire_nurses(conn, department_id, [name])
+    if not gone:
         raise KeyError(f"department {department_id} has no nurse named {name!r}")
 
 
 def remove_nurses(conn: Connection, department_id: int, names: list[str]) -> list[str]:
-    """Remove several nurses from a department's team at once; return who went.
+    """Take several nurses off a department's team at once; return who went.
 
     The bulk sibling of :func:`remove_nurse`, shaped exactly like
     :func:`delete_rosters_from`: one transaction, one statement, and ``RETURNING``
@@ -425,20 +493,42 @@ def remove_nurses(conn: Connection, department_id: int, names: list[str]) -> lis
     Unlike the single-nurse version this does NOT raise for an unknown name:
     the caller is a multi-select whose selection can legitimately go stale. An
     unknown *department* still raises ``KeyError`` — that is a routing bug, not
-    a stale selection. Past rosters keep their name snapshots either way (see
+    a stale selection. Past rosters keep their rows either way (see
     :func:`remove_nurse`).
     """
     _require_department(conn, department_id)
     if not names:
         return []
     with conn.transaction():
-        rows = conn.execute(
-            "DELETE FROM nurse "
-            "WHERE department_id = %s AND name = ANY(%s) "
-            "RETURNING name",
-            (department_id, names),
-        ).fetchall()
-    return sorted(str(row[0]) for row in rows)
+        return sorted(_retire_nurses(conn, department_id, names))
+
+
+def _retire_nurses(conn: Connection, department_id: int, names: list[str]) -> list[str]:
+    """Take the named active nurses off the team, inside the caller's transaction.
+
+    Every match is deactivated first; a row no stored week references is then
+    deleted, since nothing holds its id. Returns the names actually taken off
+    (unknown or already-inactive names are skipped). Deactivating frees the
+    name — the unique index covers active rows only — so a namesake may be
+    added afterwards, or in the same save, as a distinct nurse.
+    """
+    rows = conn.execute(
+        "UPDATE nurse SET active = false "
+        "WHERE department_id = %s AND active AND name = ANY(%s) "
+        "RETURNING id, name",
+        (department_id, names),
+    ).fetchall()
+    retired_ids = [_as_int(row[0]) for row in rows]
+    if retired_ids:
+        conn.execute(
+            "DELETE FROM nurse WHERE id = ANY(%s) "
+            "AND NOT EXISTS "
+            "(SELECT 1 FROM roster_nurse rn WHERE rn.nurse_id = nurse.id) "
+            "AND NOT EXISTS "
+            "(SELECT 1 FROM roster_cell rc WHERE rc.nurse_id = nurse.id)",
+            (retired_ids,),
+        )
+    return [_as_str(row[1]) for row in rows]
 
 
 def update_nurse(
@@ -454,9 +544,9 @@ def update_nurse(
     Only the fields supplied are changed. Raises ``ValueError`` if neither is
     given (nothing to do), and ``KeyError`` if the department or nurse is unknown.
 
-    The name is the identity key and is *not* changeable here: renaming must also
-    migrate stored rosters (the week seam matches nurses by name), so it is a
-    separate operation, not a field update.
+    The name is *not* changeable here: a rename is a deliberate, separate
+    operation (:func:`rename_nurse`), not a field edit that could happen by
+    accident.
     """
     _require_department(conn, department_id)
 
@@ -476,7 +566,7 @@ def update_nurse(
     values.extend([department_id, name])
     cursor = conn.execute(
         f"UPDATE nurse SET {', '.join(assignments)} "  # noqa: S608 — fixed literals
-        "WHERE department_id = %s AND name = %s",
+        "WHERE department_id = %s AND name = %s AND active",
         values,
     )
     if cursor.rowcount == 0:
@@ -492,11 +582,13 @@ def save_team_changes(
 ) -> TeamChangeSummary:
     """Apply a bulk team edit as one transaction, preserving renamed history.
 
-    Renames are staged through unique temporary names so swaps and longer rename
-    cycles do not collide with the department's unique-name constraint. The same
-    staging names are carried through stored roster rows, keeping the week seam
-    matched to the right nurse. Removed nurses leave historical roster snapshots
-    untouched.
+    A rename is one UPDATE on the nurse row — the stored weeks reference her
+    id, so they follow automatically (decision 020). Renames are still staged
+    through unique temporary names so a swap or a longer rename cycle never
+    collides with the active-name unique index part-way through. Removed
+    nurses are deactivated (or deleted when no week holds them), which frees
+    their names: a removal and a same-named addition in one save yields a
+    distinct new nurse with no history of her own.
     """
     _require_department(conn, department_id)
     current = {n.name: n for n in _load_nurses(conn, department_id)}
@@ -518,13 +610,6 @@ def save_team_changes(
     if any(not nurse.name.strip() for nurse in [*update_by_name.values(), *additions]):
         raise ValueError("every team member needs a name")
 
-    # A removed nurse's old name cannot be reused in the same save: their
-    # historical row may share a week with the nurse being renamed to that name.
-    if any(
-        nurse.name in remove_names for nurse in [*update_by_name.values(), *additions]
-    ):
-        raise ValueError("a removed name cannot be reused in the same save")
-
     unchanged_names = set(current) - set(update_names) - remove_names
     final_names = [
         *unchanged_names,
@@ -540,7 +625,8 @@ def save_team_changes(
             live_names = {
                 _as_str(row[0])
                 for row in conn.execute(
-                    "SELECT name FROM nurse WHERE department_id = %s FOR UPDATE",
+                    "SELECT name FROM nurse WHERE department_id = %s AND active "
+                    "FOR UPDATE",
                     (department_id,),
                 ).fetchall()
             }
@@ -549,17 +635,10 @@ def save_team_changes(
                     "the team changed while it was being edited; reload the page"
                 )
 
-            removed_rows = []
-            if remove_names:
-                removed_rows = conn.execute(
-                    "DELETE FROM nurse "
-                    "WHERE department_id = %s AND name = ANY(%s) "
-                    "RETURNING name",
-                    (department_id, list(remove_names)),
-                ).fetchall()
+            removed = _retire_nurses(conn, department_id, list(remove_names))
 
             occupied_names = set(current) | set(final_names)
-            staged: list[tuple[str, str, Nurse]] = []
+            staged: list[tuple[str, str]] = []
             for old_name, nurse in updates:
                 if old_name == nurse.name:
                     continue
@@ -567,18 +646,17 @@ def save_team_changes(
                 while temporary_name in occupied_names:
                     temporary_name = f"__team_edit_{uuid.uuid4().hex}"
                 occupied_names.add(temporary_name)
-                _rename_nurse_rows(conn, department_id, old_name, temporary_name)
-                staged.append((temporary_name, nurse.name, nurse))
+                _rename_active_nurse(conn, department_id, old_name, temporary_name)
+                staged.append((temporary_name, nurse.name))
 
-            for temporary_name, new_name, _nurse in staged:
-                _rename_nurse_rows(conn, department_id, temporary_name, new_name)
+            for temporary_name, new_name in staged:
+                _rename_active_nurse(conn, department_id, temporary_name, new_name)
 
-            for old_name, nurse in updates:
-                target_name = nurse.name
+            for _old_name, nurse in updates:
                 cursor = conn.execute(
                     "UPDATE nurse SET rank = %s, is_midwife = %s "
-                    "WHERE department_id = %s AND name = %s",
-                    (nurse.rank.value, nurse.is_midwife, department_id, target_name),
+                    "WHERE department_id = %s AND name = %s AND active",
+                    (nurse.rank.value, nurse.is_midwife, department_id, nurse.name),
                 )
                 if cursor.rowcount == 0:
                     raise KeyError(
@@ -595,7 +673,7 @@ def save_team_changes(
     return TeamChangeSummary(
         added=len(additions),
         updated=updated_count,
-        removed=len(removed_rows),
+        removed=len(removed),
     )
 
 
@@ -609,14 +687,15 @@ def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, i
     """
     _require_department(conn, department_id)
     rows = conn.execute(
-        "SELECT name, carry_over_streak FROM nurse WHERE department_id = %s",
+        "SELECT name, carry_over_streak FROM nurse "
+        "WHERE department_id = %s AND active",
         (department_id,),
     ).fetchall()
     return {_as_str(r[0]): _as_int(r[1]) for r in rows}
 
 
 def names_ever_rostered(conn: Connection, department_id: int) -> set[str]:
-    """Every nurse name that appears in any stored week for this department.
+    """The names of the department's active nurses that any stored week holds.
 
     "Has derived history": a name in here has been through the seam at least
     once, so her streak comes from a grid the tool itself produced. A name *not*
@@ -624,13 +703,15 @@ def names_ever_rostered(conn: Connection, department_id: int) -> set[str]:
     already worked is the onboarding answer (engine spec §10, extended by the
     2026-08-20 ruling from "the first week" to "any nurse with no stored
     history" — a mid-run transfer is exactly the person who arrives partway
-    through a run).
+    through a run). Matched on the nurse's row id (decision 020): a new hire
+    who reuses a departed nurse's name has no history of her own, so she is
+    *not* in here and is asked like any other newcomer.
     """
     _require_department(conn, department_id)
     rows = conn.execute(
-        "SELECT DISTINCT rn.nurse_name FROM roster_nurse rn "
-        "JOIN roster r ON r.id = rn.roster_id "
-        "WHERE r.department_id = %s",
+        "SELECT n.name FROM nurse n "
+        "WHERE n.department_id = %s AND n.active "
+        "AND EXISTS (SELECT 1 FROM roster_nurse rn WHERE rn.nurse_id = n.id)",
         (department_id,),
     ).fetchall()
     return {_as_str(r[0]) for r in rows}
@@ -649,7 +730,7 @@ def set_carry_over_streaks(
     with conn.transaction(), conn.cursor() as cur:
         cur.executemany(
             "UPDATE nurse SET carry_over_streak = %s "
-            "WHERE department_id = %s AND name = %s",
+            "WHERE department_id = %s AND name = %s AND active",
             [(streak, department_id, name) for name, streak in streaks.items()],
         )
 
@@ -671,17 +752,17 @@ def set_short_staffed(conn: Connection, facility_id: int, enabled: bool) -> None
 def rename_nurse(
     conn: Connection, department_id: int, old_name: str, new_name: str
 ) -> None:
-    """Rename a nurse, migrating the name across this department's stored rosters.
+    """Rename a nurse. Her stored weeks follow, since they reference her row.
 
-    The week seam matches nurses by name and historical roster rows store the name as
-    a snapshot, so a rename must update the team row AND every stored ``roster_nurse``
-    / ``roster_cell`` row in one transaction — otherwise the renamed nurse's
-    carry-over streak would silently reset to 0 (the >6-consecutive-day bug this
-    product exists to prevent). This is why a rename is a dedicated operation, not a
-    field update (build-plan B2).
+    One UPDATE on the nurse row (decision 020). The week seam reads a nurse's
+    carry-over streak from the stored week by her row id, so a rename can never
+    reset it — the >6-consecutive-day bug this product exists to prevent. This
+    is still a dedicated operation rather than a field edit so a rename is a
+    deliberate act, never a typo in a rank form.
 
-    Raises ``ValueError`` if ``new_name`` is blank or already used by another nurse in
-    the department, and ``KeyError`` if the department or ``old_name`` is unknown.
+    Raises ``ValueError`` if ``new_name`` is blank or already used by another
+    active nurse in the department, and ``KeyError`` if the department or
+    ``old_name`` is unknown.
     """
     new_name = new_name.strip()
     if not new_name:
@@ -691,7 +772,7 @@ def rename_nurse(
     if new_name == old_name:  # no-op, but still confirm the nurse exists
         if (
             conn.execute(
-                "SELECT 1 FROM nurse WHERE department_id = %s AND name = %s",
+                "SELECT 1 FROM nurse WHERE department_id = %s AND name = %s AND active",
                 (department_id, old_name),
             ).fetchone()
             is None
@@ -703,63 +784,85 @@ def rename_nurse(
 
     try:
         with conn.transaction():
-            _rename_nurse_rows(conn, department_id, old_name, new_name)
+            _rename_active_nurse(conn, department_id, old_name, new_name)
     except psycopg.errors.UniqueViolation as exc:
         raise ValueError(
             f"department {department_id} already has a nurse named {new_name!r}"
         ) from exc
 
 
-def _rename_nurse_rows(
+def _rename_active_nurse(
     conn: Connection, department_id: int, old_name: str, new_name: str
 ) -> None:
-    """Rename one nurse and her stored roster rows within the current transaction."""
+    """Rename one active nurse within the current transaction.
+
+    One name per nurse per stored week: a departed nurse keeps her name on
+    the weeks she worked, so an active colleague may not take that name while
+    the two share a stored week — the week would then show two rows under one
+    name. (A new hire may still be *added* under a departed nurse's name: she
+    shares no week with her.) Raises ``ValueError`` in that case and
+    ``KeyError`` if ``old_name`` is not on the active team.
+    """
     cursor = conn.execute(
-        "UPDATE nurse SET name = %s WHERE department_id = %s AND name = %s",
+        "UPDATE nurse SET name = %s WHERE department_id = %s AND name = %s AND active "
+        "RETURNING id",
         (new_name, department_id, old_name),
     )
-    if cursor.rowcount == 0:
+    row = cursor.fetchone()
+    if row is None:
         raise KeyError(f"department {department_id} has no nurse named {old_name!r}")
-    # The week seam matches by name; migrate every stored snapshot with the team row.
-    for table in ("roster_nurse", "roster_cell"):
-        conn.execute(
-            f"UPDATE {table} SET nurse_name = %s "  # noqa: S608
-            "WHERE nurse_name = %s AND roster_id IN "
-            "(SELECT id FROM roster WHERE department_id = %s)",
-            (new_name, old_name, department_id),
+    clash = conn.execute(
+        "SELECT 1 FROM nurse former "
+        "WHERE former.department_id = %s AND NOT former.active AND former.name = %s "
+        "AND EXISTS (SELECT 1 FROM roster_nurse a JOIN roster_nurse b "
+        "            ON a.roster_id = b.roster_id "
+        "            WHERE a.nurse_id = former.id AND b.nurse_id = %s)",
+        (department_id, new_name, _as_int(row[0])),
+    ).fetchone()
+    if clash is not None:
+        raise ValueError(
+            f"{new_name!r} is the name of a former team member who shares a "
+            f"stored week with {old_name!r}; the week would show two rows under "
+            "one name"
         )
 
 
 def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> int:
     """Persist a generated week for a department; return the new roster id.
 
-    Raises ``KeyError`` if the department is unknown, or ``RosterExistsError`` if a
-    roster for that week already exists — we never silently overwrite an approved
-    week. The grid drives the write; ``weekly_hours`` and ``ending_streak`` are
-    looked up per nurse, so any key mismatch surfaces immediately rather than
-    persisting a half-populated week.
+    Raises ``KeyError`` if the department is unknown, ``RosterExistsError`` if a
+    roster for that week already exists (we never silently overwrite an approved
+    week), and ``ValueError`` if the grid names a nurse who is not on the active
+    team — a stored week references nurse rows, so there is nothing to key such
+    a row on. The grid drives the write; ``weekly_hours`` and ``ending_streak``
+    are looked up per nurse, so any key mismatch surfaces immediately rather
+    than persisting a half-populated week.
     """
     _require_department(conn, department_id)
+    id_of = {m.name: m.id for m in _load_members(conn, department_id) if m.active}
+    unknown = sorted(name for name in output.grid if name not in id_of)
+    if unknown:
+        raise ValueError(
+            f"the roster names {unknown} but department {department_id} has no "
+            "such nurse on its team"
+        )
     try:
         with conn.transaction():
             cursor = conn.execute(
-                # planned_target is a legacy column: the per-week target choice
-                # was retired 2026-07-14 (standard-week ruling). New weeks
-                # record the fixed floor so the NOT NULL history stays honest.
-                "INSERT INTO roster (department_id, week_start, planned_target) "
-                "VALUES (%s, %s, 3) RETURNING id",
+                "INSERT INTO roster (department_id, week_start) "
+                "VALUES (%s, %s) RETURNING id",
                 (department_id, output.week_start),
             )
             roster_id = _returned_id(cursor)
             with conn.cursor() as cur:
                 cur.executemany(
                     "INSERT INTO roster_nurse "
-                    "(roster_id, nurse_name, weekly_hours, ending_streak) "
+                    "(roster_id, nurse_id, weekly_hours, ending_streak) "
                     "VALUES (%s, %s, %s, %s)",
                     [
                         (
                             roster_id,
-                            name,
+                            id_of[name],
                             output.weekly_hours[name],
                             output.ending_streak[name],
                         )
@@ -768,10 +871,10 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
                 )
                 cur.executemany(
                     "INSERT INTO roster_cell "
-                    "(roster_id, nurse_name, day_index, shift) "
+                    "(roster_id, nurse_id, day_index, shift) "
                     "VALUES (%s, %s, %s, %s)",
                     [
-                        (roster_id, name, day_index, state.value)
+                        (roster_id, id_of[name], day_index, state.value)
                         for name, states in output.grid.items()
                         for day_index, state in enumerate(states)
                     ],
@@ -872,8 +975,7 @@ def load_roster(
 ) -> StoredRoster:
     """Load one stored week. Raises ``KeyError`` if that week was never saved."""
     row = conn.execute(
-        "SELECT id, planned_target FROM roster "
-        "WHERE department_id = %s AND week_start = %s",
+        "SELECT id FROM roster WHERE department_id = %s AND week_start = %s",
         (department_id, week_start),
     ).fetchone()
     if row is None:
@@ -881,7 +983,7 @@ def load_roster(
             f"no roster for department {department_id} "
             f"for the week of {week_start.isoformat()}"
         )
-    return _build_stored_roster(conn, _as_int(row[0]), week_start, _as_int(row[1]))
+    return _build_stored_roster(conn, _as_int(row[0]), week_start)
 
 
 def delete_rosters_from(
@@ -918,16 +1020,14 @@ def load_latest_roster_before(
     earlier week — a cold start, which is a normal state, not an error.
     """
     row = conn.execute(
-        "SELECT id, week_start, planned_target FROM roster "
+        "SELECT id, week_start FROM roster "
         "WHERE department_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT 1",
         (department_id, week_start),
     ).fetchone()
     if row is None:
         return None
-    return _build_stored_roster(
-        conn, _as_int(row[0]), _as_date(row[1]), _as_int(row[2])
-    )
+    return _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1]))
 
 
 def load_recent_rosters_before(
@@ -942,14 +1042,13 @@ def load_recent_rosters_before(
     returns). An empty list is the cold-start state, not an error.
     """
     rows = conn.execute(
-        "SELECT id, week_start, planned_target FROM roster "
+        "SELECT id, week_start FROM roster "
         "WHERE department_id = %s AND week_start < %s "
         "ORDER BY week_start DESC LIMIT %s",
         (department_id, week_start, limit),
     ).fetchall()
     return [
-        _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1]), _as_int(row[2]))
-        for row in rows
+        _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1])) for row in rows
     ]
 
 
@@ -978,10 +1077,13 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
     """Return everything ``owner_id`` owns as a plain, JSON-serialisable dict.
 
     The data-portability half of the user's data rights (§6): one owner's
-    facilities, each facility's departments, their coverage settings, their whole
-    team, and every saved week — and *only* that owner's, since every read is
-    scoped by ``owner_id`` (the facility list) and then by the ids those lists
-    returned. It deliberately re-uses :func:`load_department` and
+    facilities, each facility's departments, their whole team (departed nurses
+    included, marked inactive, since the saved weeks name them), and every
+    saved week — and *only* that owner's, since every read is scoped by
+    ``owner_id`` (the facility list) and then by the ids those lists returned.
+    ``format`` names the export's shape so a reader can tell a file from before
+    a change apart: 1 carried a ``planned_target`` per week and no ``active``
+    flag; 2 (decision 020) is this. It deliberately re-uses :func:`load_department` and
     :func:`load_roster`, so the export carries exactly the data the app itself
     stores — one source of truth, no parallel SQL that could drift. Dates become
     ISO strings and enums their string values, so :func:`json.dumps` needs no
@@ -1001,11 +1103,12 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
                     "name": department.name,
                     "nurses": [
                         {
-                            "name": nurse.name,
-                            "rank": nurse.rank.value,
-                            "is_midwife": nurse.is_midwife,
+                            "name": member.name,
+                            "rank": member.rank.value if member.rank else None,
+                            "is_midwife": member.is_midwife,
+                            "active": member.active,
                         }
-                        for nurse in department.nurses
+                        for member in department.members
                     ],
                     "carry_over_streaks": load_carry_over_streaks(conn, department_id),
                     "rosters": rosters,
@@ -1015,6 +1118,7 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
             {"name": facility_name, "kind": kind, "departments": departments}
         )
     return {
+        "format": EXPORT_FORMAT,
         "owner_id": str(owner_id),
         "exported_at": datetime.datetime.now(datetime.UTC).isoformat(),
         "facilities": facilities,
@@ -1025,7 +1129,6 @@ def _roster_to_dict(roster: StoredRoster) -> dict[str, Any]:
     """One stored week as plain JSON: the grid keyed by nurse, plus its summary."""
     return {
         "week_start": roster.week_start.isoformat(),
-        "planned_target": roster.planned_target,
         "grid": {
             name: [state.value for state in states]
             for name, states in roster.grid.items()
@@ -1070,50 +1173,64 @@ def _insert_nurses(conn: Connection, department_id: int, nurses: list[Nurse]) ->
 
 
 def _row_to_department(conn: Connection, row: tuple[Any, ...]) -> StoredDepartment:
-    """Build a StoredDepartment from a department row, fetching its nurses."""
+    """Build a StoredDepartment from a department row, fetching its members."""
     department_id = _as_int(row[0])
     return StoredDepartment(
         id=department_id,
         facility_id=_as_int(row[1]),
         name=_as_str(row[2]),
-        nurses=_load_nurses(conn, department_id),
+        members=_load_members(conn, department_id),
     )
 
 
-def _load_nurses(conn: Connection, department_id: int) -> list[Nurse]:
-    """Load a department's nurses, ordered by name for a stable, readable result."""
+def _load_members(conn: Connection, department_id: int) -> list[StoredNurse]:
+    """Every nurse row of a department, active or not, name-ordered."""
     rows = conn.execute(
-        "SELECT name, rank, is_midwife FROM nurse "
-        "WHERE department_id = %s ORDER BY name",
+        "SELECT id, name, rank, is_midwife, active FROM nurse "
+        "WHERE department_id = %s ORDER BY name, id",
         (department_id,),
     ).fetchall()
     return [
-        Nurse(
-            name=_as_str(r[0]),
-            rank=Rank(_as_str(r[1])),
-            is_midwife=_as_bool(r[2]),
+        StoredNurse(
+            id=_as_int(r[0]),
+            name=_as_str(r[1]),
+            rank=Rank(_as_str(r[2])) if r[2] is not None else None,
+            is_midwife=_as_bool(r[3]) if r[3] is not None else None,
+            active=_as_bool(r[4]),
         )
         for r in rows
     ]
 
 
+def _load_nurses(conn: Connection, department_id: int) -> list[Nurse]:
+    """A department's active team as engine nurses, ordered by name."""
+    return [m.as_nurse() for m in _load_members(conn, department_id) if m.active]
+
+
 def _build_stored_roster(
-    conn: Connection, roster_id: int, week_start: datetime.date, planned_target: int
+    conn: Connection, roster_id: int, week_start: datetime.date
 ) -> StoredRoster:
-    """Reassemble a StoredRoster from its summary and cell rows."""
+    """Reassemble a StoredRoster from its summary and cell rows.
+
+    Names come from the nurse rows the week references, so a renamed nurse
+    reads back under her current name in every week she appears in.
+    """
     summary = conn.execute(
-        "SELECT nurse_name, weekly_hours, ending_streak FROM roster_nurse "
-        "WHERE roster_id = %s ORDER BY nurse_name",
+        "SELECT n.name, n.id, rn.weekly_hours, rn.ending_streak "
+        "FROM roster_nurse rn JOIN nurse n ON n.id = rn.nurse_id "
+        "WHERE rn.roster_id = %s ORDER BY n.name, n.id",
         (roster_id,),
     ).fetchall()
-    weekly_hours = {_as_str(r[0]): _as_int(r[1]) for r in summary}
-    ending_streak = {_as_str(r[0]): _as_int(r[2]) for r in summary}
+    nurse_ids = {_as_str(r[0]): _as_int(r[1]) for r in summary}
+    weekly_hours = {_as_str(r[0]): _as_int(r[2]) for r in summary}
+    ending_streak = {_as_str(r[0]): _as_int(r[3]) for r in summary}
 
     # ORDER BY (name, day) means each nurse's cells arrive in Sun..Sat order,
     # so appending rebuilds the 7-element grid list without per-cell sorting.
     cells = conn.execute(
-        "SELECT nurse_name, day_index, shift FROM roster_cell "
-        "WHERE roster_id = %s ORDER BY nurse_name, day_index",
+        "SELECT n.name, rc.day_index, rc.shift "
+        "FROM roster_cell rc JOIN nurse n ON n.id = rc.nurse_id "
+        "WHERE rc.roster_id = %s ORDER BY n.name, n.id, rc.day_index",
         (roster_id,),
     ).fetchall()
     grid: dict[str, list[ShiftState]] = {}
@@ -1125,7 +1242,7 @@ def _build_stored_roster(
         grid=grid,
         weekly_hours=weekly_hours,
         ending_streak=ending_streak,
-        planned_target=planned_target,
+        nurse_ids=nurse_ids,
     )
 
 
@@ -1190,6 +1307,6 @@ def _unique_message(name: str, exc: psycopg.errors.UniqueViolation) -> str:
         return f"a facility named {name!r} already exists"
     if constraint == "department_facility_id_name_key":
         return f"a department named {name!r} already exists in this facility"
-    if constraint == "nurse_department_id_name_key":
+    if constraint == "nurse_active_name_key":
         return "two nurses share a name (names must be unique within a department)"
     return f"could not save {name!r}: {exc}"

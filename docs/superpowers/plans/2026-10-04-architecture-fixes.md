@@ -256,8 +256,8 @@ with the same name silently share one history.
    with `on delete restrict`; backfill by joining on the roster's department and the
    stored name.
 3. Reconstruct an inactive `nurse` row for every stored name with no match (nurses
-   removed before this migration), rank `EN`. That matches today's behaviour, where a
-   departed nurse counts as staff but never as RN presence. Re-run the backfill.
+   removed before this migration), rank ~~`EN`~~ **unknown (`NULL`) — amended
+   2026-10-07, see the open questions below.** Re-run the backfill.
 4. `set not null`; primary keys become `(roster_id, nurse_id)` and
    `(roster_id, nurse_id, day_index)`; drop `nurse_name` from both tables. The name
    now comes from the nurse row, so history shows the current name, exactly what
@@ -427,8 +427,11 @@ and W history moves to `docs/history/build-log.md`; the README points at
 3. **Fix 7c** now, or on the trigger.
 4. **Fix 2a's retire list**, especially `nurse_add` and `nurse_edit` folding into
    the team editor and the roster page folding into the sheet.
-5. **Fix 4's reconstruction rule**: departed nurses whose rows were deleted before
-   the migration come back as inactive rows with rank `EN`.
+5. **Fix 4's reconstruction rule** — *settled 2026-10-07 during the build*: departed
+   nurses whose rows were deleted before the migration come back as inactive rows
+   with rank **unknown (NULL)**, not `EN`. The plan's `EN` was rejected: the tool
+   does not know a departed nurse's rank and must not invent one; inactive rows
+   never reach the engine, so nothing needs the value.
 
 **Total estimate:** 17 to 20 sessions across 13 to 15 PRs, in this order:
 0, 1a, 1b, 2a, 2b, 3, 4, 5, 6, 7a, 7b, 8 (per layer).

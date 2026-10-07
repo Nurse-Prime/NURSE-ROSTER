@@ -142,8 +142,9 @@ def test_list_roster_weeks_returns_all_weeks_newest_first(
 def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> None:
     """A nurse who leaves still appears in rosters generated before they left.
 
-    Roster rows are a snapshot keyed by week, with no foreign key to the team —
-    so removing the nurse from the current team must not rewrite history (B2).
+    A stored week references her row, so removing her from the current team
+    deactivates the row rather than deleting it — history the matron signed is
+    never rewritten (B2, decision 020).
     """
     store.save_roster(conn, 1, _output(_SUN, streak=2))
     store.remove_nurse(conn, 1, "A. Martin")
@@ -151,6 +152,55 @@ def test_removing_a_nurse_leaves_past_rosters_intact(conn: store.Connection) -> 
     loaded = store.load_roster(conn, 1, _SUN)
     assert "A. Martin" in loaded.grid
     assert loaded.ending_streak == {"A. Martin": 2}
+    members = store.load_department(conn, 1).members
+    assert [(m.name, m.active) for m in members] == [("A. Martin", False)]
+    assert store.load_department(conn, 1).nurses == []
+
+
+def test_removing_a_nurse_no_week_holds_deletes_her_row(conn: store.Connection) -> None:
+    """Nothing references a never-rostered nurse, so no inactive row lingers."""
+    store.remove_nurse(conn, 1, "A. Martin")
+
+    assert store.load_department(conn, 1).members == []
+
+
+def test_a_namesake_new_hire_is_a_distinct_nurse(conn: store.Connection) -> None:
+    """A new 'A. Martin' after the old one left is her own row: the stored week
+    stays the old one's, and the newcomer has no history of her own."""
+    store.save_roster(conn, 1, _output(_SUN, streak=2))
+    store.remove_nurse(conn, 1, "A. Martin")
+    store.add_nurse(conn, 1, Nurse("A. Martin", Rank.EN))
+
+    members = store.load_department(conn, 1).members
+    assert [(m.name, m.active, m.rank) for m in members] == [
+        ("A. Martin", False, Rank.RN),
+        ("A. Martin", True, Rank.EN),
+    ]
+    old_id = next(m.id for m in members if not m.active)
+    new_id = next(m.id for m in members if m.active)
+    stored = store.load_roster(conn, 1, _SUN)
+    assert stored.nurse_ids == {"A. Martin": old_id}
+    assert stored.for_members({new_id}).grid == {}
+    assert stored.for_members({old_id}).ending_streak == {"A. Martin": 2}
+    assert store.names_ever_rostered(conn, 1) == set()
+
+
+def test_saving_a_week_for_a_nurse_not_on_the_team_is_refused(
+    conn: store.Connection,
+) -> None:
+    """A stored week references nurse rows, so an unknown name has nothing to
+    key on — refused up front, never a half-saved week."""
+    output = RosterOutput(
+        week_start=_SUN,
+        grid={"A. Martin": list(_WORK_WEEK), "Nobody": list(_WORK_WEEK)},
+        weekly_hours={"A. Martin": 55, "Nobody": 55},
+        ending_streak={"A. Martin": 0, "Nobody": 0},
+        coverage=[],
+        warnings=[],
+    )
+    with pytest.raises(ValueError, match="Nobody"):
+        store.save_roster(conn, 1, output)
+    assert store.list_roster_weeks(conn, 1) == []
 
 
 # --- deleting stored weeks (decision 013: a week takes every later one) ------
@@ -195,7 +245,7 @@ def test_delete_rosters_from_leaves_cold_start_streaks(conn: store.Connection) -
 def test_delete_rosters_from_is_department_scoped(conn: store.Connection) -> None:
     """The same week in another department is untouched (tenant safety)."""
     store.save_combined_facility(
-        conn, OWNER, "Other HC", [Nurse("B. Naris", Rank.RN)]
+        conn, OWNER, "Other HC", [Nurse("A. Martin", Rank.RN)]
     )  # facility/department id 2
     store.save_roster(conn, 1, _output(_SUN, streak=0))
     store.save_roster(conn, 2, _output(_SUN, streak=0))
@@ -278,6 +328,7 @@ def test_names_ever_rostered_is_empty_before_the_first_week(
 
 def test_names_ever_rostered_spans_every_stored_week(conn: store.Connection) -> None:
     """A nurse rostered once has derived history, even if she is absent since."""
+    store.add_nurse(conn, 1, Nurse("B. Naris", Rank.EN))
     store.save_roster(conn, 1, _output(_SUN, streak=0))
     later = RosterOutput(
         week_start=_SUN + datetime.timedelta(days=7),
@@ -294,7 +345,7 @@ def test_names_ever_rostered_spans_every_stored_week(conn: store.Connection) -> 
 
 def test_names_ever_rostered_is_department_scoped(conn: store.Connection) -> None:
     """Another ward's history must never make a nurse here look established."""
-    store.save_combined_facility(conn, OWNER, "Other HC", [Nurse("B. Naris", Rank.RN)])
+    store.save_combined_facility(conn, OWNER, "Other HC", [Nurse("A. Martin", Rank.RN)])
     store.save_roster(conn, 2, _output(_SUN, streak=0))
 
     assert store.names_ever_rostered(conn, 1) == set()

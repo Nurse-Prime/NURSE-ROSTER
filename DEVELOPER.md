@@ -359,14 +359,16 @@ auth.users (Supabase Auth)
      │   short_staffed         → the standing declaration (default false)
      ▼
   department          THE ROSTER UNIT: one team, one stream of weeks
-     ├──────────────► nurse         name, rank, is_midwife, carry_over_streak
+     ├──────────────► nurse         name, rank, is_midwife, carry_over_streak, active
      └──────────────► roster        one generated week (unique per week_start)
-                          ├───────► roster_nurse   weekly_hours, ending_streak
-                          └───────► roster_cell    the grid: (nurse, day) → shift
+                          ├───────► roster_nurse   nurse_id → nurse; weekly_hours, ending_streak
+                          └───────► roster_cell    nurse_id → nurse; the grid: (nurse, day) → shift
 ```
 
 Everything cascades on delete: removing a facility removes its departments,
-their teams, and every stored week.
+their teams, and every stored week. (The `nurse_id` keys are deferred
+`NO ACTION`, so the cascade goes through, but a stray delete of one nurse row
+that a stored week references is refused.)
 
 ### The tables
 
@@ -374,33 +376,42 @@ their teams, and every stored week.
 |---|---|---|
 | `facility` | `(owner_id, name)` unique | The building. Owns `short_staffed`. |
 | `department` | `(facility_id, name)` unique | The roster unit. Everything else hangs off this. |
-| `nurse` | `(department_id, name)` unique | Name **is** the identity — see below. |
+| `nurse` | `id`; `(department_id, name)` unique **among active rows** | The row is the identity — see below. `active` is false for a nurse who left. |
 | `roster` | `(department_id, week_start)` unique | One row per generated week. |
-| `roster_nurse` | `(roster_id, nurse_name)` | Per-nurse summary. `ending_streak` is what next week reads as `carry_over`. |
-| `roster_cell` | `(roster_id, nurse_name, day_index)` | The grid. `shift` stores `ShiftState.value`. |
+| `roster_nurse` | `(roster_id, nurse_id)` | Per-nurse summary. `ending_streak` is what next week reads as `carry_over`. |
+| `roster_cell` | `(roster_id, nurse_id, day_index)` | The grid. `shift` stores `ShiftState.value`. |
 
 ### Things worth knowing
 
-**Nurse identity is the name, not an id.** The engine keys nurses by name, and
-stored weeks record the name as a snapshot. Two consequences:
+**Nurse identity is the row, not the name** (decision 020). A stored week
+references `nurse.id`; the name is read off the row when the week is loaded.
+Consequences:
 
-- *Renaming* a nurse goes through `store.rename_nurse()`, which migrates the
-  name across her stored rosters. A remove + re-add would silently reset her
-  carry-over streak to 0 and could push her past the legal 6 consecutive days.
-- *Removing* a nurse leaves past rosters intact — history the matron already
-  signed is never rewritten.
+- *Renaming* a nurse (`store.rename_nurse()`, or the team editor) is one
+  UPDATE; every week she appears in shows the new name at once. Her
+  carry-over streak lives on the stored week by her id, so no rename can
+  reset it.
+- *Removing* a nurse **deactivates** her row when any stored week references
+  it (`active = false`); only a never-rostered nurse is deleted. Past rosters
+  are untouched — history the matron already signed is never rewritten.
+  `StoredDepartment.members` lists every row, `.nurses` only the active team
+  as engine `Nurse` objects — the engine never sees an inactive row.
+- *A namesake* may be added after a nurse left (the unique index covers active
+  rows only). She is a new row with no history: the service matches stored
+  weeks to the current team by id (`StoredRoster.for_members`), and
+  `names_ever_rostered` is id-based, so she is asked her carry-over like any
+  newcomer. One guard follows: an active nurse may not be *renamed* to a
+  departed colleague's name while the two share a stored week (that week would
+  show two rows under one name).
+- *Reconstructed rows.* Nurses removed before the 2026-10-07 migration had
+  their rows deleted outright; the migration rebuilt them from the names their
+  weeks still held, as inactive rows with `rank` and `is_midwife` **NULL**
+  (unknown — the tool does not invent a rank). A check constraint keeps both
+  NOT NULL on every active row.
 
 **The legal envelope is not in the database.** No table stores the hours cap,
 the rest rules, or the staffing floor. Those live in `engine/config.py` as
 version-controlled code, specifically so no user and no row can weaken them.
-
-**Three legacy columns are written but never read:**
-`department.coverage_target` (always `4`), `department.coverage_floor` (always
-`3`), and `roster.planned_target` (always `3`). They are `NOT NULL` leftovers
-from before the 2026-07-14 standard-week ruling abolished the configurable
-coverage target. The store writes constants to satisfy the constraints. A
-housekeeping migration to drop them is outstanding — do not build anything new
-on them.
 
 **What is stored vs. derived.** Coverage summaries and warnings are **not**
 persisted. They are recomputed from the stored grid every time a week is viewed

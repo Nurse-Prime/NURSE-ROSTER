@@ -159,8 +159,10 @@ def test_carry_over_drops_departed_nurses(
     conn: store.Connection, solo_facility: int
 ) -> None:
     """A streak for a nurse no longer on the team is dropped, not passed on."""
-    # Prior week recorded a streak for 'A' and for 'Gone' (since left the team).
+    # Prior week recorded a streak for 'A' and for 'Gone', who has since left.
+    store.add_nurse(conn, solo_facility, Nurse("Gone", Rank.EN))
     store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2, "Gone": 6}))
+    store.remove_nurse(conn, solo_facility, "Gone")
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -605,6 +607,7 @@ def test_sunday_history_drops_departed_nurses(
 ) -> None:
     """History for a nurse no longer on the team is dropped, like carry_over —
     passing an unknown name would rightly fail engine validation."""
+    store.add_nurse(conn, solo_facility, Nurse("Departed", Rank.EN))
     store.save_roster(
         conn,
         solo_facility,
@@ -612,6 +615,7 @@ def test_sunday_history_drops_departed_nurses(
             _week(0), {"A": ShiftState.FULL, "Departed": ShiftState.FULL}
         ),
     )
+    store.remove_nurse(conn, solo_facility, "Departed")
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -834,6 +838,7 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
     a completed block across that gap. 'Departed' ends week 2 off but is no
     longer on the team, so neither S17 input may name her.
     """
+    store.add_nurse(conn, trio_facility, Nurse("Departed", Rank.EN))
     store.save_roster(
         conn,
         trio_facility,
@@ -860,6 +865,7 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
             },
         ),
     )
+    store.remove_nurse(conn, trio_facility, "Departed")
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
@@ -1040,21 +1046,32 @@ def test_two_rn_ward_generates_a_standard_week_with_pair_warnings(
 
 
 # ---------------------------------------------------------------------------
-# planned_target persistence (ruling 2026-07-14, closes follow-up #1): a
-# legacy column now always recording the fixed floor, never a per-week choice.
+# Nurse identity is the row, not the name (decision 020): a namesake who
+# joins after a nurse left inherits none of her history.
 # ---------------------------------------------------------------------------
 
 
-def test_generate_week_persists_the_fixed_planned_target(
+def test_a_namesake_new_hire_does_not_inherit_the_departed_nurses_streak(
     conn: store.Connection, solo_facility: int
 ) -> None:
-    """A freshly saved roster row reads back planned_target == 3 (the floor)."""
-    result = service.generate_week(
-        conn, solo_facility, _week(0), solve=lambda ri: _output(ri.week_start, {"A": 4})
-    )
+    """'B' leaves on a 6-day streak; a new 'B' joins the next week and must be
+    handed her own onboarding answer (0 here — she is asked), never the old
+    B's streak: that would be the >6-day seam bug in reverse, and the exact
+    case the name-keyed history could not tell apart."""
+    store.add_nurse(conn, solo_facility, Nurse("B", Rank.EN))
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 2, "B": 6}))
+    store.remove_nurse(conn, solo_facility, "B")
+    store.add_nurse(conn, solo_facility, Nurse("B", Rank.RN))
+    assert "B" not in store.names_ever_rostered(conn, solo_facility)  # asked
+    seen: dict[str, RosterInput] = {}
 
-    assert isinstance(result, RosterOutput)
-    assert store.load_roster(conn, solo_facility, _week(0)).planned_target == 3
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1, "B": 1})
+
+    service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
+
+    assert seen["ri"].history.carry_over == {"A": 2}  # the old B's 6 is not hers
 
 
 # ---------------------------------------------------------------------------

@@ -63,6 +63,37 @@ restore from a database backup (below) instead.
    point a local `DATABASE_URL` at it, and confirm a known facility + roster loads.
 3. Record here the date you last successfully test-restored: _<fill in after first test>_.
 
+## Ship a migration that rewrites stored data
+
+Most migrations add a column. A few **transform rows the owner already has**
+(2026-07-09 facilities → departments; 2026-10-07 nurse identity by id). Those are
+forward-only and have no down file, so the backup is the rollback. Before merging one:
+
+1. **Prove it on data shaped like production.** `tests/test_migration_backfill.py`
+   replays every earlier migration on a scratch database, inserts legacy-shaped rows,
+   and applies the new file as one transaction (the way Supabase does). It must pass —
+   it is what caught the 2026-10-07 file failing only on a database *with* rows.
+2. **Take a snapshot you can restore.** Supabase → Database → Backups: note the time of
+   the latest backup (or trigger one / take a PITR point on a plan that has it). If the
+   project has no backup on its plan, run `pg_dump` against `DATABASE_URL` from a
+   machine with the Supabase CLI and keep the file until the migration has been
+   verified. Write the backup time in the PR before merging.
+3. **Merge; the migration applies** (`supabase db push`, as in *Deploy*).
+4. **Verify the counts right away**, from the SQL editor:
+
+   ```sql
+   select count(*) from roster_nurse where nurse_id is null;   -- must be 0
+   select count(*) from roster_cell  where nurse_id is null;   -- must be 0
+   select department_id, name, rank, is_midwife
+   from nurse where not active order by department_id, name;  -- the reconstructed departed nurses
+   ```
+
+   Then open a facility's oldest stored week: every row still shows, a departed nurse
+   in the label-less band after the current ranks, a renamed nurse under her current
+   name.
+5. If anything is wrong, **restore the snapshot** (above) and roll the app back
+   (*Roll back a bad release*); do not patch rows by hand.
+
 ## Common breakages
 
 - **`ENV=production` boot failure naming a variable** → that secret is missing in Render. Set it.

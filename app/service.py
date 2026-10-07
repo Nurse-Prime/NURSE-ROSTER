@@ -23,7 +23,6 @@ from engine import (
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
-    Nurse,
     Rank,
     RosterInput,
     RosterOutput,
@@ -280,12 +279,15 @@ def derive_week_history(
     fairness over "the recent stored weeks" stays meaningful even if a middle
     week was deleted.
 
-    Names no longer on the team are dropped throughout: their facts are
-    irrelevant, and an unknown name would rightly fail engine validation.
-    Zero or false entries are dropped too, since an absent name already means
-    zero / not set — the inputs stay as minimal as the engine reads them.
+    Nurses no longer on the team are dropped throughout: their facts are
+    irrelevant, and an unknown name would rightly fail engine validation. The
+    match is on the nurse's row id, not her name (decision 020): a new hire
+    who reuses a departed nurse's name inherits none of her history. Zero or
+    false entries are dropped too, since an absent name already means zero /
+    not set — the inputs stay as minimal as the engine reads them.
     """
     current = {n.name for n in department.nurses}
+    recent = [week.for_members(department.active_ids) for week in recent]
     prior = recent[0] if recent else None
     seam_week = week_start - datetime.timedelta(days=7)
     contiguous = prior is not None and prior.week_start == seam_week
@@ -571,8 +573,7 @@ class NurseRotationSummary:
 
 def rotation_summary_for(
     conn: store.Connection,
-    department_id: int,
-    nurses: list[Nurse],
+    department: store.StoredDepartment,
     latest: store.StoredRoster | None,
 ) -> dict[str, NurseRotationSummary]:
     """The Team page's per-nurse fairness summary, as of the most recently
@@ -588,13 +589,16 @@ def rotation_summary_for(
     """
     if latest is None:
         return {}
-    floor = [n for n in nurses if n.rank != Rank.SRN]
+    floor = [n for n in department.nurses if n.rank != Rank.SRN]
     current = {n.name for n in floor}
     reference = latest.week_start + datetime.timedelta(days=7)
-    recent = store.load_recent_rosters_before(
-        conn, department_id, reference, _WEEKEND_OFF_WEEKS
-    )
-    ever_rostered = store.names_ever_rostered(conn, department_id)
+    recent = [
+        week.for_members(department.active_ids)
+        for week in store.load_recent_rosters_before(
+            conn, department.id, reference, _WEEKEND_OFF_WEEKS
+        )
+    ]
+    ever_rostered = store.names_ever_rostered(conn, department.id)
     sunday_window = recent[:_SUNDAY_HISTORY_WEEKS]
     sunday_hist = _sunday_history_from(sunday_window, current)
     weekend_hist = _weekend_off_history_from(recent, current)

@@ -442,7 +442,10 @@ def test_rotation_summary_empty_when_no_weeks_stored(db: str) -> None:
     """Cold start: nothing generated yet, nothing to summarize."""
     conn = store.connect(db)
     dept_id = _seed_cadence_facility(conn, weeks=0)
-    assert service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, None) == {}
+    assert (
+        service.rotation_summary_for(conn, store.load_department(conn, dept_id), None)
+        == {}
+    )
     conn.close()
 
 
@@ -457,7 +460,9 @@ def test_rotation_summary_shows_raw_counts_when_on_track(db: str) -> None:
     dept_id = _seed_cadence_facility(conn, weeks=1)
     latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
 
-    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
 
     assert summaries["A"].sunday_window_weeks == 4
     assert summaries["A"].sunday_fulls == 1
@@ -483,7 +488,9 @@ def test_rotation_summary_flags_sunday_overdue_with_no_claimed_cause(
     last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
     latest = store.load_roster(conn, dept_id, last)
 
-    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
 
     assert summaries["B"].sunday_overdue_weeks == 7
     assert summaries["B"].sunday_cycle_weeks == 3
@@ -520,7 +527,9 @@ def test_rotation_summary_flags_sunday_overdue_with_self_requested_cause(
         )
     latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=35))
 
-    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
 
     assert summaries["B"].sunday_overdue_weeks == 7
     assert summaries["B"].sunday_cycle_weeks == 3
@@ -568,7 +577,9 @@ def test_rotation_summary_flags_weekend_off_overdue_not_teed_up(db: str) -> None
         )
     latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=28))
 
-    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
 
     assert summaries["B"].weekend_overdue_weeks == 5
     assert summaries["B"].weekend_cycle_weeks == 3
@@ -612,7 +623,9 @@ def test_rotation_summary_names_the_open_block_when_teed_up(db: str) -> None:
     )
     latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=28))
 
-    summaries = service.rotation_summary_for(conn, dept_id, _CADENCE_TEAM, latest)
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
 
     assert summaries["B"].weekend_teed_up is True
     assert summaries["B"].weekend_overdue_weeks is not None
@@ -627,7 +640,9 @@ def test_rotation_summary_excludes_the_srn(db: str) -> None:
     dept_id = _seed_cadence_facility_with_team(conn, weeks=1, team=team)
     latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
 
-    summaries = service.rotation_summary_for(conn, dept_id, team, latest)
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
 
     assert "Chief" not in summaries
     conn.close()
@@ -1321,6 +1336,38 @@ def test_bulk_team_editor_rejects_duplicate_names_without_saving(
     assert resp.status_code == 200
     assert "Each team member must have a different name" in body
     assert 'value="RN1"' in body
+
+
+def test_bulk_team_editor_can_replace_a_nurse_with_a_namesake_in_one_save(
+    client: FlaskClient,
+) -> None:
+    """Removing EN1 and adding a new EN1 in the same save yields a distinct
+    nurse (decision 020): the stored week stays the old EN1's, and the new
+    one is asked her carry-over like any newcomer."""
+    data = {"phase": "save"}
+    for i, (name, rank) in enumerate(_TEAM):
+        data[f"edit-original-{i}"] = name
+        data[f"edit-name-{i}"] = name
+        data[f"edit-rank-{i}"] = rank
+        data[f"edit-midwife-{i}"] = "on"
+    data["edit-remove-3"] = "on"  # EN1
+    data["edit-name-7"] = "EN1"
+    data["edit-rank-7"] = "EN"
+
+    saved = client.post("/d/1/team/edit", data=data, follow_redirects=True)
+    assert saved.status_code == 200
+    assert "Team updated: 1 added, 0 changed, 1 removed." in saved.get_data(
+        as_text=True
+    )
+
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    members = [m for m in store.load_department(conn, 1).members if m.name == "EN1"]
+    stored = store.load_roster(conn, 1, datetime.date.fromisoformat(_SUNDAY))
+    rostered = store.names_ever_rostered(conn, 1)
+    conn.close()
+    assert [m.active for m in members] == [False, True]
+    assert stored.nurse_ids["EN1"] == members[0].id  # the week is the old EN1's
+    assert "EN1" not in rostered  # the new EN1 has no history of her own
 
 
 # --- the team page ---------------------------------------------------------

@@ -419,10 +419,6 @@ def _team_changes_from_form(
     final_names.extend(nurse.name for nurse in additions)
     if len(final_names) != len(set(final_names)):
         raise ValueError("Each team member must have a different name.")
-    if any(nurse.name in removals for _, nurse in updates) or any(
-        nurse.name in removals for nurse in additions
-    ):
-        raise ValueError("A removed name cannot be reused in the same save.")
 
     return updates, additions, removals
 
@@ -740,7 +736,7 @@ def _sheet_context(
     # name, so "answered" is truthiness — the same zero-is-unanswered
     # convention app/service.py applies when it reads this for the engine.
     rows = (
-        roster_rows(stored.grid, stored.weekly_hours, fac.nurses)
+        roster_rows(stored.grid, stored.weekly_hours, _team_in(fac, stored))
         if stored is not None
         else []
     )
@@ -784,6 +780,20 @@ def _sheet_context(
         "warnings": _week_warnings(conn, fac, stored) if stored is not None else [],
         **extra,
     }
+
+
+def _team_in(fac: ResolvedUnit, stored: store.StoredRoster) -> list[Nurse]:
+    """The current team members this stored week actually holds.
+
+    Matched on the nurse's row id (decision 020): a departed nurse's week keeps
+    her row in the label-less band even when a current member now bears her
+    name — her week is a record of *her*, not of the namesake.
+    """
+    return [
+        m.as_nurse()
+        for m in fac.department.members
+        if m.active and stored.nurse_ids.get(m.name) == m.id
+    ]
 
 
 def _sheet_bands(
@@ -957,7 +967,7 @@ def team(department_id: int) -> str:
     preselect_all = request.args.get("all") == "1"
     weeks = store.list_roster_weeks(conn, fac.id)
     latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
-    facts = service.rotation_summary_for(conn, fac.id, fac.nurses, latest)
+    facts = service.rotation_summary_for(conn, fac.department, latest)
     return render_template(
         "team.html",
         facility=fac,
