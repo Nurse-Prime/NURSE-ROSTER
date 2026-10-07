@@ -560,6 +560,23 @@ def test_a_departed_nurse_keeps_her_row_on_the_stored_week(
     )  # but she is not on next week's register
 
 
+def test_a_namesake_does_not_claim_a_departed_nurses_stored_week(
+    client: FlaskClient, db: str
+) -> None:
+    """RN1 leaves and a new RN1 joins: the stored week is still the old RN1's
+    record, so her row stays in the label-less departed band rather than
+    moving under the newcomer's rank (decision 020)."""
+    conn = store.connect(db)
+    store.remove_nurse(conn, 1, "RN1")
+    store.add_nurse(conn, 1, Nurse("RN1", Rank.RN))
+    conn.close()
+
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
+
+    assert 'data-row="RN1"' in body
+    assert body.count('class="rank-sep"') == 4  # SRN, RN, EN, and her band
+
+
 def test_each_nurse_has_a_row_select_and_the_marks_offer_requested_off(
     client: FlaskClient,
 ) -> None:

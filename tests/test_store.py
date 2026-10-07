@@ -532,6 +532,8 @@ def test_rename_migrates_name_across_stored_rosters(conn: store.Connection) -> N
         ),
     )
 
+    before = store.load_department(conn, did).members
+
     store.rename_nurse(conn, did, "Old Name", "New Name")
 
     assert {n.name for n in store.load_department(conn, did).nurses} == {"New Name"}
@@ -539,6 +541,43 @@ def test_rename_migrates_name_across_stored_rosters(conn: store.Connection) -> N
     assert stored.ending_streak == {"New Name": 4}  # streak preserved, not reset
     assert "Old Name" not in stored.grid
     assert "New Name" in stored.grid
+    # One row changed: the stored week references her id, so it followed.
+    after = store.load_department(conn, did).members
+    assert [m.id for m in after] == [m.id for m in before]
+    assert stored.nurse_ids == {"New Name": before[0].id}
+
+
+def test_rename_may_not_take_a_departed_colleagues_name_on_a_shared_week(
+    conn: store.Connection,
+) -> None:
+    """'Old' and 'Gone' share a stored week; after Gone leaves, renaming Old to
+    'Gone' would show two rows under one name on that week — refused. A new
+    hire may still be *added* as 'Gone' (she shares no week with her)."""
+    did = _save_unit(conn, "F", team=[Nurse("Old", Rank.RN), Nurse("Gone", Rank.EN)])
+    week = datetime.date(2026, 5, 31)
+    store.save_roster(
+        conn,
+        did,
+        RosterOutput(
+            week_start=week,
+            grid={
+                "Old": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2,
+                "Gone": [ShiftState.AM] * 5 + [ShiftState.REST] * 2,
+            },
+            weekly_hours={"Old": 55, "Gone": 30},
+            ending_streak={"Old": 5, "Gone": 5},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+    store.remove_nurse(conn, did, "Gone")
+
+    with pytest.raises(ValueError, match="former team member"):
+        store.rename_nurse(conn, did, "Old", "Gone")
+    assert {n.name for n in store.load_department(conn, did).nurses} == {"Old"}
+
+    store.add_nurse(conn, did, Nurse("Gone", Rank.EN))
+    assert {n.name for n in store.load_department(conn, did).nurses} == {"Old", "Gone"}
 
 
 def test_rename_to_an_existing_name_is_rejected(conn: store.Connection) -> None:
@@ -592,10 +631,10 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     department = facility["departments"][0]
     assert {n["name"] for n in department["nurses"]} == {"J.P. Fillipus", "C.C. Saul"}
     assert department["rosters"][0]["week_start"] == "2026-05-31"
-    # planned_target is a legacy field; every freshly generated week now
-    # records the fixed floor (2026-07-14 standard-week ruling).
-    assert department["rosters"][0]["planned_target"] == 3
+    assert "planned_target" not in department["rosters"][0]
     assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
+    assert export["format"] == store.EXPORT_FORMAT
+    assert all(n["active"] is True for n in department["nurses"])
     # It must be plain JSON — no custom encoder needed (dates/enums are strings).
     json.dumps(export)
 
@@ -751,26 +790,22 @@ def test_delete_unknown_facility_raises(conn: store.Connection) -> None:
         store.delete_facility(conn, OWNER, 999_999)
 
 
-# --- planned_target: legacy column, now always the fixed floor --------------
-# (2026-07-14 standard-week ruling retired the per-week target choice; new
-# weeks record the fixed floor so the NOT NULL history stays honest.)
+# --- the coverage target left no column behind (2026-07-14 ruling) ----------
+# The per-week target choice and the per-department target/floor were
+# abolished when the standard week became law; fix 4's migration dropped the
+# three columns the store had kept writing constants to.
 
 
-def test_roster_round_trips_the_fixed_planned_target(conn: store.Connection) -> None:
-    """A freshly saved roster row reads back planned_target == 3 (the floor)."""
-    did = _save_unit(conn, "F", team=[Nurse("A. Martin", Rank.RN)])
-    week = datetime.date(2026, 1, 4)
-    output = RosterOutput(
-        week_start=week,
-        grid={"A. Martin": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
-        weekly_hours={"A. Martin": 55},
-        ending_streak={"A. Martin": 0},
-        coverage=[],
-        warnings=[],
-    )
-    store.save_roster(conn, did, output)
-    stored = store.load_roster(conn, did, week)
-    assert stored.planned_target == 3
+def test_no_coverage_column_survives(conn: store.Connection) -> None:
+    """Coverage is law (engine.config), so there is no column to weaken."""
+    rows = conn.execute(
+        "SELECT table_name, column_name FROM information_schema.columns "
+        "WHERE table_schema = 'public' AND table_name IN ('department', 'roster')"
+    ).fetchall()
+    columns = {(row[0], row[1]) for row in rows}
+    assert ("department", "coverage_target") not in columns
+    assert ("department", "coverage_floor") not in columns
+    assert ("roster", "planned_target") not in columns
 
 
 # --- short_staffed: facility standing declaration (rulings D2/D3) --------
