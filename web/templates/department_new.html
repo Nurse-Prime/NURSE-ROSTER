@@ -2,7 +2,7 @@
 {% from "_icons.html" import icon %}
 {% block title %}{{ t('department_new.title') }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
+  <a class="back-link" href="{{ url_for('pages.facility', facility_id=facility.id) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
@@ -17,7 +17,7 @@
   {% endif %}
 
   <form class="form" method="post"
-        action="{{ url_for('pages.department_new', name=facility.name) }}">
+        action="{{ url_for('pages.department_new', facility_id=facility.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <label class="field">
       <span class="field-label">{{ t('field.department_name') }}</span>
@@ -34,7 +34,7 @@
 
     <div class="action-bar">
       <a class="btn btn-secondary"
-         href="{{ url_for('pages.facility', name=facility.name) }}">
+         href="{{ url_for('pages.facility', facility_id=facility.id) }}">
         {{ t('action.cancel') }}
       </a>
       <button type="submit" class="btn btn-primary">

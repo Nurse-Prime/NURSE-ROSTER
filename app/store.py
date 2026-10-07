@@ -113,7 +113,9 @@ class TeamChangeSummary:
 class StoredFacility:
     """A facility (the building/organisation) as it lives in the database.
 
-    A facility owns one or more :class:`StoredDepartment` roster units. ``kind``
+    ``owner_id`` is the account the facility belongs to — the fact every view
+    checks before serving an id-keyed URL (decision 018). A facility owns one or
+    more :class:`StoredDepartment` roster units. ``kind``
     is ``'combined'`` (a clinic — one implicit department) or ``'departmental'``
     (a hospital — several departments rostered separately). The facility carries
     no coverage config or team of its own; those live on its departments.
@@ -123,6 +125,7 @@ class StoredFacility:
     """
 
     id: int
+    owner_id: uuid.UUID
     name: str
     kind: str
     short_staffed: bool = False
@@ -789,17 +792,12 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
 def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
     """Load a facility (the building) by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, name, kind, short_staffed FROM facility WHERE id = %s",
+        "SELECT id, owner_id, name, kind, short_staffed FROM facility WHERE id = %s",
         (facility_id,),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility with id {facility_id}")
-    return StoredFacility(
-        id=_as_int(row[0]),
-        name=_as_str(row[1]),
-        kind=_as_str(row[2]),
-        short_staffed=_as_bool(row[3]),
-    )
+    return _row_to_facility(row)
 
 
 def load_facility_by_name(
@@ -811,17 +809,23 @@ def load_facility_by_name(
     "Aranos" must never be reachable through this lookup.
     """
     row = conn.execute(
-        "SELECT id, name, kind, short_staffed FROM facility "
+        "SELECT id, owner_id, name, kind, short_staffed FROM facility "
         "WHERE owner_id = %s AND name = %s",
         (owner_id, name),
     ).fetchone()
     if row is None:
         raise KeyError(f"no facility named {name!r}")
+    return _row_to_facility(row)
+
+
+def _row_to_facility(row: tuple[object, ...]) -> StoredFacility:
+    """One ``facility`` row, in the column order the two loaders select."""
     return StoredFacility(
         id=_as_int(row[0]),
-        name=_as_str(row[1]),
-        kind=_as_str(row[2]),
-        short_staffed=_as_bool(row[3]),
+        owner_id=_as_uuid(row[1]),
+        name=_as_str(row[2]),
+        kind=_as_str(row[3]),
+        short_staffed=_as_bool(row[4]),
     )
 
 
@@ -1138,6 +1142,11 @@ def _as_int(value: Any) -> int:
     if not isinstance(value, int):
         raise TypeError(f"expected an integer from the database, got {value!r}")
     return value
+
+
+def _as_uuid(value: Any) -> uuid.UUID:
+    """A ``uuid`` column as ``uuid.UUID`` (psycopg already decodes it; be sure)."""
+    return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
 
 def _as_str(value: Any) -> str:

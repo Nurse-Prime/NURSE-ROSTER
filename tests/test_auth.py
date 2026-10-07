@@ -234,16 +234,22 @@ def test_one_owner_cannot_see_anothers_facility(app: Flask, dsn: str) -> None:
     assert resp.status_code == 302  # created
     assert "Aranos HC" in client_a.get("/").get_data(as_text=True)
 
+    # The clinic opened on its register: /d/<id>/sheet. Its ids are the only
+    # handle owner B could guess (decision 018).
+    unit = resp.headers["Location"].split("/sheet")[0]
+    unit = unit[unit.index("/d/") :]
+    facility_link = client_a.get("/").get_data(as_text=True)
+    assert "/f/" in facility_link
+
     client_b = app.test_client()
     _signup(client_b, _fresh_email())
     assert "Aranos HC" not in client_b.get("/").get_data(as_text=True)
+    assert client_b.get(f"{unit}/sheet").status_code == 404
+    # The old name-keyed URL resolves per owner too: never a redirect for B.
     assert client_b.get("/facility/Aranos%20HC").status_code == 404
 
     # The bulk-delete route resolves through the same owner scoping.
-    assert (
-        client_b.get("/facility/Aranos%20HC/weeks/delete?weeks=2026-05-31").status_code
-        == 404
-    )
+    assert client_b.get(f"{unit}/weeks/delete?weeks=2026-05-31").status_code == 404
 
 
 def test_cli_seeded_data_appears_for_that_owner_only(app: Flask, dsn: str) -> None:

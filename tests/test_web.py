@@ -35,7 +35,7 @@ from engine import (
     SolverTimedOut,
     SolveStats,
 )
-from tests.conftest import _TEAM, OWNER, _run
+from tests.conftest import _TEAM, OWNER, _run, facility_path, unit_path
 from web import auth, create_app, i18n, logging_config
 from web.views import (
     _last_off_chips,
@@ -253,25 +253,25 @@ def test_home_lists_facilities(client: FlaskClient) -> None:
 
 
 def test_team_page_lists_the_team(client: FlaskClient) -> None:
-    resp = client.get("/facility/Aranos/team")
+    resp = client.get("/d/1/team")
     assert resp.status_code == 200
     body = resp.data.decode()
     assert "SRN1" in body and "RN1" in body
-    assert "/facility/Aranos/team/edit" in body  # the one place to change the team
+    assert "/d/1/team/edit" in body  # the one place to change the team
 
 
 def test_weeks_page_lists_saved_weeks(client: FlaskClient) -> None:
-    resp = client.get("/facility/Aranos/weeks")
+    resp = client.get("/d/1/weeks")
     assert resp.status_code == 200
-    assert f"/facility/Aranos/sheet?week={_SUNDAY}" in resp.data.decode()
+    assert f"/d/1/sheet?week={_SUNDAY}" in resp.data.decode()
 
 
 def test_unknown_facility_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Nope").status_code == 404
+    assert client.get("/f/999999").status_code == 404
 
 
 def test_bad_date_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Aranos/week/not-a-date").status_code == 404
+    assert client.get("/d/1/week/not-a-date").status_code == 404
 
 
 # --- view-time seam facts (what the sheet's warnings re-derive) ------------
@@ -413,7 +413,7 @@ def test_the_overdue_sunday_warning_reaches_the_sheet(
     conn.close()
 
     last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
-    resp = client.get(f"/facility/Cadence/sheet?week={last.isoformat()}")
+    resp = client.get(f"{unit_path(db, 'Cadence')}/sheet?week={last.isoformat()}")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     # The apostrophe in "hasn't" is HTML-escaped by Jinja — probe the rest.
@@ -639,7 +639,7 @@ def test_team_page_shows_rotation_summary_for_overdue_nurse(
     _seed_cadence_facility(conn, weeks=6)
     conn.close()
 
-    resp = client.get("/facility/Cadence/team")
+    resp = client.get(f"{unit_path(db, 'Cadence')}/team")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert "Sunday shifts (last 4 weeks): 0 full day, 0 half day" in body, body
@@ -659,7 +659,7 @@ def test_team_page_shows_rotation_summary_in_afrikaans(
     conn.close()
     client.set_cookie("lang", "af")
 
-    resp = client.get("/facility/Cadence/team")
+    resp = client.get(f"{unit_path(db, 'Cadence')}/team")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert "Sunday shifts (last 4 weeks)" not in body, body
@@ -676,7 +676,7 @@ def test_team_page_has_no_rotation_summary_before_any_week_is_generated(
     store.save_combined_facility(conn, OWNER, "NoWeeksYet", _CADENCE_TEAM)
     conn.close()
 
-    resp = client.get("/facility/NoWeeksYet/team")
+    resp = client.get(f"{unit_path(db, 'NoWeeksYet')}/team")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert "Sunday shifts" not in body
@@ -728,12 +728,14 @@ def test_parse_off_entries_rejects_malformed_input() -> None:
 def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
     resp = client.post("/facility/new", data={"name": "Outapi"})
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/Outapi/sheet")
+    assert resp.headers["Location"].endswith(f"{unit_path(client, 'Outapi')}/sheet")
     # A new clinic opens on its register — the one screen where the work starts.
-    page = client.get("/facility/Outapi", follow_redirects=True)
+    page = client.get(f"{facility_path(client, 'Outapi')}", follow_redirects=True)
     assert page.status_code == 200
     assert "Off Duty Register" in page.get_data(as_text=True)
-    assert "No nurses yet" in client.get("/facility/Outapi/team").get_data(as_text=True)
+    assert "No nurses yet" in client.get(
+        f"{unit_path(client, 'Outapi')}/team"
+    ).get_data(as_text=True)
     assert b"Outapi" in client.get("/").data
 
 
@@ -781,9 +783,13 @@ def test_create_combined_facility_lands_on_its_register(
         data={"name": "Outapi", "kind": "combined"},
     )
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/Outapi/sheet")
-    page = client.get("/facility/Outapi", follow_redirects=True).get_data(as_text=True)
-    assert "/facility/Outapi/departments/new" not in page  # not the landing
+    assert resp.headers["Location"].endswith(f"{unit_path(client, 'Outapi')}/sheet")
+    page = client.get(
+        f"{facility_path(client, 'Outapi')}", follow_redirects=True
+    ).get_data(as_text=True)
+    assert (
+        f"{facility_path(client, 'Outapi')}/departments/new" not in page
+    )  # not the landing
     assert "Off Duty Register" in page  # the roster unit's own screen
 
 
@@ -797,15 +803,21 @@ def test_create_departmental_facility_lands_on_departments_landing(
     assert resp.status_code == 302
     fac = store.load_facility_by_name(conn, OWNER, "KatuturaH")
     assert fac.kind == "departmental"
-    landing = client.get("/facility/KatuturaH").get_data(as_text=True)
-    assert "/facility/KatuturaH/departments/new" in landing  # the add-department link
+    landing = client.get(f"{facility_path(client, 'KatuturaH')}").get_data(as_text=True)
+    assert (
+        f"{facility_path(client, 'KatuturaH')}/departments/new" in landing
+    )  # the add-department link
 
 
 def test_add_department_form_renders(client: FlaskClient) -> None:
     """The add-department form (GET) renders its name field."""
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
-    body = client.get("/facility/KH/departments/new").get_data(as_text=True)
-    assert "/facility/KH/departments/new" in body  # the form posts to itself
+    body = client.get(f"{facility_path(client, 'KH')}/departments/new").get_data(
+        as_text=True
+    )
+    assert (
+        f"{facility_path(client, 'KH')}/departments/new" in body
+    )  # the form posts to itself
     assert 'name="name"' in body
 
 
@@ -814,19 +826,19 @@ def test_add_department_creates_it_and_shows_it_on_the_landing(
 ) -> None:
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
     resp = client.post(
-        "/facility/KH/departments/new",
+        f"{facility_path(client, 'KH')}/departments/new",
         data={"name": "ICU"},
     )
     assert resp.status_code == 302
     fac = store.load_facility_by_name(conn, OWNER, "KH")
     assert [n for _i, n in store.list_departments(conn, fac.id)] == ["ICU"]
-    assert "ICU" in client.get("/facility/KH").get_data(as_text=True)
+    assert "ICU" in client.get(f"{facility_path(client, 'KH')}").get_data(as_text=True)
 
 
 def test_add_department_blank_name_is_rejected(client: FlaskClient) -> None:
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
     resp = client.post(
-        "/facility/KH/departments/new",
+        f"{facility_path(client, 'KH')}/departments/new",
         data={"name": "  "},
     )
     assert resp.status_code == 200
@@ -835,10 +847,10 @@ def test_add_department_blank_name_is_rejected(client: FlaskClient) -> None:
 
 def test_add_department_on_a_combined_facility_is_404(client: FlaskClient) -> None:
     """A combined facility *is* its single department — nothing to add to."""
-    assert client.get("/facility/Aranos/departments/new").status_code == 404
+    assert client.get("/f/1/departments/new").status_code == 404
     assert (
         client.post(
-            "/facility/Aranos/departments/new",
+            "/f/1/departments/new",
             data={"name": "ICU"},
         ).status_code
         == 404
@@ -849,10 +861,10 @@ def test_departments_landing_lists_several_departments(client: FlaskClient) -> N
     client.post("/facility/new", data={"name": "KH", "kind": "departmental"})
     for dept in ("ICU", "Maternity"):
         client.post(
-            "/facility/KH/departments/new",
+            f"{facility_path(client, 'KH')}/departments/new",
             data={"name": dept},
         )
-    landing = client.get("/facility/KH").get_data(as_text=True)
+    landing = client.get(f"{facility_path(client, 'KH')}").get_data(as_text=True)
     assert "ICU" in landing and "Maternity" in landing
 
 
@@ -864,7 +876,7 @@ def _make_departmental(client: FlaskClient, facility: str, *departments: str) ->
     client.post("/facility/new", data={"name": facility, "kind": "departmental"})
     for dept in departments:
         client.post(
-            f"/facility/{facility}/departments/new",
+            f"{facility_path(client, facility)}/departments/new",
             data={"name": dept},
         )
 
@@ -900,10 +912,12 @@ def test_nested_url_resolves_the_named_department_not_the_first(
     depts = {name: dept_id for dept_id, name in store.list_departments(conn, fac.id)}
     store.add_nurse(conn, depts["Maternity"], Nurse(name="MidwifeM", rank=Rank.RN))
 
-    maternity = client.get("/facility/KH/d/Maternity/team").get_data(as_text=True)
+    maternity = client.get(f"{unit_path(client, 'KH', 'Maternity')}/team").get_data(
+        as_text=True
+    )
     assert "MidwifeM" in maternity  # the nurse we put in Maternity
 
-    icu = client.get("/facility/KH/d/ICU/team").get_data(as_text=True)
+    icu = client.get(f"{unit_path(client, 'KH', 'ICU')}/team").get_data(as_text=True)
     assert "MidwifeM" not in icu  # ICU is a different, disjoint unit
 
 
@@ -913,14 +927,14 @@ def test_every_unit_view_nests_for_a_departmental_ward(
     """The whole per-department surface — not just team — resolves under
     ``/d/<department>/``, and a nested POST writes to that ward and returns nested."""
     _make_departmental(client, "KH", "ICU")
-    base = "/facility/KH/d/ICU"
+    base = f"{unit_path(client, 'KH', 'ICU')}"
     for path in ("/sheet", "/team", "/weeks", "/settings", "/team/edit"):
         assert client.get(base + path).status_code == 200, path
 
     resp = client.post(base + "/sheet", data={"name-0": "RN_A", "rank-0": "RN"})
     assert resp.status_code == 302
     # nested redirect — back to this ward's own register
-    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/sheet")
+    assert resp.headers["Location"].endswith(f"{unit_path(client, 'KH', 'ICU')}/sheet")
 
     fac = store.load_facility_by_name(conn, OWNER, "KH")
     dept = store.load_department(conn, store.list_departments(conn, fac.id)[0][0])
@@ -932,9 +946,9 @@ def test_departments_landing_links_each_ward_to_its_nested_register(
 ) -> None:
     """Each ward on the landing is a link straight into its own register."""
     _make_departmental(client, "KH", "ICU", "Maternity")
-    landing = client.get("/facility/KH").get_data(as_text=True)
-    assert "/facility/KH/d/ICU/sheet" in landing
-    assert "/facility/KH/d/Maternity/sheet" in landing
+    landing = client.get(f"{facility_path(client, 'KH')}").get_data(as_text=True)
+    assert f"{unit_path(client, 'KH', 'ICU')}/sheet" in landing
+    assert f"{unit_path(client, 'KH', 'Maternity')}/sheet" in landing
 
 
 def test_a_departmental_ward_can_be_rostered_end_to_end(
@@ -943,7 +957,7 @@ def test_a_departmental_ward_can_be_rostered_end_to_end(
     """The headline Phase 3 behaviour: a departmental ward generates, shows, and
     deletes a week entirely through its nested URLs."""
     _make_departmental(client, "KH", "ICU")
-    base = "/facility/KH/d/ICU"
+    base = f"{unit_path(client, 'KH', 'ICU')}"
     _post_team(client, base, _TEAM)
 
     gen = client.post(base + "/sheet/generate", data={"week": _SUNDAY})
@@ -969,25 +983,25 @@ def test_nested_pages_emit_nested_links_never_broken_flat_ones(
     exist. Prove every emitted unit link is the real nested one instead.
     """
     _make_departmental(client, "KH", "ICU")
-    _post_team(client, "/facility/KH/d/ICU", [("RN1", "RN")])
+    _post_team(client, f"{unit_path(client, 'KH', 'ICU')}", [("RN1", "RN")])
 
-    sheet = client.get("/facility/KH/d/ICU/sheet").get_data(as_text=True)
+    sheet = client.get(f"{unit_path(client, 'KH', 'ICU')}/sheet").get_data(as_text=True)
     # The register's always-present links carry the nested prefix.
-    assert "/facility/KH/d/ICU/team" in sheet
-    assert "/facility/KH/d/ICU/weeks" in sheet
-    assert "/facility/KH/d/ICU/settings" in sheet
-    assert 'href="/facility/ICU/' not in sheet  # never the broken by-dept-name link
+    assert f"{unit_path(client, 'KH', 'ICU')}/team" in sheet
+    assert f"{unit_path(client, 'KH', 'ICU')}/weeks" in sheet
+    assert f"{unit_path(client, 'KH', 'ICU')}/settings" in sheet
+    assert "/facility/" not in sheet  # never a name-keyed link, broken or not
 
-    team = client.get("/facility/KH/d/ICU/team").get_data(as_text=True)
-    assert "/facility/KH/d/ICU/team/edit" in team
-    assert 'href="/facility/ICU/' not in team
+    team = client.get(f"{unit_path(client, 'KH', 'ICU')}/team").get_data(as_text=True)
+    assert f"{unit_path(client, 'KH', 'ICU')}/team/edit" in team
+    assert "/facility/" not in team
 
 
 def test_combined_facility_links_stay_flat(client: FlaskClient) -> None:
     """The combined path is untouched: its pages still link with flat URLs."""
-    sheet = client.get("/facility/Aranos/sheet").get_data(as_text=True)
-    assert "/facility/Aranos/team" in sheet
-    assert "/facility/Aranos/d/" not in sheet  # combined never nests
+    sheet = client.get("/d/1/sheet").get_data(as_text=True)
+    assert "/d/1/team" in sheet
+    assert "/d/1/d/" not in sheet  # combined never nests
 
 
 def test_deleting_a_combined_facility_uses_the_facility_id_not_the_department_id(
@@ -1010,7 +1024,9 @@ def test_deleting_a_combined_facility_uses_the_facility_id_not_the_department_id
     sole_dept_id = store.list_departments(conn, clinic.id)[0][0]
     assert clinic.id != sole_dept_id  # the ids genuinely diverge here
 
-    resp = client.post("/facility/Clinic/delete", data={"confirm_name": "Clinic"})
+    resp = client.post(
+        f"{facility_path(client, 'Clinic')}/delete", data={"confirm_name": "Clinic"}
+    )
     assert resp.status_code == 302
     with pytest.raises(KeyError):
         store.load_facility_by_name(conn, OWNER, "Clinic")  # gone
@@ -1022,7 +1038,9 @@ def test_deleting_a_department_removes_only_that_ward(
 ) -> None:
     """Deleting one ward leaves the facility and its other wards intact."""
     _make_departmental(client, "KH", "ICU", "Maternity")
-    resp = client.post("/facility/KH/d/ICU/delete", data={"confirm_name": "ICU"})
+    resp = client.post(
+        f"{unit_path(client, 'KH', 'ICU')}/delete", data={"confirm_name": "ICU"}
+    )
     assert resp.status_code == 302
     fac = store.load_facility_by_name(conn, OWNER, "KH")
     assert [n for _i, n in store.list_departments(conn, fac.id)] == ["Maternity"]
@@ -1033,7 +1051,9 @@ def test_department_delete_requires_the_typed_name(
 ) -> None:
     """A confirmation that doesn't match the department name deletes nothing."""
     _make_departmental(client, "KH", "ICU")
-    resp = client.post("/facility/KH/d/ICU/delete", data={"confirm_name": "nope"})
+    resp = client.post(
+        f"{unit_path(client, 'KH', 'ICU')}/delete", data={"confirm_name": "nope"}
+    )
     assert resp.status_code == 200  # re-shown with an error
     assert "match" in resp.get_data(as_text=True).lower()
     fac = store.load_facility_by_name(conn, OWNER, "KH")
@@ -1043,7 +1063,7 @@ def test_department_delete_requires_the_typed_name(
 def test_department_delete_confirm_page_renders(client: FlaskClient) -> None:
     """GET shows the ward's confirm page: names it, warns, asks it be typed back."""
     _make_departmental(client, "KH", "ICU")
-    body = client.get("/facility/KH/d/ICU/delete").get_data(as_text=True)
+    body = client.get(f"{unit_path(client, 'KH', 'ICU')}/delete").get_data(as_text=True)
     assert "cannot be undone" in body.lower()
     assert 'name="confirm_name"' in body
     assert "ICU" in body
@@ -1051,7 +1071,7 @@ def test_department_delete_confirm_page_renders(client: FlaskClient) -> None:
 
 def test_department_delete_is_404_on_a_combined_facility(client: FlaskClient) -> None:
     """A combined facility has no departments to delete individually."""
-    assert client.get("/facility/Aranos/d/Aranos/delete").status_code == 404
+    assert client.get("/d/1/delete").status_code == 404
 
 
 def test_ward_settings_offers_department_delete_and_landing_offers_facility_delete(
@@ -1061,15 +1081,23 @@ def test_ward_settings_offers_department_delete_and_landing_offers_facility_dele
     deleted from the departments landing; a combined facility deletes itself."""
     _make_departmental(client, "KH", "ICU")
 
-    ward_settings = client.get("/facility/KH/d/ICU/settings").get_data(as_text=True)
-    assert 'href="/facility/KH/d/ICU/delete"' in ward_settings  # delete this ward
-    assert 'href="/facility/KH/delete"' not in ward_settings  # not the whole building
+    ward_settings = client.get(f"{unit_path(client, 'KH', 'ICU')}/settings").get_data(
+        as_text=True
+    )
+    assert (
+        f'href="{unit_path(client, 'KH', 'ICU')}/delete"' in ward_settings
+    )  # delete this ward
+    assert (
+        f'href="{facility_path(client, 'KH')}/delete"' not in ward_settings
+    )  # not the whole building
 
-    landing = client.get("/facility/KH").get_data(as_text=True)
-    assert 'href="/facility/KH/delete"' in landing  # building delete lives here
+    landing = client.get(f"{facility_path(client, 'KH')}").get_data(as_text=True)
+    assert (
+        f'href="{facility_path(client, 'KH')}/delete"' in landing
+    )  # building delete lives here
 
-    combined = client.get("/facility/Aranos/settings").get_data(as_text=True)
-    assert 'href="/facility/Aranos/delete"' in combined  # unchanged for combined
+    combined = client.get("/d/1/settings").get_data(as_text=True)
+    assert 'href="/f/1/delete"' in combined  # unchanged for combined
 
 
 def test_settings_legal_note_says_fixed_by_law(client: FlaskClient) -> None:
@@ -1079,7 +1107,7 @@ def test_settings_legal_note_says_fixed_by_law(client: FlaskClient) -> None:
     the note now says the maximums are fixed by law — matching the Afrikaans,
     which already said "maksimum".
     """
-    body = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    body = client.get("/d/1/settings").get_data(as_text=True)
     assert "fixed by law" in body
     assert "most hours" not in body
 
@@ -1097,18 +1125,22 @@ def test_departmental_pages_carry_a_facility_breadcrumb(client: FlaskClient) -> 
     """Every ward page names both levels — 'KH / ICU' — with the facility name
     linking back up to the departments landing (spec: header consistency)."""
     _make_departmental(client, "KH", "ICU")
-    _post_team(client, "/facility/KH/d/ICU", [("RN1", "RN")])
+    _post_team(client, f"{unit_path(client, 'KH', 'ICU')}", [("RN1", "RN")])
     for path in _UNIT_PAGES:
-        body = client.get(f"/facility/KH/d/ICU{path}").get_data(as_text=True)
+        body = client.get(f"{unit_path(client, 'KH', 'ICU')}{path}").get_data(
+            as_text=True
+        )
         assert 'class="unit-crumb"' in body, path
-        assert 'href="/facility/KH"' in body, path  # facility → departments landing
+        assert (
+            f'href="{facility_path(client, 'KH')}"' in body
+        ), path  # facility → departments landing
         assert "ICU" in body, path
 
 
 def test_combined_pages_keep_the_bare_facility_name(client: FlaskClient) -> None:
     """A combined facility keeps today's look: plain name, no breadcrumb."""
     for path in _UNIT_PAGES:
-        body = client.get(f"/facility/Aranos{path}").get_data(as_text=True)
+        body = client.get(f"/d/1{path}").get_data(as_text=True)
         assert "unit-crumb" not in body, path
         assert "Aranos" in body, path
 
@@ -1118,14 +1150,16 @@ def test_roster_sheet_names_both_facility_and_department(client: FlaskClient) ->
     unambiguous: it carries the facility *and* the ward, in the page and in the
     tab title."""
     _make_departmental(client, "KH", "ICU")
-    base = "/facility/KH/d/ICU"
+    base = f"{unit_path(client, 'KH', 'ICU')}"
     _post_team(client, base, _TEAM)
     gen = client.post(base + "/sheet/generate", data={"week": _SUNDAY})
     assert gen.status_code == 302
 
     body = client.get(f"{base}/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert 'class="unit-crumb"' in body
-    assert 'href="/facility/KH"' in body  # printed page still links back up
+    assert (
+        f'href="{facility_path(client, 'KH')}"' in body
+    )  # printed page still links back up
     title = re.search(r"<title>(.*?)</title>", body, re.S)
     assert title is not None
     assert "KH" in title.group(1) and "ICU" in title.group(1)  # tab disambiguates
@@ -1135,8 +1169,8 @@ def test_forms_offer_an_exit(client: FlaskClient) -> None:
     # User Control: every form has an obvious way out, not just a submit button.
     for path in (
         "/facility/new",
-        "/facility/Aranos/team/edit",
-        "/facility/Aranos/settings",
+        "/d/1/team/edit",
+        "/d/1/settings",
     ):
         body = client.get(path).get_data(as_text=True)
         assert (
@@ -1149,14 +1183,14 @@ def test_initial_sheet_explains_bulk_entry_and_confirms_saved_members(
 ) -> None:
     assert _run(dsn, "add-facility", "Fresh") == 0
     client = _client_for(dsn)
-    instructions = client.get("/facility/Fresh/sheet").get_data(as_text=True)
+    instructions = client.get(f"{unit_path(dsn, 'Fresh')}/sheet").get_data(as_text=True)
     assert "Enter your whole team before saving" in instructions
     assert "tap Add staff once" in instructions
     assert 'class="sheet-scroll"' in instructions
     assert "Enter full name" in instructions
 
     resp = client.post(
-        "/facility/Fresh/sheet",
+        f"{unit_path(dsn, 'Fresh')}/sheet",
         data={
             "name-0": "Another RN",
             "rank-0": "RN",
@@ -1175,7 +1209,7 @@ def test_empty_initial_team_submit_explains_what_to_enter(dsn: str) -> None:
     assert _run(dsn, "add-facility", "Fresh") == 0
     client = _client_for(dsn)
     resp = client.post(
-        "/facility/Fresh/sheet",
+        f"{unit_path(dsn, 'Fresh')}/sheet",
         data={"name-0": "", "rank-0": ""},
     )
 
@@ -1189,7 +1223,7 @@ def test_empty_initial_team_submit_explains_what_to_enter(dsn: str) -> None:
 def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     client: FlaskClient,
 ) -> None:
-    base = "/facility/Aranos/team/edit"
+    base = "/d/1/team/edit"
     data = {
         "phase": "review",
         "edit-original-0": "SRN1",
@@ -1263,7 +1297,7 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     assert "EN1" not in current_names
     assert "RN1 Renamed" in historical_names
     assert "EN1" in historical_names
-    sheet = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    sheet = client.get("/d/1/sheet").get_data(as_text=True)
     assert 'name="last_off:Late RN"' in sheet
 
 
@@ -1271,7 +1305,7 @@ def test_bulk_team_editor_rejects_duplicate_names_without_saving(
     client: FlaskClient,
 ) -> None:
     resp = client.post(
-        "/facility/Aranos/team/edit",
+        "/d/1/team/edit",
         data={
             "phase": "review",
             "edit-original-0": "SRN1",
@@ -1293,11 +1327,11 @@ def test_team_list_shows_no_gendered_title(client: FlaskClient) -> None:
     # "Midwife" is a female title (a male is an accoucheur), and we don't collect
     # gender yet — so the team list shows no gendered marker at all. The flag is
     # captured neutrally in the team editor only.
-    body = client.get("/facility/Aranos/team").get_data(as_text=True)
+    body = client.get("/d/1/team").get_data(as_text=True)
     assert "Midwife" not in body
     assert "🤱" not in body
     # The neutral data-entry wording still lives on the editor.
-    edit = client.get("/facility/Aranos/team/edit").get_data(as_text=True)
+    edit = client.get("/d/1/team/edit").get_data(as_text=True)
     assert "Practises midwifery" in edit
 
 
@@ -1314,9 +1348,9 @@ def test_a_brand_new_facility_goes_straight_to_the_register(dsn: str) -> None:
     app = create_app(dsn)
     app.config["CSRF_PROTECT"] = False
     app.config["LOGIN_DISABLED"] = True
-    resp = app.test_client().get("/facility/Fresh")
+    resp = app.test_client().get(f"{facility_path(dsn, 'Fresh')}")
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/Fresh/sheet")
+    assert resp.headers["Location"].endswith(f"{unit_path(dsn, 'Fresh')}/sheet")
 
 
 # --- W4: PWA (installable to a phone home screen) -------------------------
@@ -1484,7 +1518,9 @@ def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:
         headers={"Origin": "http://evil.example"},
     )
     assert resp.status_code == 403
-    assert client.get("/facility/Evil").status_code == 404  # not created
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    with pytest.raises(KeyError):
+        store.load_facility_by_name(conn, OWNER, "Evil")  # not created
 
 
 def test_same_origin_write_is_allowed(client: FlaskClient) -> None:
@@ -1548,7 +1584,10 @@ def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None
     )
     assert resp.status_code != 500
     assert (  # created cleanly (a teamless facility opens on the register)
-        client.get("/facility/SplatTest", follow_redirects=True).status_code == 200
+        client.get(
+            f"{facility_path(client, 'SplatTest')}", follow_redirects=True
+        ).status_code
+        == 200
     )
 
 
@@ -1639,14 +1678,18 @@ def test_settings_get_shows_the_team_fact(dsn: str) -> None:
     # 2026-07-14 standard-week ruling: settings is read-only now — a plain
     # team-facts card (design §6), no editable coverage numbers.
     _seed_teamed_facility(dsn, "Fresh")
-    body = _client_for(dsn).get("/facility/Fresh/settings").get_data(as_text=True)
+    body = (
+        _client_for(dsn)
+        .get(f"{unit_path(dsn, 'Fresh')}/settings")
+        .get_data(as_text=True)
+    )
     assert "staffs about" in body  # settings.team_fact copy
 
 
 def test_settings_post_is_not_allowed(dsn: str) -> None:
     # There is nothing left to edit here — POST is no longer a route method.
     _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).post("/facility/Fresh/settings", data={})
+    resp = _client_for(dsn).post(f"{unit_path(dsn, 'Fresh')}/settings", data={})
     assert resp.status_code == 405
 
 
@@ -1657,11 +1700,11 @@ def test_settings_toggle_flips_short_staffed(client: FlaskClient) -> None:
     """The card is on the settings page (never a default, never a per-week
     button — rulings D2/D3), and POSTing it flips the standing declaration,
     persists it, and shows the verbatim ON/OFF state + flash copy."""
-    page = client.get("/facility/Aranos/settings")
+    page = client.get("/d/1/settings")
     assert b"short-staffed" in page.data.lower()
 
     resp = client.post(
-        "/facility/Aranos/settings/short-staffed",
+        "/d/1/settings/short-staffed",
         data={"enabled": "1"},
         follow_redirects=True,
     )
@@ -1674,7 +1717,7 @@ def test_settings_toggle_flips_short_staffed(client: FlaskClient) -> None:
     assert store.load_facility_by_name(conn, OWNER, "Aranos").short_staffed is True
 
     resp2 = client.post(
-        "/facility/Aranos/settings/short-staffed",
+        "/d/1/settings/short-staffed",
         data={"enabled": "0"},
         follow_redirects=True,
     )
@@ -1692,10 +1735,13 @@ def test_short_staffed_toggle_works_on_the_departmental_url(
     every other unit-scoped mutation."""
     _make_departmental(client, "KH", "ICU")
     resp = client.post(
-        "/facility/KH/d/ICU/settings/short-staffed", data={"enabled": "1"}
+        f"{unit_path(client, 'KH', 'ICU')}/settings/short-staffed",
+        data={"enabled": "1"},
     )
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/settings")
+    assert resp.headers["Location"].endswith(
+        f"{unit_path(client, 'KH', 'ICU')}/settings"
+    )
 
     conn = store.connect(client.application.config["DATABASE_URL"])
     assert store.load_facility_by_name(conn, OWNER, "KH").short_staffed is True
@@ -1711,9 +1757,9 @@ def test_short_staffed_toggle_is_owner_scoped(client: FlaskClient) -> None:
         "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
         (other,),
     )
-    store.save_combined_facility(conn, other, "Theirs", [])
+    _facility_id, dept_id = store.save_combined_facility(conn, other, "Theirs", [])
 
-    resp = client.post("/facility/Theirs/settings/short-staffed", data={"enabled": "1"})
+    resp = client.post(f"/d/{dept_id}/settings/short-staffed", data={"enabled": "1"})
     assert resp.status_code == 404
     assert store.load_facility_by_name(conn, other, "Theirs").short_staffed is False
 
@@ -1726,12 +1772,12 @@ def test_short_staffed_nudge_appears_only_for_teams_that_need_it(
     the legal floor; never a banner, never shown to a healthily-staffed ward."""
     nudge_snippet = i18n._CATALOG["short_staffed.nudge"]["en"][:30]
 
-    aranos = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    aranos = client.get("/d/1/settings").get_data(as_text=True)
     assert nudge_snippet not in aranos  # fixture team: 6 floor nurses, 2 RNs
 
     dsn = client.application.config["DATABASE_URL"]
     _seed_teamed_facility(dsn, "Fresh")  # 2 nurses, 1 RN — below the legal floor
-    small = client.get("/facility/Fresh/settings").get_data(as_text=True)
+    small = client.get(f"{unit_path(client, 'Fresh')}/settings").get_data(as_text=True)
     assert nudge_snippet in small
 
 
@@ -1746,7 +1792,11 @@ def test_nudge_disappears_once_short_staffed_mode_is_already_on(
     facility = store.load_facility_by_name(conn, OWNER, "Fresh")
     store.set_short_staffed(conn, facility.id, True)
 
-    body = _client_for(dsn).get("/facility/Fresh/settings").get_data(as_text=True)
+    body = (
+        _client_for(dsn)
+        .get(f"{unit_path(client, 'Fresh')}/settings")
+        .get_data(as_text=True)
+    )
     nudge_snippet = i18n._CATALOG["short_staffed.nudge"]["en"][:30]
     assert nudge_snippet not in body
 
@@ -1782,7 +1832,9 @@ def test_refusal_hints_short_staffed_mode_for_undeclared_h4(
     # Undeclared 4-nurse/1-RN team: precheck's team_too_small trips first
     # (failing_constraint H4) — the exact moment the hint should appear.
     _add_tiny_team(db, "Tiny")
-    resp = client.post("/facility/Tiny/sheet/generate", data={"week": _SUNDAY})
+    resp = client.post(
+        f"{unit_path(db, 'Tiny')}/sheet/generate", data={"week": _SUNDAY}
+    )
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
     assert "short-staffed mode" in page_text.lower()
@@ -1800,7 +1852,9 @@ def test_refusal_shows_no_hint_when_already_declared(
     assert _run(db, "add-nurse", "Bare", "EN1", "--rank", "EN") == 0
     _declare_short_staffed(db, "Bare")
 
-    resp = client.post("/facility/Bare/sheet/generate", data={"week": _SUNDAY})
+    resp = client.post(
+        f"{unit_path(db, 'Bare')}/sheet/generate", data={"week": _SUNDAY}
+    )
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
     assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
@@ -1817,7 +1871,9 @@ def test_refusal_shows_no_hint_for_undeclared_zero_rn_team(
     for name in ("EN1", "EN2", "EN3", "EN4"):
         assert _run(db, "add-nurse", "AllEN", name, "--rank", "EN") == 0
 
-    resp = client.post("/facility/AllEN/sheet/generate", data={"week": _SUNDAY})
+    resp = client.post(
+        f"{unit_path(db, 'AllEN')}/sheet/generate", data={"week": _SUNDAY}
+    )
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
     assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
@@ -1833,7 +1889,9 @@ def test_declared_roster_page_shows_the_block_marks(
     _declare_short_staffed(db, "Thin")
 
     resp = client.post(
-        "/facility/Thin/sheet/generate", data={"week": _SUNDAY}, follow_redirects=True
+        f"{unit_path(db, 'Thin')}/sheet/generate",
+        data={"week": _SUNDAY},
+        follow_redirects=True,
     )
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
@@ -1889,7 +1947,7 @@ def test_delete_info_explains_and_links_to_deletion(dsn: str) -> None:
 
 def test_footer_links_privacy_and_terms_everywhere(client: FlaskClient) -> None:
     """Every standard page footer links the Privacy Policy and Terms (§6/§14)."""
-    body = client.get("/facility/Aranos/settings").get_data(as_text=True)
+    body = client.get("/d/1/settings").get_data(as_text=True)
     assert 'href="/privacy"' in body and 'href="/terms"' in body
 
 
@@ -1963,7 +2021,7 @@ def test_delete_post_requires_a_csrf_token(dsn: str) -> None:
 
 def test_facility_delete_confirm_page_renders(client: FlaskClient) -> None:
     """The confirm page warns, names the facility, and asks it be typed back."""
-    body = client.get("/facility/Aranos/delete").get_data(as_text=True)
+    body = client.get("/f/1/delete").get_data(as_text=True)
     assert "cannot be undone" in body.lower()
     assert 'name="confirm_name"' in body
     assert "Aranos" in body  # the name to type is shown to copy
@@ -1971,18 +2029,18 @@ def test_facility_delete_confirm_page_renders(client: FlaskClient) -> None:
 
 def test_facility_delete_removes_it_and_redirects(client: FlaskClient) -> None:
     """Typing the facility's name deletes it, then returns to the facilities list."""
-    resp = client.post("/facility/Aranos/delete", data={"confirm_name": "Aranos"})
+    resp = client.post("/f/1/delete", data={"confirm_name": "Aranos"})
     assert resp.status_code == 302
     assert resp.headers["Location"] in ("/", "http://localhost/")
     # It's gone: its pages 404 and it no longer appears on the home list.
-    assert client.get("/facility/Aranos").status_code == 404
+    assert client.get("/f/1").status_code == 404
     assert b"Aranos" not in client.get("/").data
 
 
 def test_facility_delete_shows_success_flash(client: FlaskClient) -> None:
     """Following the redirect renders the flashed confirmation (visible feedback)."""
     resp = client.post(
-        "/facility/Aranos/delete",
+        "/f/1/delete",
         data={"confirm_name": "Aranos"},
         follow_redirects=True,
     )
@@ -1992,16 +2050,16 @@ def test_facility_delete_shows_success_flash(client: FlaskClient) -> None:
 
 def test_facility_delete_rejects_a_wrong_name(client: FlaskClient) -> None:
     """A confirmation that doesn't match the facility name deletes nothing."""
-    resp = client.post("/facility/Aranos/delete", data={"confirm_name": "Wrong"})
+    resp = client.post("/f/1/delete", data={"confirm_name": "Wrong"})
     assert resp.status_code == 200  # the confirm page is re-shown, with an error
     assert "match" in resp.get_data(as_text=True).lower()
     # The facility is untouched.
-    assert client.get("/facility/Aranos/sheet").status_code == 200
+    assert client.get("/d/1/sheet").status_code == 200
 
 
 def test_facility_delete_is_walled_for_anonymous_users(dsn: str) -> None:
     """Without a session the destructive route bounces to login — never reachable."""
-    resp = _public_client(dsn).get("/facility/Aranos/delete")
+    resp = _public_client(dsn).get("/f/1/delete")
     assert resp.status_code == 302
     assert "/login" in resp.headers["Location"]
 
@@ -2011,8 +2069,8 @@ def test_settings_links_to_facility_delete_not_account_actions(
 ) -> None:
     """Facility Settings holds the facility danger zone; account-wide data rights
     have moved off it onto the Account page."""
-    body = client.get("/facility/Aranos/settings").get_data(as_text=True)
-    assert 'href="/facility/Aranos/delete"' in body  # the danger zone is here
+    body = client.get("/d/1/settings").get_data(as_text=True)
+    assert 'href="/f/1/delete"' in body  # the danger zone is here
     assert "/account/export" not in body  # moved to the Account page
     assert 'href="/account/delete"' not in body  # (the account-wide delete)
 
@@ -2034,7 +2092,7 @@ def test_account_page_is_walled_for_anonymous_users(dsn: str) -> None:
 
 def test_topbar_links_to_account_when_signed_in(client: FlaskClient) -> None:
     """A signed-in page shows the Account link in the top bar (the 'menu')."""
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
     assert 'href="/account"' in body
 
 
@@ -2049,32 +2107,32 @@ def test_public_landing_has_no_account_link(dsn: str) -> None:
 
 def test_week_delete_confirm_then_post_then_redo(client: FlaskClient) -> None:
     """The full redo loop: confirm page → delete → week gone → regenerate."""
-    confirm = client.get(f"/facility/Aranos/week/{_SUNDAY}/delete")
+    confirm = client.get(f"/d/1/week/{_SUNDAY}/delete")
     assert confirm.status_code == 200
     body = confirm.get_data(as_text=True)
     assert "cannot be undone" in body  # the warning is on the page
     assert "carry-over" in body  # and the seam consequence is explained
 
-    resp = client.post(f"/facility/Aranos/week/{_SUNDAY}/delete")
+    resp = client.post(f"/d/1/week/{_SUNDAY}/delete")
     assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/Aranos/sheet")
+    assert resp.headers["Location"].endswith("/d/1/sheet")
 
     # The week is gone…
     assert _saved_weeks(client) == []
     # …and can be generated again into the same slot.
-    redo = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+    redo = client.post("/d/1/sheet/generate", data={"week": _SUNDAY})
     assert redo.status_code == 302
-    assert f"/facility/Aranos/sheet?week={_SUNDAY}" in redo.headers["Location"]
+    assert f"/d/1/sheet?week={_SUNDAY}" in redo.headers["Location"]
 
 
 def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Aranos/week/2030-01-06/delete").status_code == 404
-    assert client.post("/facility/Aranos/week/2030-01-06/delete").status_code == 404
+    assert client.get("/d/1/week/2030-01-06/delete").status_code == 404
+    assert client.post("/d/1/week/2030-01-06/delete").status_code == 404
 
 
 def test_a_stored_week_on_the_sheet_offers_its_delete(client: FlaskClient) -> None:
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
-    assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert f"/d/1/week/{_SUNDAY}/delete" in body
 
 
 # --- bulk-deleting saved weeks (selection mode, spec 2026-07-16) ------------
@@ -2087,8 +2145,7 @@ def test_weeks_delete_confirm_lists_only_existing_selected_weeks(
     never saved is dropped, not an error (it may have raced away)."""
     _save_extra_week(db, _SUNDAY2)
     resp = client.get(
-        "/facility/Aranos/weeks/delete"
-        f"?weeks={_SUNDAY}&weeks={_SUNDAY2}&weeks=2030-01-05"
+        "/d/1/weeks/delete" f"?weeks={_SUNDAY}&weeks={_SUNDAY2}&weeks=2030-01-05"
     )
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
@@ -2109,24 +2166,22 @@ def test_weeks_delete_confirm_lists_newest_first(client: FlaskClient, db: str) -
     first, so the confirm page's order must match, not the ascending order
     the delete itself happens to return."""
     _save_extra_week(db, _SUNDAY2)
-    body = client.get(
-        f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}&weeks={_SUNDAY2}"
-    ).get_data(as_text=True)
+    body = client.get(f"/d/1/weeks/delete?weeks={_SUNDAY}&weeks={_SUNDAY2}").get_data(
+        as_text=True
+    )
     assert body.index("Sun 07 Jun 2026") < body.index("Sun 31 May 2026")
 
 
 def test_weeks_delete_confirm_single_week_uses_singular_copy(
     client: FlaskClient,
 ) -> None:
-    body = client.get(f"/facility/Aranos/weeks/delete?weeks={_SUNDAY}").get_data(
-        as_text=True
-    )
+    body = client.get(f"/d/1/weeks/delete?weeks={_SUNDAY}").get_data(as_text=True)
     assert "Delete 1 week" in body
     assert "Delete 1 weeks" not in body
 
 
 def test_weeks_delete_confirm_malformed_date_is_404(client: FlaskClient) -> None:
-    resp = client.get("/facility/Aranos/weeks/delete?weeks=not-a-date")
+    resp = client.get("/d/1/weeks/delete?weeks=not-a-date")
     assert resp.status_code == 404
 
 
@@ -2135,13 +2190,13 @@ def test_weeks_delete_confirm_empty_selection_bounces_back(
 ) -> None:
     """Nothing selected (or everything already gone) returns to selection
     mode with a flash — never an error page or an empty confirm."""
-    resp = client.get("/facility/Aranos/weeks/delete")
+    resp = client.get("/d/1/weeks/delete")
     assert resp.status_code == 302
-    assert "/facility/Aranos/weeks?select=1" in resp.headers["Location"]
+    assert "/d/1/weeks?select=1" in resp.headers["Location"]
 
 
 def test_weeks_delete_unknown_facility_is_404(client: FlaskClient) -> None:
-    resp = client.get(f"/facility/Nope/weeks/delete?weeks={_SUNDAY}")
+    resp = client.get(f"/d/999999/weeks/delete?weeks={_SUNDAY}")
     assert resp.status_code == 404
 
 
@@ -2154,7 +2209,7 @@ def test_weeks_bulk_delete_post_deletes_from_the_earliest_pick_onward(
     _save_extra_week(db, _SUNDAY3)
 
     resp = client.post(
-        "/facility/Aranos/weeks/delete",
+        "/d/1/weeks/delete",
         data={"weeks": [_SUNDAY2]},
         follow_redirects=True,
     )
@@ -2172,7 +2227,7 @@ def test_weeks_bulk_delete_never_leaves_a_later_week_behind(
     _save_extra_week(db, _SUNDAY2)
     _save_extra_week(db, _SUNDAY3)
 
-    client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY, _SUNDAY3]})
+    client.post("/d/1/weeks/delete", data={"weeks": [_SUNDAY, _SUNDAY3]})
 
     assert _saved_weeks(client) == []
 
@@ -2183,9 +2238,7 @@ def test_weeks_delete_confirm_marks_the_later_weeks_it_adds(
     _save_extra_week(db, _SUNDAY2)
     _save_extra_week(db, _SUNDAY3)
 
-    body = client.get(f"/facility/Aranos/weeks/delete?weeks={_SUNDAY2}").get_data(
-        as_text=True
-    )
+    body = client.get(f"/d/1/weeks/delete?weeks={_SUNDAY2}").get_data(as_text=True)
 
     assert "Sun 07 Jun 2026" in body and "Sun 14 Jun 2026" in body
     assert "Sun 31 May 2026" not in body
@@ -2200,13 +2253,11 @@ def test_week_delete_confirm_lists_the_later_weeks_that_go_too(
     _save_extra_week(db, _SUNDAY2)
     _save_extra_week(db, _SUNDAY3)
 
-    body = client.get(f"/facility/Aranos/week/{_SUNDAY2}/delete").get_data(as_text=True)
+    body = client.get(f"/d/1/week/{_SUNDAY2}/delete").get_data(as_text=True)
     assert "These later weeks will be deleted too" in body
     assert "Sun 14 Jun 2026" in body
 
-    resp = client.post(
-        f"/facility/Aranos/week/{_SUNDAY2}/delete", follow_redirects=True
-    )
+    resp = client.post(f"/d/1/week/{_SUNDAY2}/delete", follow_redirects=True)
     assert "2 weeks deleted" in resp.get_data(as_text=True)
     assert _saved_weeks(client) == [_SUNDAY]
 
@@ -2214,7 +2265,7 @@ def test_week_delete_confirm_lists_the_later_weeks_that_go_too(
 def test_week_delete_confirm_for_the_latest_week_lists_nothing_else(
     client: FlaskClient,
 ) -> None:
-    body = client.get(f"/facility/Aranos/week/{_SUNDAY}/delete").get_data(as_text=True)
+    body = client.get(f"/d/1/week/{_SUNDAY}/delete").get_data(as_text=True)
     assert "These later weeks will be deleted too" not in body
 
 
@@ -2222,7 +2273,7 @@ def test_weeks_bulk_delete_post_single_week_uses_singular_flash(
     client: FlaskClient,
 ) -> None:
     resp = client.post(
-        "/facility/Aranos/weeks/delete",
+        "/d/1/weeks/delete",
         data={"weeks": [_SUNDAY]},
         follow_redirects=True,
     )
@@ -2233,11 +2284,11 @@ def test_weeks_bulk_delete_post_stale_selection_is_graceful(
     client: FlaskClient,
 ) -> None:
     """A double submit (weeks already gone) flashes, never errors (spec)."""
-    first = client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]})
+    first = client.post("/d/1/weeks/delete", data={"weeks": [_SUNDAY]})
     assert first.status_code == 302
 
     resp = client.post(
-        "/facility/Aranos/weeks/delete",
+        "/d/1/weeks/delete",
         data={"weeks": [_SUNDAY]},
         follow_redirects=True,
     )
@@ -2263,7 +2314,7 @@ def test_weeks_bulk_delete_audits_each_deleted_week(client: FlaskClient) -> None
     handler = _Capture()
     logging_config.logger.addHandler(handler)
     try:
-        resp = client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]})
+        resp = client.post("/d/1/weeks/delete", data={"weeks": [_SUNDAY]})
     finally:
         logging_config.logger.removeHandler(handler)
 
@@ -2276,30 +2327,28 @@ def test_weeks_bulk_delete_requires_a_csrf_token(db: str) -> None:
     """The app-wide CSRF guard covers the new POST (it is not exempt)."""
     app = create_app(db)
     app.config["LOGIN_DISABLED"] = True  # wall off; CSRF stays ON
-    resp = app.test_client().post(
-        "/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY]}
-    )
+    resp = app.test_client().post("/d/1/weeks/delete", data={"weeks": [_SUNDAY]})
     assert resp.status_code == 403
 
 
 def test_weeks_page_offers_select_and_keeps_links_in_normal_mode(
     client: FlaskClient,
 ) -> None:
-    body = client.get("/facility/Aranos/weeks").get_data(as_text=True)
+    body = client.get("/d/1/weeks").get_data(as_text=True)
     assert "weeks?select=1" in body  # the Select toggle
-    assert f'href="/facility/Aranos/sheet?week={_SUNDAY}"' in body  # cards still links
+    assert f'href="/d/1/sheet?week={_SUNDAY}"' in body  # cards still links
     assert 'type="checkbox"' not in body
 
 
 def test_weeks_selection_mode_swaps_links_for_checkboxes(
     client: FlaskClient,
 ) -> None:
-    body = client.get("/facility/Aranos/weeks?select=1").get_data(as_text=True)
+    body = client.get("/d/1/weeks?select=1").get_data(as_text=True)
     assert f'value="{_SUNDAY}"' in body
     assert 'type="checkbox"' in body
     assert "checked" not in body  # nothing preselected without &all=1
-    assert f'href="/facility/Aranos/sheet?week={_SUNDAY}"' not in body  # not links now
-    assert "/facility/Aranos/weeks/delete" in body  # the form target
+    assert f'href="/d/1/sheet?week={_SUNDAY}"' not in body  # not links now
+    assert "/d/1/weeks/delete" in body  # the form target
     assert "Select all" in body
     assert "Cancel" in body
 
@@ -2308,7 +2357,7 @@ def test_weeks_select_all_prechecks_every_box_and_offers_clear(
     client: FlaskClient, db: str
 ) -> None:
     _save_extra_week(db, _SUNDAY2)
-    body = client.get("/facility/Aranos/weeks?select=1&all=1").get_data(as_text=True)
+    body = client.get("/d/1/weeks?select=1&all=1").get_data(as_text=True)
     assert body.count("checked") == 2
     assert "Clear all" in body
     assert "Select all" not in body
@@ -2322,7 +2371,7 @@ def test_weeks_page_without_weeks_offers_no_select(client: FlaskClient) -> None:
         )
         == 0
     )
-    body = client.get("/facility/Empty/weeks").get_data(as_text=True)
+    body = client.get(f"{unit_path(client, 'Empty')}/weeks").get_data(as_text=True)
     assert "select=1" not in body
 
 
@@ -2337,7 +2386,9 @@ def test_weeks_page_select_mode_with_zero_weeks_shows_empty_state(
         )
         == 0
     )
-    body = client.get("/facility/Empty/weeks?select=1").get_data(as_text=True)
+    body = client.get(f"{unit_path(client, 'Empty')}/weeks?select=1").get_data(
+        as_text=True
+    )
     assert 'type="checkbox"' not in body
     assert "<form" not in body
     assert "No rosters saved yet." in body  # saved_weeks.empty copy
@@ -2349,7 +2400,7 @@ def test_weeks_delete_confirm_nested_departmental_route_responds(
     """The department-nested variant of the confirm route resolves and
     behaves the same as the flat facility route (spec 2026-07-16)."""
     _make_departmental(client, "KH", "ICU")
-    base = "/facility/KH/d/ICU"
+    base = f"{unit_path(client, 'KH', 'ICU')}"
     _post_team(client, base, _TEAM)
     gen = client.post(base + "/sheet/generate", data={"week": _SUNDAY})
     assert gen.status_code == 302
@@ -2363,16 +2414,16 @@ def test_weeks_delete_confirm_nested_departmental_route_responds(
 
 
 def test_team_page_offers_select_when_there_is_a_team(client: FlaskClient) -> None:
-    body = client.get("/facility/Aranos/team").get_data(as_text=True)
+    body = client.get("/d/1/team").get_data(as_text=True)
     assert "team?select=1" in body
 
 
 def test_team_select_mode_renders_checkboxes_and_form(client: FlaskClient) -> None:
     """Selection mode swaps the edit links for checkboxes, as the weeks page
     does — server-rendered, so it works with no JavaScript (checklist §11)."""
-    body = client.get("/facility/Aranos/team?select=1").get_data(as_text=True)
+    body = client.get("/d/1/team?select=1").get_data(as_text=True)
     assert body.count('type="checkbox"') == 7  # the seeded team
-    assert "/facility/Aranos/team/delete" in body  # the form target
+    assert "/d/1/team/delete" in body  # the form target
     assert "Select all" in body
     assert "Cancel" in body
 
@@ -2380,7 +2431,7 @@ def test_team_select_mode_renders_checkboxes_and_form(client: FlaskClient) -> No
 def test_team_select_all_prechecks_every_box_and_offers_clear(
     client: FlaskClient,
 ) -> None:
-    body = client.get("/facility/Aranos/team?select=1&all=1").get_data(as_text=True)
+    body = client.get("/d/1/team?select=1&all=1").get_data(as_text=True)
     assert body.count("checked") == 7
     assert "Clear all" in body
     assert "Select all" not in body
@@ -2389,7 +2440,7 @@ def test_team_select_all_prechecks_every_box_and_offers_clear(
 def test_team_page_without_team_offers_no_select(client: FlaskClient) -> None:
     """An empty team has nothing to select — the toggle would be noise."""
     assert _run(client.application.config["DATABASE_URL"], "add-facility", "Empty") == 0
-    body = client.get("/facility/Empty/team").get_data(as_text=True)
+    body = client.get(f"{unit_path(client, 'Empty')}/team").get_data(as_text=True)
     assert "select=1" not in body
 
 
@@ -2399,7 +2450,9 @@ def test_team_select_mode_with_zero_nurses_shows_empty_state(
     """``?select=1`` forced on an empty team renders the empty state, not a
     selection form with nothing to select."""
     assert _run(client.application.config["DATABASE_URL"], "add-facility", "Empty") == 0
-    body = client.get("/facility/Empty/team?select=1").get_data(as_text=True)
+    body = client.get(f"{unit_path(client, 'Empty')}/team?select=1").get_data(
+        as_text=True
+    )
     assert 'type="checkbox"' not in body
 
 
@@ -2407,7 +2460,7 @@ def test_team_delete_confirm_lists_only_nurses_still_on_the_team(
     client: FlaskClient,
 ) -> None:
     """A name that raced away is dropped, not an error."""
-    resp = client.get("/facility/Aranos/team/delete?nurses=RN1&nurses=EN1&nurses=Ghost")
+    resp = client.get("/d/1/team/delete?nurses=RN1&nurses=EN1&nurses=Ghost")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert "RN1" in body
@@ -2421,7 +2474,7 @@ def test_team_delete_confirm_lists_only_nurses_still_on_the_team(
 def test_team_delete_confirm_single_nurse_uses_singular_copy(
     client: FlaskClient,
 ) -> None:
-    body = client.get("/facility/Aranos/team/delete?nurses=RN1").get_data(as_text=True)
+    body = client.get("/d/1/team/delete?nurses=RN1").get_data(as_text=True)
     assert "Remove 1 person" in body
     assert "Remove 1 people" not in body
 
@@ -2431,7 +2484,7 @@ def test_team_delete_confirm_warns_about_the_carry_over_reset(
 ) -> None:
     """Remove + re-add resets the consecutive-days streak the seam check needs
     (the reason store.rename_nurse exists) — she must be told before, not after."""
-    body = client.get("/facility/Aranos/team/delete?nurses=RN1").get_data(as_text=True)
+    body = client.get("/d/1/team/delete?nurses=RN1").get_data(as_text=True)
     assert "carry-over" in body
     assert "cannot be undone" in body
     # The precise claim matters: once weeks are stored the streak is recovered
@@ -2447,16 +2500,14 @@ def test_team_delete_confirm_warns_when_no_registered_nurse_would_remain(
     """Removing every RN leaves a team the engine must refuse (spec H3's hard
     remnant: at least one RN on the team, checked at precheck). Say so here,
     not at generate time. The SRN does not count — she sits outside the floor."""
-    body = client.get("/facility/Aranos/team/delete?nurses=RN1&nurses=RN2").get_data(
-        as_text=True
-    )
+    body = client.get("/d/1/team/delete?nurses=RN1&nurses=RN2").get_data(as_text=True)
     assert "Registered Nurse" in body
 
 
 def test_team_delete_confirm_no_rn_warning_absent_when_an_rn_survives(
     client: FlaskClient,
 ) -> None:
-    body = client.get("/facility/Aranos/team/delete?nurses=RN1").get_data(as_text=True)
+    body = client.get("/d/1/team/delete?nurses=RN1").get_data(as_text=True)
     assert "Registered Nurse" not in body
 
 
@@ -2465,13 +2516,13 @@ def test_team_delete_confirm_empty_selection_bounces_back(
 ) -> None:
     """Nothing selected returns to selection mode with a flash — never an
     error page or an empty confirm."""
-    resp = client.get("/facility/Aranos/team/delete")
+    resp = client.get("/d/1/team/delete")
     assert resp.status_code == 302
-    assert "/facility/Aranos/team?select=1" in resp.headers["Location"]
+    assert "/d/1/team?select=1" in resp.headers["Location"]
 
 
 def test_team_delete_unknown_facility_is_404(client: FlaskClient) -> None:
-    resp = client.get("/facility/Nope/team/delete?nurses=RN1")
+    resp = client.get("/d/999999/team/delete?nurses=RN1")
     assert resp.status_code == 404
 
 
@@ -2480,14 +2531,14 @@ def test_team_bulk_delete_post_removes_selected_and_flashes_count(
 ) -> None:
     """The full round trip: two of seven go, the rest of the team survives."""
     resp = client.post(
-        "/facility/Aranos/team/delete",
+        "/d/1/team/delete",
         data={"nurses": ["EN1", "EN4"]},
         follow_redirects=True,
     )
 
     assert resp.status_code == 200
     assert "2 people removed" in resp.get_data(as_text=True)
-    body = client.get("/facility/Aranos/team").get_data(as_text=True)
+    body = client.get("/d/1/team").get_data(as_text=True)
     assert "EN1" not in body
     assert "EN4" not in body
     assert "EN2" in body
@@ -2497,7 +2548,7 @@ def test_team_bulk_delete_post_single_nurse_uses_singular_flash(
     client: FlaskClient,
 ) -> None:
     resp = client.post(
-        "/facility/Aranos/team/delete",
+        "/d/1/team/delete",
         data={"nurses": ["EN1"]},
         follow_redirects=True,
     )
@@ -2507,7 +2558,7 @@ def test_team_bulk_delete_post_single_nurse_uses_singular_flash(
 def test_team_bulk_delete_post_with_nothing_selected_bounces_back(
     client: FlaskClient,
 ) -> None:
-    resp = client.post("/facility/Aranos/team/delete", data={})
+    resp = client.post("/d/1/team/delete", data={})
     assert resp.status_code == 302
 
 
@@ -2515,9 +2566,9 @@ def test_team_bulk_delete_leaves_past_rosters_intact(client: FlaskClient) -> Non
     """Roster rows are name snapshots with no FK to the team — a removed
     nurse must not erase the week she actually worked, and the stored week
     still shows her row."""
-    client.post("/facility/Aranos/team/delete", data={"nurses": ["RN1"]})
+    client.post("/d/1/team/delete", data={"nurses": ["RN1"]})
     assert _saved_weeks(client) == [_SUNDAY]
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert 'data-row="RN1"' in body
 
 
@@ -2526,7 +2577,7 @@ def test_team_delete_confirm_nested_departmental_route_responds(
 ) -> None:
     """The department-nested variant of the confirm route resolves the same."""
     _make_departmental(client, "KH", "ICU")
-    base = "/facility/KH/d/ICU"
+    base = f"{unit_path(client, 'KH', 'ICU')}"
     _post_team(client, base, _TEAM)
 
     resp = client.get(f"{base}/team/delete?nurses=RN1")
@@ -2570,7 +2621,7 @@ def test_generate_logs_the_solve_stats(
     handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
-        client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+        client.post("/d/1/sheet/generate", data={"week": _SUNDAY})
     finally:
         logging_config.logger.removeHandler(handler)
 
@@ -2604,7 +2655,7 @@ def test_generate_logs_a_refused_week(
     handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
-        resp = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+        resp = client.post("/d/1/sheet/generate", data={"week": _SUNDAY})
     finally:
         logging_config.logger.removeHandler(handler)
 
@@ -2634,7 +2685,7 @@ def test_generate_logs_a_solver_timeout(
     handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
-        resp = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+        resp = client.post("/d/1/sheet/generate", data={"week": _SUNDAY})
     finally:
         logging_config.logger.removeHandler(handler)
 

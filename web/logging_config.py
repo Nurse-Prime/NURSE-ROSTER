@@ -14,11 +14,9 @@ name, an account email, a password, a token, or a session cookie (§8). Personal
 data in logs is the classic privacy leak; keeping names out by construction means
 a log dump is not a data breach.
 
-The allow-list below is most of that guarantee, but not all of it: one route
-carries a nurse's *name* inside the URL, so ``path`` — a legitimately allowed
-field — would smuggle one through. :func:`redact_path` closes that hole before
-the value reaches a record. A field is only safe if its *contents* are, not just
-its name.
+The allow-list below is most of that guarantee; the rest is that URLs carry
+only ids (decision 018), so ``path`` — a legitimately allowed field — never
+holds a name. A field is only safe if its *contents* are, not just its name.
 
 Two log channels share this format:
 
@@ -36,7 +34,6 @@ through this formatter — only the named fields below are ever serialised.
 
 import json
 import logging
-import re
 import sys
 import uuid
 from typing import Any
@@ -77,31 +74,6 @@ _ALLOWED_EXTRA_FIELDS = frozenset(
 
 # Attributes present on every LogRecord by default; never treated as "extra".
 _STANDARD_RECORD_ATTRS = frozenset(vars(logging.makeLogRecord({})).keys())
-
-# One route identifies a nurse by NAME in the URL — ``/facility/<f>/team/<nurse>/edit``
-# (and its ``/d/<department>/`` variant). Without this the allow-list above is
-# defeated by its own ``path`` field: renaming or removing a nurse would write her
-# name to the log, which is exactly the identity this module promises never to
-# record. Matches the segment after ``/team/`` unless it is the literal ``add``,
-# the only non-name action at that position — so a future ``/team/<nurse>/…``
-# route is covered the day it is added rather than leaking until someone notices.
-_NURSE_PATH_SEGMENT = re.compile(r"(/team/)(?!add(?:/|$))[^/]+")
-
-# What a redacted nurse segment becomes. Keeps the path's shape (so routes stay
-# groupable in a log search) while dropping the identity.
-_REDACTED = "-"
-
-
-def redact_path(path: str) -> str:
-    """Replace a nurse's name in a URL path with a placeholder (§8).
-
-    The single source of truth for that rule. Applied to every path *before* it
-    reaches a log record — not at render time — so the name is never on the
-    record at all, and cannot escape through a second handler, a Sentry
-    breadcrumb, or anything else attached to this logger later. Accepts a full
-    URL as readily as a path, so the Sentry scrubber can reuse it.
-    """
-    return _NURSE_PATH_SEGMENT.sub(rf"\1{_REDACTED}", path)
 
 
 class JsonFormatter(logging.Formatter):
@@ -180,8 +152,8 @@ def log_request(
 
     ``owner_id`` is the account UUID when known (an identifier, never an email).
     The path carries no query string — query parameters can hold user input we do
-    not want in logs — and is redacted here rather than at the call site, so no
-    caller can forget and no nurse's name ever lands on the record.
+    not want in logs. Paths themselves carry only ids (decision 018), never a
+    nurse's or a facility's name, which is what keeps them loggable at all.
     ``request_id`` ties this line to any error traceback logged for the same
     request.
     """
@@ -191,7 +163,7 @@ def log_request(
             "event": "request",
             "request_id": request_id,
             "method": method,
-            "path": redact_path(path),
+            "path": path,
             "status": status,
             "duration_ms": round(duration_ms, 1),
             "owner_id": str(owner_id) if owner_id is not None else None,

@@ -60,7 +60,7 @@
       {% else %}
         <h2>{{ t('facility_delete.title') }}</h2>
         <p class="muted">{{ t('facility_delete.note') }}</p>
-        <a class="btn danger" href="{{ url_for('pages.facility_delete', **facility.url_kwargs) }}">
+        <a class="btn danger" href="{{ url_for('pages.facility_delete', facility_id=facility.parent.id) }}">
           {{ t('facility_delete.action') }}
         </a>
       {% endif %}

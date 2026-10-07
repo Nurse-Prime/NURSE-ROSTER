@@ -66,13 +66,11 @@ class ResolvedUnit:
     """A roster unit (department) resolved together with its parent facility.
 
     Handlers work with this instead of a bare :class:`store.StoredDepartment` so
-    they can build correct links without branching on facility kind:
-    ``.url_kwargs`` yields the flat ``{"name": …}`` for a combined facility and the
-    nested ``{"name": …, "department": …}`` for a departmental one. The roster-unit
-    fields templates already use (``id``/``name``/``nurses``) delegate to
-    the department, so existing templates keep working unchanged — only their
-    ``url_for`` calls switch to ``**facility.url_kwargs``. ``.parent`` exposes the
-    building itself, whose id is the one :func:`store.delete_facility` needs.
+    they can build correct links and name the unit without a second lookup:
+    ``.url_kwargs`` addresses the unit by its department id (decision 018), and
+    ``.parent`` exposes the building itself, whose id is the one
+    :func:`store.delete_facility` needs. The roster-unit fields templates use
+    (``id``/``name``/``nurses``) delegate to the department.
     """
 
     department: store.StoredDepartment
@@ -109,11 +107,13 @@ class ResolvedUnit:
         return self.parent.kind == store.FACILITY_KIND_DEPARTMENTAL
 
     @property
-    def url_kwargs(self) -> dict[str, str]:
-        """The ``url_for`` kwargs addressing this unit — flat or nested by kind."""
-        if self.is_departmental:
-            return {"name": self.parent.name, "department": self.department.name}
-        return {"name": self.parent.name}
+    def url_kwargs(self) -> dict[str, int]:
+        """The ``url_for`` kwargs addressing this unit: its department id.
+
+        Ids are addresses and names are data (decision 018): a rename never
+        moves a page, and two owners' same-named wards never collide.
+        """
+        return {"department_id": self.department.id}
 
     @property
     def full_name(self) -> str:
@@ -132,7 +132,7 @@ def _unit_url(endpoint: str, unit: ResolvedUnit, **values: str) -> str:
     """``url_for`` for a unit view, addressed flat or nested by the unit's kind.
 
     Templates unpack ``**facility.url_kwargs`` directly; Python handlers go through
-    here so the unpack is typed in one place — mypy cannot tell that a plain string
+    here so the unpack is typed in one place — mypy cannot tell that a plain
     ``dict`` unpacked into ``url_for`` never lands on its ``_external`` keyword, so
     the merged mapping is widened to ``dict[str, Any]`` here and nowhere else.
     """
@@ -162,13 +162,11 @@ def home() -> str:
             day_initials=[name[0] for name in i18n.day_names(g.lang)],
         )
     g.owner_id = owner
-    # The kind decides where a card opens: a clinic straight on its register, a
-    # hospital on its departments landing (one hop, no redirect in between).
     return render_template(
         "facilities.html",
         facilities=[
-            (name, kind == store.FACILITY_KIND_COMBINED)
-            for _fid, name, kind in store.list_facilities(get_connection(), owner)
+            (fid, name)
+            for fid, name, _kind in store.list_facilities(get_connection(), owner)
         ],
     )
 
@@ -283,29 +281,63 @@ def set_language(code: str) -> ResponseReturnValue:
     return response
 
 
-@bp.route("/facility/<name>")
-@bp.route("/facility/<name>/d/<department>")
-def facility(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/f/<int:facility_id>")
+def facility(facility_id: int) -> ResponseReturnValue:
     """A facility's front door.
 
-    At the flat ``/facility/<name>`` URL a **departmental** facility shows the
-    departments landing — the list of wards plus an "add department" action. A
-    roster unit (a combined facility, or one named ward at the nested URL) opens
-    straight on its register: the sheet is the hub (decision 005), and this URL
-    stays routed only so the home list and old bookmarks keep working.
+    A **departmental** facility shows the departments landing — the list of
+    wards plus an "add department" action. A **combined** facility (a clinic) is
+    its one roster unit and opens straight on its register: the sheet is the hub
+    (decision 005).
     """
-    if department is None:
-        facility_row = _load_facility_or_404(name)
-        if facility_row.kind == store.FACILITY_KIND_DEPARTMENTAL:
-            return render_template(
-                "facility_departments.html",
-                facility=facility_row,
-                departments=store.list_departments(get_connection(), facility_row.id),
-            )
+    conn = get_connection()
+    facility_row = _load_facility_or_404(facility_id)
+    if facility_row.kind == store.FACILITY_KIND_DEPARTMENTAL:
+        return render_template(
+            "facility_departments.html",
+            facility=facility_row,
+            departments=store.list_departments(conn, facility_row.id),
+        )
+    departments = store.list_departments(conn, facility_row.id)
+    if not departments:  # a combined facility always has its one department
+        abort(404, f"No department in facility {facility_row.name!r}.")
+    return redirect(url_for("pages.sheet", department_id=departments[0][0]))
 
-    return redirect(
-        _unit_url("pages.sheet", _resolve_department_or_404(name, department))
-    )
+
+@bp.route("/facility/<name>")
+@bp.route("/facility/<name>/<path:rest>")
+@bp.route("/facility/<name>/d/<department>")
+@bp.route("/facility/<name>/d/<department>/<path:rest>")
+def legacy_facility(
+    name: str, department: str | None = None, rest: str = ""
+) -> ResponseReturnValue:
+    """The name-keyed URLs of earlier releases, kept one release as redirects.
+
+    A bookmark or printed link from before decision 018 lands on the unit's
+    register (or a hospital's departments landing); the page it named within
+    the unit is not preserved. Owner-scoped like every lookup, so another
+    owner's same-named facility is a 404, never a redirect.
+    """
+    conn = get_connection()
+    try:
+        facility_row = store.load_facility_by_name(conn, _owner(), name)
+    except KeyError:
+        abort(404, f"No facility named {name!r}.")
+    departments = store.list_departments(conn, facility_row.id)
+    if department is None:
+        if facility_row.kind == store.FACILITY_KIND_DEPARTMENTAL:
+            return redirect(
+                url_for("pages.facility", facility_id=facility_row.id), code=301
+            )
+        if not departments:
+            abort(404, f"No department in facility {name!r}.")
+        return redirect(
+            url_for("pages.sheet", department_id=departments[0][0]), code=301
+        )
+    for dept_id, dept_name in departments:
+        if dept_name == department:
+            return redirect(url_for("pages.sheet", department_id=dept_id), code=301)
+    abort(404, f"No department named {department!r} in facility {name!r}.")
 
 
 # A starting ward's worth of empty name lines; sheet.js reveals more as they
@@ -396,9 +428,8 @@ def _team_changes_from_form(
     return updates, additions, removals
 
 
-@bp.route("/facility/<name>/sheet", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/sheet", methods=["GET", "POST"])
-def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/sheet", methods=["GET", "POST"])
+def sheet(department_id: int) -> ResponseReturnValue:
     """The register — one screen, four states (design 2026-08-20).
 
     Replaced the old facility -> add-nurse xN -> carry-over -> generate -> roster
@@ -409,7 +440,7 @@ def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
     POST is the single team submit: every name line at once, all-or-nothing.
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
 
     if request.method == "POST":
         lines = _team_lines_from_form(request.form)
@@ -456,9 +487,8 @@ def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
     return render_template("sheet.html", **_sheet_context(fac))
 
 
-@bp.route("/facility/<name>/sheet/carry-over", methods=["POST"])
-@bp.route("/facility/<name>/d/<department>/sheet/carry-over", methods=["POST"])
-def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/sheet/carry-over", methods=["POST"])
+def sheet_carry_over(department_id: int) -> ResponseReturnValue:
     """Store the tapped last-off answers from the card stack (spec §10 / H7).
 
     Answerable for any nurse the tool has never rostered — everyone at cold
@@ -468,7 +498,7 @@ def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturn
     overwrite it is how a stale onboarding tap silently re-enters the seam.
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     rostered = store.names_ever_rostered(conn, fac.id)
     posted = _streaks_from_last_off_form(fac, request.form)
     store.set_carry_over_streaks(
@@ -477,15 +507,14 @@ def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturn
     return redirect(_unit_url("pages.sheet", fac))
 
 
-@bp.route("/facility/<name>/sheet/generate", methods=["POST"])
-@bp.route("/facility/<name>/d/<department>/sheet/generate", methods=["POST"])
-def sheet_generate(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/sheet/generate", methods=["POST"])
+def sheet_generate(department_id: int) -> ResponseReturnValue:
     """Fill the register in place — States 3 → 4 (design 2026-08-20 §2).
 
     The engine call itself, with its logging and refusal handling, lives in
     :func:`_run_generate`; this handler only maps the outcome onto the sheet.
     """
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     week = _parse_week_or_404(request.form.get("week", ""))
     off_values = request.form.getlist("off")
     requests, leave = _parse_off_entries(off_values)
@@ -926,9 +955,8 @@ def _sheet_days(week: datetime.date) -> list[tuple[str, int, str]]:
     ]
 
 
-@bp.route("/facility/<name>/team")
-@bp.route("/facility/<name>/d/<department>/team")
-def team(name: str, department: str | None = None) -> str:
+@bp.route("/d/<int:department_id>/team")
+def team(department_id: int) -> str:
     """The facility's team on its own page — rank-grouped, with add/edit links.
 
     Lifted off the hub (which now just links here) so the hub stays focused on the
@@ -940,7 +968,7 @@ def team(name: str, department: str | None = None) -> str:
     JavaScript, so it works on any phone (checklist §11).
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     preselect_all = request.args.get("all") == "1"
     weeks = store.list_roster_weeks(conn, fac.id)
     latest = store.load_roster(conn, fac.id, weeks[0]) if weeks else None
@@ -958,12 +986,11 @@ def team(name: str, department: str | None = None) -> str:
     )
 
 
-@bp.route("/facility/<name>/team/edit", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/team/edit", methods=["GET", "POST"])
-def team_edit(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/team/edit", methods=["GET", "POST"])
+def team_edit(department_id: int) -> ResponseReturnValue:
     """Edit, add, and explicitly remove team members in one reviewed save."""
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
 
     if request.method == "GET":
         lines = [
@@ -1078,9 +1105,8 @@ def team_edit(name: str, department: str | None = None) -> ResponseReturnValue:
     return redirect(_unit_url("pages.team", fac))
 
 
-@bp.route("/facility/<name>/team/delete", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/team/delete", methods=["GET", "POST"])
-def team_delete(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/team/delete", methods=["GET", "POST"])
+def team_delete(department_id: int) -> ResponseReturnValue:
     """Remove several nurses from the team at once, after one confirm page.
 
     The same GET-confirm/POST-commit shape as :func:`weeks_delete`: the
@@ -1098,7 +1124,7 @@ def team_delete(name: str, department: str | None = None) -> ResponseReturnValue
     applies, that the removal would leave no RN for the engine's H3 precheck.
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     raw = (
         request.form.getlist("nurses")
         if request.method == "POST"
@@ -1148,9 +1174,8 @@ def _team_confirm_label(n: int) -> str:
     return i18n.translate("team_delete.confirm_button", g.lang).format(n=n)
 
 
-@bp.route("/facility/<name>/weeks")
-@bp.route("/facility/<name>/d/<department>/weeks")
-def weeks(name: str, department: str | None = None) -> str:
+@bp.route("/d/<int:department_id>/weeks")
+def weeks(department_id: int) -> str:
     """Every saved week for a facility, on its own page (lifted off the hub).
 
     ``?select=1`` re-renders the same list in selection mode — checkboxes in a
@@ -1159,7 +1184,7 @@ def weeks(name: str, department: str | None = None) -> str:
     flow works on any phone (checklist §11; spec 2026-07-16).
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     preselect_all = request.args.get("all") == "1"
     return render_template(
         "weeks.html",
@@ -1170,15 +1195,14 @@ def weeks(name: str, department: str | None = None) -> str:
     )
 
 
-@bp.route("/facility/<name>/week/<week>")
-@bp.route("/facility/<name>/d/<department>/week/<week>")
-def roster(name: str, week: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/week/<week>")
+def roster(department_id: int, week: str) -> ResponseReturnValue:
     """The old per-week roster page: now the sheet opened on that week.
 
     Kept routed, as a permanent redirect, so a bookmark or a printed link to a
     saved week still lands on it. A malformed date is still a clean 404.
     """
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     week_start = _parse_week_or_404(week)
     return redirect(
         _unit_url("pages.sheet", fac, week=week_start.isoformat()), code=301
@@ -1204,11 +1228,8 @@ def _prev_saturday_full_for(
     return {name: sched[6] is ShiftState.FULL for name, sched in prev.grid.items()}
 
 
-@bp.route("/facility/<name>/week/<week>/delete", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/week/<week>/delete", methods=["GET", "POST"])
-def roster_delete(
-    name: str, week: str, department: str | None = None
-) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/week/<week>/delete", methods=["GET", "POST"])
+def roster_delete(department_id: int, week: str) -> ResponseReturnValue:
     """Delete one saved week — and every week after it — after a confirm page.
 
     Weeks are planned strictly forward (decision 013): a later week was planned
@@ -1219,7 +1240,7 @@ def roster_delete(
     entered at team setup.
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     week_start = _parse_week_or_404(week)
     try:
         store.load_roster(conn, fac.id, week_start)
@@ -1252,9 +1273,8 @@ def roster_delete(
     return redirect(_unit_url("pages.sheet", fac))
 
 
-@bp.route("/facility/<name>/weeks/delete", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/weeks/delete", methods=["GET", "POST"])
-def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/weeks/delete", methods=["GET", "POST"])
+def weeks_delete(department_id: int) -> ResponseReturnValue:
     """Delete several saved weeks at once, after one confirm page (spec
     2026-07-16).
 
@@ -1271,7 +1291,7 @@ def weeks_delete(name: str, department: str | None = None) -> ResponseReturnValu
     transaction and audits/flash-counts what the database reports deleted.
     """
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     raw = (
         request.form.getlist("weeks")
         if request.method == "POST"
@@ -1613,30 +1633,32 @@ def facility_new() -> ResponseReturnValue:
 
     try:
         if kind == store.FACILITY_KIND_DEPARTMENTAL:
-            # A hospital: create the empty facility; its departments are added next.
+            # A hospital: create the empty facility; its departments are added
+            # next, from the departments landing.
             facility_id = store.save_facility(
                 get_connection(),
                 _owner(),
                 name,
                 kind=store.FACILITY_KIND_DEPARTMENTAL,
             )
+            destination = url_for("pages.facility", facility_id=facility_id)
         else:
-            # A clinic: the facility and its single department, created together.
-            facility_id, _department_id = store.save_combined_facility(
+            # A clinic: the facility and its single department, created together,
+            # and she lands straight on its register.
+            facility_id, department_id = store.save_combined_facility(
                 get_connection(), _owner(), name, []
             )
+            destination = url_for("pages.sheet", department_id=department_id)
     except ValueError as exc:  # duplicate facility name / unknown owner
         return reshow(str(exc))
 
     _audit("facility.create", facility_id)
     flash(i18n.translate("flash.facility_created", g.lang), "success")
-    if kind == store.FACILITY_KIND_DEPARTMENTAL:
-        return redirect(url_for("pages.facility", name=name))  # departments landing
-    return redirect(url_for("pages.sheet", name=name))  # the clinic's own register
+    return redirect(destination)
 
 
-@bp.route("/facility/<name>/departments/new", methods=["GET", "POST"])
-def department_new(name: str) -> ResponseReturnValue:
+@bp.route("/f/<int:facility_id>/departments/new", methods=["GET", "POST"])
+def department_new(facility_id: int) -> ResponseReturnValue:
     """Add a department (a roster unit) to a departmental facility.
 
     Only a departmental facility has departments to add; a combined facility *is*
@@ -1646,7 +1668,7 @@ def department_new(name: str) -> ResponseReturnValue:
     mirroring facility_new (B1).
     """
     conn = get_connection()
-    facility_row = _load_facility_or_404(name)
+    facility_row = _load_facility_or_404(facility_id)
     if facility_row.kind != store.FACILITY_KIND_DEPARTMENTAL:
         abort(404, "This facility has a single combined roster, not departments.")
 
@@ -1677,19 +1699,18 @@ def department_new(name: str) -> ResponseReturnValue:
         return reshow(str(exc))
     _audit("department.create", department_id)
     flash(i18n.translate("flash.department_created", g.lang), "success")
-    return redirect(url_for("pages.facility", name=facility_row.name))
+    return redirect(url_for("pages.facility", facility_id=facility_row.id))
 
 
-@bp.route("/facility/<name>/settings")
-@bp.route("/facility/<name>/d/<department>/settings")
-def settings(name: str, department: str | None = None) -> str:
+@bp.route("/d/<int:department_id>/settings")
+def settings(department_id: int) -> str:
     """The department's standing facts — all read-only since the 2026-07-14
     standard-week ruling. The legal envelope is fixed in code; staffing per
     shift follows team size (everyone works the standard 40h week), so there
     is deliberately nothing to edit here (design §6) — except the one standing
     toggle below (short-staffed mode, rulings D2/D3), which does have a POST
     route of its own."""
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     summary = team_summary(fac.nurses, STATUTORY_LIMITS.coverage_floor)
     needs_mode = summary.team_size < summary.min_team or summary.rn_count < 2
     return render_template(
@@ -1701,17 +1722,14 @@ def settings(name: str, department: str | None = None) -> str:
     )
 
 
-@bp.route("/facility/<name>/settings/short-staffed", methods=["POST"])
-@bp.route("/facility/<name>/d/<department>/settings/short-staffed", methods=["POST"])
-def settings_short_staffed(
-    name: str, department: str | None = None
-) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/settings/short-staffed", methods=["POST"])
+def settings_short_staffed(department_id: int) -> ResponseReturnValue:
     """Flip the standing short-staffed declaration (rulings D2/D3).
 
     A settings-page form, POST-only — deliberately NOT a per-week button
     (alarm-fatigue ruling). The resolver's owner scoping is the authz."""
     conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
     enabled = request.form.get("enabled") == "1"
     store.set_short_staffed(conn, fac.parent.id, enabled)
     _audit(
@@ -1728,8 +1746,8 @@ def settings_short_staffed(
     return redirect(_unit_url("pages.settings", fac))
 
 
-@bp.route("/facility/<name>/delete", methods=["GET", "POST"])
-def facility_delete(name: str) -> ResponseReturnValue:
+@bp.route("/f/<int:facility_id>/delete", methods=["GET", "POST"])
+def facility_delete(facility_id: int) -> ResponseReturnValue:
     """Delete a whole facility (building) and everything under it, after a
     typed-name confirm.
 
@@ -1743,7 +1761,7 @@ def facility_delete(name: str) -> ResponseReturnValue:
     the parallel department id sequence. On success we return to the facilities
     list, since the facility's pages are gone.
     """
-    facility = _load_facility_or_404(name)
+    facility = _load_facility_or_404(facility_id)
     if request.method != "POST":
         return render_template("facility_delete.html", facility=facility)
 
@@ -1763,19 +1781,21 @@ def facility_delete(name: str) -> ResponseReturnValue:
     return redirect(url_for("pages.home"))
 
 
-@bp.route("/facility/<name>/d/<department>/delete", methods=["GET", "POST"])
-def department_delete(name: str, department: str) -> ResponseReturnValue:
+@bp.route("/d/<int:department_id>/delete", methods=["GET", "POST"])
+def department_delete(department_id: int) -> ResponseReturnValue:
     """Delete one department (a roster unit) of a departmental facility.
 
     A department holds its own team and every saved roster, so — like facility
-    deletion — it is guarded by a typed-name confirm on top of the CSRF token. The
-    nested URL means the resolver only reaches here for a *departmental* facility;
-    a combined facility (which *is* its single department) 404s, mirroring
-    :func:`department_new`. :func:`store.delete_department` cascades the ward's team
-    and rosters. On success we return to the departments landing, since this ward's
-    pages are gone.
+    deletion — it is guarded by a typed-name confirm on top of the CSRF token. A
+    combined facility *is* its single department and is deleted as a facility,
+    so its department 404s here, mirroring :func:`department_new`.
+    :func:`store.delete_department` cascades the ward's team and rosters. On
+    success we return to the departments landing, since this ward's pages are
+    gone.
     """
-    fac = _resolve_department_or_404(name, department)
+    fac = _resolve_department_or_404(department_id)
+    if not fac.is_departmental:
+        abort(404, "This facility has a single combined roster, not departments.")
     if request.method != "POST":
         return render_template("department_delete.html", facility=fac)
 
@@ -1789,7 +1809,7 @@ def department_delete(name: str, department: str) -> ResponseReturnValue:
     store.delete_department(get_connection(), fac.id)
     _audit("department.delete", fac.id)
     flash(i18n.translate("flash.department_deleted", g.lang), "success")
-    return redirect(url_for("pages.facility", name=fac.parent.name))
+    return redirect(url_for("pages.facility", facility_id=fac.parent.id))
 
 
 # The legal ceiling on consecutive worked days (spec H7): a nurse can carry a
@@ -1993,54 +2013,37 @@ def _audit(
     )
 
 
-def _load_facility_or_404(name: str) -> store.StoredFacility:
-    """Load the parent facility (building) by name, or abort with a 404.
+def _load_facility_or_404(facility_id: int) -> store.StoredFacility:
+    """Load the parent facility (building) by id, or abort with a 404.
 
-    Returns the facility itself — its ``kind`` decides whether the flat URL shows
-    the departments landing (departmental) or opens the register (combined).
+    Another owner's facility is a 404 too, never a 403: an id-keyed URL must not
+    confirm that something exists behind it.
     """
     try:
-        return store.load_facility_by_name(get_connection(), _owner(), name)
+        facility = store.load_facility(get_connection(), facility_id)
     except KeyError:
-        abort(404, f"No facility named {name!r}.")
+        abort(404, f"No facility with id {facility_id}.")
+    if facility.owner_id != _owner():
+        abort(404, f"No facility with id {facility_id}.")
+    return facility
 
 
-def _resolve_department_or_404(
-    name: str, department: str | None = None
-) -> ResolvedUnit:
-    """Resolve a facility (and optional department) name to a roster unit, or 404.
+def _resolve_department_or_404(department_id: int) -> ResolvedUnit:
+    """Resolve a department id to a roster unit with its parent, or 404.
 
-    The single resolver behind every unit view. It enforces that a facility is
-    addressed only the way its kind allows, so a stale bookmark can never cross
-    wires:
-
-    - **combined** facility at a *flat* URL (``department is None``) → its sole
-      department;
-    - **departmental** facility at a *nested* URL (``department`` given) → that
-      named department;
-    - any kind/URL mismatch → 404: a departmental facility has no single unit at
-      the flat URL, and a combined facility has no named departments.
+    The single resolver behind every unit view, and the authorization funnel
+    for id-keyed URLs: the department's parent facility must belong to the
+    signed-in owner (:func:`_owner`), or the id is treated as unknown.
     """
     conn = get_connection()
     try:
-        facility = store.load_facility_by_name(conn, _owner(), name)
+        department = store.load_department(conn, department_id)
     except KeyError:
-        abort(404, f"No facility named {name!r}.")
-
-    if department is None:
-        if facility.kind != store.FACILITY_KIND_COMBINED:
-            abort(404, f"Facility {name!r} rosters by department — pick one.")
-        departments = store.list_departments(conn, facility.id)
-        if not departments:  # a combined facility always has its one department
-            abort(404, f"No department in facility {name!r}.")
-        return ResolvedUnit(store.load_department(conn, departments[0][0]), facility)
-
-    if facility.kind != store.FACILITY_KIND_DEPARTMENTAL:
-        abort(404, f"Facility {name!r} has a single combined roster.")
-    for dept_id, dept_name in store.list_departments(conn, facility.id):
-        if dept_name == department:
-            return ResolvedUnit(store.load_department(conn, dept_id), facility)
-    abort(404, f"No department named {department!r} in facility {name!r}.")
+        abort(404, f"No department with id {department_id}.")
+    facility = store.load_facility(conn, department.facility_id)
+    if facility.owner_id != _owner():
+        abort(404, f"No department with id {department_id}.")
+    return ResolvedUnit(department, facility)
 
 
 def _parse_week_or_404(week: str) -> datetime.date:

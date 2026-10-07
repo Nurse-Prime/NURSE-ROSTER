@@ -8,7 +8,7 @@
 {% macro unit_name(facility) -%}
   {%- if facility.is_departmental -%}
     <span class="unit-crumb"
-      ><a href="{{ url_for('pages.facility', name=facility.parent.name) }}"
+      ><a href="{{ url_for('pages.facility', facility_id=facility.parent.id) }}"
         >{{ facility.parent.name }}</a
       ><span class="crumb-sep" aria-hidden="true">/</span
       >{{ facility.name }}</span

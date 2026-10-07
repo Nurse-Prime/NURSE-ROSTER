@@ -102,14 +102,6 @@ def _app() -> Flask:
     def _boom() -> str:
         raise RuntimeError("synthetic failure for the test")
 
-    # A crash on a URL shaped like the one route that names a nurse. The real
-    # one (/facility/<f>/team/<nurse>/edit) needs a database; this exercises the
-    # same redaction on the same URL shape without one. The production paths
-    # themselves are covered by test_redact_path_removes_only_the_nurse_segment.
-    @app.route("/team/<nurse>/edit")
-    def _boom_nurse(nurse: str) -> str:
-        raise RuntimeError("synthetic failure on a nurse-named URL")
-
     return app
 
 
@@ -328,69 +320,22 @@ def test_error_log_alone_raises_no_sentry_event(
     assert sentry_events == []
 
 
-@pytest.mark.parametrize(
-    ("path", "expected"),
-    [
-        # The one leaking route, both its plain and its per-department form.
-        (
-            "/facility/Aranos/team/Sr%20Maria%20Nangolo/edit",
-            "/facility/Aranos/team/-/edit",
-        ),
-        (
-            "/facility/Aranos/d/OPD/team/Maria/edit",
-            "/facility/Aranos/d/OPD/team/-/edit",
-        ),
-        # A future /team/<nurse>/... action is covered the day it is added.
-        ("/facility/Aranos/team/Maria/archive", "/facility/Aranos/team/-/archive"),
-        # ...but the real non-name routes at that position are left alone.
-        ("/facility/Aranos/team/add", "/facility/Aranos/team/add"),
-        ("/facility/Aranos/team", "/facility/Aranos/team"),
-        # Everything else passes through untouched, including the facility name
-        # (an institution, not a person — deliberately still logged).
-        ("/facility/Aranos/week/2026-05-31", "/facility/Aranos/week/2026-05-31"),
-    ],
-)
-def test_redact_path_removes_only_the_nurse_segment(path: str, expected: str) -> None:
-    """A nurse's name never survives into a log line; route shape does (§8)."""
-    assert logging_config.redact_path(path) == expected
-
-
-def test_request_log_never_writes_a_nurse_name(
-    captured_logs: list[logging.LogRecord],
-) -> None:
-    """The redaction is applied inside log_request, so no caller can forget it."""
-    logging_config.log_request(
-        request_id="abc123",
-        method="POST",
-        path="/facility/Aranos/team/Sr%20Maria%20Nangolo/edit",
-        status=302,
-        duration_ms=12.3,
-        owner_id=uuid.UUID("11111111-2222-3333-4444-555555555555"),
-    )
-
-    record = captured_logs[-1]
-    line = logging_config.JsonFormatter().format(record)
-    assert "Maria" not in line
-    assert "Nangolo" not in line
-    assert json.loads(line)["path"] == "/facility/Aranos/team/-/edit"
-
-
-def test_sentry_event_url_is_scrubbed_of_the_nurse_name(
-    sentry_events: list[dict[str, Any]],
-) -> None:
-    """Sentry builds the event URL itself, so it gets scrubbed on the way out.
-
-    ``send_default_pii=False`` covers bodies, headers and cookies but not the
-    URL — without the before_send hook a crash on the nurse-edit page would ship
-    her name to a third-party service.
-    """
-    response = _app().test_client().get("/team/Sr%20Maria%20Nangolo/edit")
-
-    assert response.status_code == 500
-    assert len(sentry_events) == 1
-    url = sentry_events[0]["request"]["url"]
-    assert "Maria" not in url and "Nangolo" not in url
-    assert url.endswith("/team/-/edit")
+def test_no_route_takes_a_name(client: FlaskClient) -> None:
+    """URLs carry ids, never names (decision 018), so a path is loggable as it
+    is. The only free-text converters are the legacy name-keyed redirects, the
+    language switch and the week date; anything else would put a facility's
+    or a nurse's name into every request line."""
+    allowed_text = {
+        "pages.legacy_facility",
+        "pages.set_language",
+        "pages.roster",
+        "pages.roster_delete",
+        "static",
+    }
+    for rule in client.application.url_map.iter_rules():
+        for converter in rule._converters.values():
+            if type(converter).__name__ != "IntegerConverter":
+                assert rule.endpoint in allowed_text, (rule.rule, rule.endpoint)
 
 
 def test_sentry_event_carries_no_query_body_referer_or_locals(
@@ -441,7 +386,7 @@ def test_gunicorn_writes_no_access_line_even_when_render_turns_it_on() -> None:
     args override the config file — so ``accesslog = None`` alone never took
     effect in production (seen in Render's logs, 2026-09-30). The configured
     logger class must write nothing even with the access log switched on; the
-    app's own request line, path only and redacted, is the access log."""
+    app's own request line, path only, is the access log."""
     namespace = runpy.run_path(
         str(Path(__file__).resolve().parents[1] / "gunicorn.conf.py")
     )
