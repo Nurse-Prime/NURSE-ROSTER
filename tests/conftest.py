@@ -157,6 +157,46 @@ def client(db: str) -> "FlaskClient":
 
 
 # ---------------------------------------------------------------------------
+# URL helpers: pages are addressed by id (decision 018); tests know names
+# ---------------------------------------------------------------------------
+
+
+def _dsn_of(where: "str | FlaskClient") -> str:
+    """The database behind a test: a DSN, or the one a client's app was built on."""
+    if isinstance(where, str):
+        return where
+    dsn: str = where.application.config["DATABASE_URL"]
+    return dsn
+
+
+def facility_path(where: "str | FlaskClient", facility: str) -> str:
+    """``/f/<id>`` for one of the dev owner's facilities, looked up by name."""
+    conn = store.connect(_dsn_of(where))
+    try:
+        return f"/f/{store.load_facility_by_name(conn, OWNER, facility).id}"
+    finally:
+        conn.close()
+
+
+def unit_path(
+    where: "str | FlaskClient", facility: str, department: str | None = None
+) -> str:
+    """``/d/<id>`` for a roster unit: a combined facility's sole department, or
+    the named ward of a departmental one."""
+    conn = store.connect(_dsn_of(where))
+    try:
+        facility_row = store.load_facility_by_name(conn, OWNER, facility)
+        departments = store.list_departments(conn, facility_row.id)
+    finally:
+        conn.close()
+    if department is None:
+        [(department_id, _name)] = departments
+    else:
+        department_id = next(i for i, name in departments if name == department)
+    return f"/d/{department_id}"
+
+
+# ---------------------------------------------------------------------------
 # Date helpers
 # ---------------------------------------------------------------------------
 

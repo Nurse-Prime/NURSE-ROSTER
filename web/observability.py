@@ -111,23 +111,19 @@ def init_sentry(production: bool = False) -> bool:
 
 
 def _scrub_event(event: "Event", _hint: "Hint") -> "Event":
-    """Strip a nurse's name out of a Sentry event before it leaves the process (§8).
+    """Strip personal data out of a Sentry event before it leaves the process (§8).
 
     ``send_default_pii=False`` keeps cookies and the client IP off the event, but
-    not the URL, the query string, the body, or the Referer. One route names a
-    nurse in the path (see :func:`web.logging_config.redact_path`, the single
-    source of that rule); the query string can carry a marked day-off grid with
-    leave types (``?off=Name|date|leave:sick``); the Referer is the previous
-    page's full URL. The path is redacted, the query string and body are
-    dropped, and only an allow-list of headers survives — so a header added at
-    the edge (a forwarded client IP) can't slip through either. The transaction
-    is redacted too, since it is derived from the same path.
+    not the query string, the body, or the Referer. The query string can carry a
+    marked day-off grid with leave types (``?off=Name|date|leave:sick``); the
+    body can carry a whole team; the Referer is the previous page's full URL.
+    The query string and body are dropped, and only an allow-list of headers
+    survives — so a header added at the edge (a forwarded client IP) can't slip
+    through either. The URL itself is safe as it is: paths carry only ids
+    (decision 018).
     """
     request_data = event.get("request")
     if isinstance(request_data, dict):
-        url = request_data.get("url")
-        if isinstance(url, str):
-            request_data["url"] = logging_config.redact_path(url)
         request_data.pop("query_string", None)
         request_data.pop("data", None)
         headers = request_data.get("headers")
@@ -137,9 +133,6 @@ def _scrub_event(event: "Event", _hint: "Hint") -> "Event":
                 for name, value in headers.items()
                 if name.lower() in _SENTRY_HEADERS_KEPT
             }
-    transaction = event.get("transaction")
-    if isinstance(transaction, str):
-        event["transaction"] = logging_config.redact_path(transaction)
     return event
 
 
@@ -241,9 +234,7 @@ def _log_traceback(error: BaseException) -> None:
         extra={
             "event": "error",
             "request_id": getattr(g, _REQUEST_ID_ATTR, "-"),
-            # Redacted for the same reason log_request redacts: one route carries
-            # a nurse's name in the URL, and a 500 there must not log it.
-            "path": logging_config.redact_path(request.path) if request else "-",
+            "path": request.path if request else "-",
         },
     )
     _capture_to_sentry(error)

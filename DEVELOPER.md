@@ -278,7 +278,7 @@ is raised to 120s.
 
 ## 5. Route reference
 
-31 routed endpoints. Public ones need no session; everything else redirects to
+32 routed endpoints. Public ones need no session; everything else redirects to
 `/login`.
 
 ### Public
@@ -299,24 +299,27 @@ is raised to 120s.
 
 ### Signed in
 
-Every facility route has **two forms**: flat for a combined facility (a clinic),
-nested for one ward of a departmental facility (a hospital).
+Pages are addressed by **id**, never by name (decision 018): a roster unit by
+its department id, a facility (the building) by its facility id.
 
 ```
-/facility/<name>/...                    combined  — the facility IS its one unit
-/facility/<name>/d/<department>/...     departmental — one named ward
+/d/<department_id>/...    a roster unit — a clinic's one department, or one ward
+/f/<facility_id>/...      the building — the departments landing, add a ward, delete
 ```
 
-`_resolve_department_or_404()` enforces that a facility is addressed only the way
-its kind allows, so a stale bookmark cannot cross wires.
+`_resolve_department_or_404()` is the one funnel behind every unit view: it
+loads the department and its facility and 404s unless the facility belongs to
+the signed-in owner. The name-keyed URLs of earlier releases (`/facility/<name>/…`)
+still resolve, owner-scoped, as permanent redirects onto the register.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `…/<name>` | Departments landing (departmental), else a redirect to the register |
+| GET | `/f/<id>` | Departments landing (departmental), else a redirect to the register |
 | GET/POST | `…/sheet` | **The register** — the one screen: team entry, marks, the generated week (`?week=` opens a stored one) |
 | POST | `…/sheet/carry-over` | Store the last-off answers from the carry-over cards |
 | POST | `…/sheet/generate` | **The main job** — generate and persist a week, back onto the sheet |
 | GET | `…/week/<week>` | 301 to the register on that week (old bookmarks and printed links) |
+| GET | `/facility/<name>/…` | 301 onto the register or landing (the pre-018 URLs, one release) |
 | GET | `…/team` | The team, grouped by rank (`?select=1` for bulk-remove mode) |
 | GET/POST | `…/team/edit` | Add, rename, re-rank, flag or remove members, after a review step |
 | GET/POST | `…/team/delete` | Bulk remove, after confirm |
@@ -324,8 +327,8 @@ its kind allows, so a stale bookmark cannot cross wires.
 | GET | `…/settings` | Standing facts (read-only) |
 | POST | `…/settings/short-staffed` | Flip the short-staffed declaration |
 | GET/POST | `…/week/<week>/delete`, `…/weeks/delete` | Delete week(s), after confirm |
-| GET/POST | `/facility/new`, `…/departments/new` | Create facility / department |
-| GET/POST | `/facility/<name>/delete`, `…/d/<dept>/delete` | Delete, typed-name confirm |
+| GET/POST | `/facility/new`, `/f/<id>/departments/new` | Create facility / department |
+| GET/POST | `/f/<id>/delete`, `/d/<id>/delete` | Delete a facility / a ward, typed-name confirm |
 | GET | `/account`, `/account/export` | Account home, data export (JSON) |
 | GET/POST | `/account/delete` | Irreversible deletion, typed-email confirm |
 | POST | `/logout` | Sign out |
@@ -664,9 +667,11 @@ proves it changes the outcome it is supposed to.
 
 **…add a page?**
 Add a handler in `web/views.py` and a template. Load data via `app.store` — never
-write SQL in a view. Use `_resolve_department_or_404()` for anything
-facility-scoped so ownership and the flat/nested URL rule are enforced for you.
-If it mutates, call `_audit()`.
+write SQL in a view. Address it by id (`/d/<int:department_id>/…` or
+`/f/<int:facility_id>/…`, decision 018) and resolve through
+`_resolve_department_or_404()` or `_load_facility_or_404()` so ownership is
+enforced for you; a test fails the build if a route takes a name. If it mutates,
+call `_audit()`.
 
 **…add a database column?**
 `supabase migration new <name>`, write the SQL, `supabase db reset` to test

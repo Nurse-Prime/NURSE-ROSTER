@@ -15,7 +15,7 @@ from flask.testing import FlaskClient
 
 from app import service, store
 from engine import Nurse, Rank, RosterOutput, ShiftState
-from tests.conftest import OWNER
+from tests.conftest import OWNER, facility_path, unit_path
 
 _SUNDAY2 = "2026-06-07"  # the Sunday after the seeded week
 
@@ -33,7 +33,7 @@ def test_empty_department_shows_blank_register_with_greyed_days(
 ) -> None:
     _cold_facility(db)
 
-    page = client.get("/facility/Gobabis/sheet")
+    page = client.get(f"{unit_path(db, 'Gobabis')}/sheet")
 
     assert page.status_code == 200
     body = page.get_data(as_text=True)
@@ -49,7 +49,7 @@ def test_posting_the_whole_team_saves_every_nurse_in_one_go(
     dept_id = _cold_facility(db)
 
     response = client.post(
-        "/facility/Gobabis/sheet",
+        f"{unit_path(db, 'Gobabis')}/sheet",
         data={
             "name-0": "A. Eiman",
             "rank-0": "RN",
@@ -75,7 +75,7 @@ def test_a_line_with_a_name_but_no_rank_is_reshown_not_dropped(
     dept_id = _cold_facility(db)
 
     response = client.post(
-        "/facility/Gobabis/sheet",
+        f"{unit_path(db, 'Gobabis')}/sheet",
         data={"name-0": "A. Eiman", "rank-0": ""},
     )
 
@@ -91,13 +91,13 @@ def test_a_duplicate_name_is_reported_and_nothing_is_saved(
 ) -> None:
     dept_id = _cold_facility(db)
     client.post(
-        "/facility/Gobabis/sheet",
+        f"{unit_path(db, 'Gobabis')}/sheet",
         data={"name-0": "A. Eiman", "rank-0": "RN"},
         follow_redirects=True,
     )
 
     response = client.post(
-        "/facility/Gobabis/sheet",
+        f"{unit_path(db, 'Gobabis')}/sheet",
         data={
             "name-0": "C. Saul",
             "rank-0": "EN",
@@ -132,7 +132,7 @@ def test_carry_cards_appear_once_the_team_is_saved(
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
 
-    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
     assert "When was she last off?" in body
     assert 'name="last_off:A. Eiman"' in body
@@ -146,7 +146,7 @@ def test_a_tapped_chip_stores_the_documented_streak(
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
 
     client.post(
-        "/facility/Gobabis/sheet/carry-over",
+        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
         data={"last_off:A. Eiman": "3"},
         follow_redirects=True,
     )
@@ -158,7 +158,7 @@ def test_a_tapped_chip_stores_the_documented_streak(
 
 def test_carry_cards_never_appear_once_a_roster_exists(client: FlaskClient) -> None:
     """The seeded `db` fixture already generated a week — streaks now carry forward."""
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
     assert "When was she last off?" not in body
 
 
@@ -171,7 +171,7 @@ def test_a_late_carry_over_post_cannot_overwrite_derived_history(
     conn.close()
 
     client.post(
-        "/facility/Aranos/sheet/carry-over",
+        "/d/1/sheet/carry-over",
         data={"last_off:RN1": "6"},
         follow_redirects=True,
     )
@@ -189,12 +189,12 @@ def test_skipped_nurses_are_named_in_the_warnings_on_the_sheet(
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
     client.post(
-        "/facility/Gobabis/sheet/carry-over",
+        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
         data={"last_off:A. Eiman": "3"},  # C. Saul deliberately skipped
         follow_redirects=True,
     )
 
-    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
     warning = body.split("assumed to start fresh")[0][-200:]
     assert "C. Saul" in warning
@@ -207,12 +207,12 @@ def test_no_fresh_warning_once_every_nurse_is_answered(
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
     client.post(
-        "/facility/Gobabis/sheet/carry-over",
+        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
         data={"last_off:A. Eiman": "3", "last_off:C. Saul": "2"},
         follow_redirects=True,
     )
 
-    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
     assert "assumed to start fresh" not in body
 
@@ -229,7 +229,7 @@ def test_generating_from_the_sheet_fills_the_same_screen(
 ) -> None:
     """The seeded Aranos ward generates its second week without leaving the sheet."""
     response = client.post(
-        "/facility/Aranos/sheet/generate",
+        "/d/1/sheet/generate",
         data={"week": _SUNDAY2},
         follow_redirects=True,
     )
@@ -250,7 +250,7 @@ def test_the_engines_warnings_are_shown_on_the_sheet(
     roster page does, so this asserts against a real solved week rather than a
     stubbed warning list.
     """
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
 
     assert "Sunday duty" in body  # every real week raises this one
 
@@ -272,7 +272,7 @@ def test_the_solve_quality_note_rides_the_redirect(
     monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
 
     response = client.post(
-        "/facility/Aranos/sheet/generate",
+        "/d/1/sheet/generate",
         data={"week": _SUNDAY2},
         follow_redirects=True,
     )
@@ -283,7 +283,7 @@ def test_the_solve_quality_note_rides_the_redirect(
 def test_an_already_generated_week_is_never_overwritten(
     client: FlaskClient, db: str
 ) -> None:
-    response = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
+    response = client.post("/d/1/sheet/generate", data={"week": _SUNDAY})
 
     assert response.status_code == 200
     assert "already done" in response.get_data(as_text=True)
@@ -294,7 +294,9 @@ def test_an_infeasible_week_refuses_on_the_sheet(client: FlaskClient, db: str) -
     dept_id = _cold_facility(db, "Tiny")
     _save_team(db, dept_id, ("Solo", Rank.EN))  # one nurse cannot staff a week
 
-    response = client.post("/facility/Tiny/sheet/generate", data={"week": _SUNDAY2})
+    response = client.post(
+        f"{unit_path(db, 'Tiny')}/sheet/generate", data={"week": _SUNDAY2}
+    )
 
     body = response.get_data(as_text=True)
     assert response.status_code == 200
@@ -309,7 +311,7 @@ def test_marks_survive_a_refused_generate(client: FlaskClient, db: str) -> None:
     _save_team(db, dept_id, ("Solo", Rank.EN))
 
     response = client.post(
-        "/facility/Tiny/sheet/generate",
+        f"{unit_path(db, 'Tiny')}/sheet/generate",
         data={"week": _SUNDAY2, "off": [f"Solo|{_SUNDAY2}|requested"]},
     )
 
@@ -318,7 +320,7 @@ def test_marks_survive_a_refused_generate(client: FlaskClient, db: str) -> None:
 
 def test_a_malformed_off_value_is_a_clean_400(client: FlaskClient) -> None:
     response = client.post(
-        "/facility/Aranos/sheet/generate",
+        "/d/1/sheet/generate",
         data={"week": _SUNDAY2, "off": ["nonsense"]},
     )
     assert response.status_code == 400
@@ -330,14 +332,14 @@ def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -
     dept_id = _cold_facility(db, "Karasburg")
 
     # 1. the blank register
-    assert client.get("/facility/Karasburg/sheet").status_code == 200
+    assert client.get(f"{unit_path(db, 'Karasburg')}/sheet").status_code == 200
 
     # 2. the whole team in one submit
     team = [("SRN1", "SRN"), ("RN1", "RN"), ("RN2", "RN")] + [
         (f"EN{i}", "EN") for i in range(1, 5)
     ]
     client.post(
-        "/facility/Karasburg/sheet",
+        f"{unit_path(db, 'Karasburg')}/sheet",
         data={
             key: value
             for i, (name, rank) in enumerate(team)
@@ -351,7 +353,7 @@ def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -
 
     # 3. the carry-over cards, posted all at once (the no-JS fallback)
     client.post(
-        "/facility/Karasburg/sheet/carry-over",
+        f"{unit_path(db, 'Karasburg')}/sheet/carry-over",
         data={f"last_off:{name}": "2" for name, _ in team},
         follow_redirects=True,
     )
@@ -361,7 +363,7 @@ def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -
 
     # 4. generate, landing back on the same sheet with the grid filled
     body = client.post(
-        "/facility/Karasburg/sheet/generate",
+        f"{unit_path(db, 'Karasburg')}/sheet/generate",
         data={"week": _SUNDAY2},
         follow_redirects=True,
     ).get_data(as_text=True)
@@ -380,7 +382,7 @@ def test_a_thin_team_is_told_how_many_more_are_needed(
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
 
-    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
     assert "more needed" in body
     assert "every shift needs 3 on the floor" in body
@@ -388,18 +390,18 @@ def test_a_thin_team_is_told_how_many_more_are_needed(
 
 def test_an_empty_sheet_says_what_to_type(client: FlaskClient, db: str) -> None:
     _cold_facility(db)
-    body = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
     assert "Enter names and select ranks" in body
 
 
 def test_a_ready_team_is_offered_the_week_by_name(client: FlaskClient) -> None:
     """The seeded ward: enough staff, next week unrostered — the bar names it."""
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
     assert "Generate — week ending Sat 13 Jun" in body
 
 
 def test_a_finished_week_says_share_it(client: FlaskClient) -> None:
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert "Share with the matron" in body
 
 
@@ -421,7 +423,7 @@ def test_a_declared_facility_is_never_told_it_is_too_thin(
         ("E. Shikongo", Rank.EN),
     )
 
-    body = client.get("/facility/Bethanie/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Bethanie')}/sheet").get_data(as_text=True)
 
     assert "more needed" not in body
     assert "Generate — week ending" in body
@@ -438,46 +440,71 @@ def test_a_teamless_facility_opens_straight_on_the_sheet(
     """Three walls before any value is the framing this rebuild removes."""
     _cold_facility(db)
 
-    response = client.get("/facility/Gobabis")
+    response = client.get(f"{facility_path(db, 'Gobabis')}")
 
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/facility/Gobabis/sheet")
+    assert response.headers["Location"].endswith(f"{unit_path(db, 'Gobabis')}/sheet")
 
 
 def test_a_facility_with_a_team_opens_on_its_register_too(
     client: FlaskClient,
 ) -> None:
     """The old hub is gone: the facility URL only survives for bookmarks."""
-    response = client.get("/facility/Aranos")
+    response = client.get("/f/1")
 
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/facility/Aranos/sheet")
+    assert response.headers["Location"].endswith("/d/1/sheet")
+
+
+def test_the_name_keyed_urls_of_earlier_releases_redirect(
+    client: FlaskClient, db: str
+) -> None:
+    """A bookmark from before decision 018 still lands on the unit's register,
+    whatever page within the unit it named; a hospital's lands on its
+    departments landing. Another owner's name is a 404, never a redirect."""
+    for old in ("/facility/Aranos", "/facility/Aranos/weeks", "/facility/Aranos/team"):
+        response = client.get(old)
+        assert response.status_code == 301, old
+        assert response.headers["Location"].endswith("/d/1/sheet"), old
+
+    conn = store.connect(db)
+    facility_id = store.save_facility(conn, OWNER, "KH", kind="departmental")
+    icu = store.save_department(conn, facility_id, "ICU", [])
+    conn.close()
+    landing = client.get("/facility/KH")
+    assert landing.status_code == 301
+    assert landing.headers["Location"].endswith(f"/f/{facility_id}")
+    ward = client.get("/facility/KH/d/ICU/settings")
+    assert ward.status_code == 301
+    assert ward.headers["Location"].endswith(f"/d/{icu}/sheet")
+
+    _someone_elses_ward(db)
+    assert client.get("/facility/Theirs").status_code == 404
+    assert client.get("/facility/Nope/team").status_code == 404
 
 
 def test_the_old_week_url_redirects_to_the_sheet_on_that_week(
     client: FlaskClient,
 ) -> None:
     """A printed or bookmarked roster link still lands on its week — permanently."""
-    response = client.get(f"/facility/Aranos/week/{_SUNDAY}")
+    response = client.get(f"/d/1/week/{_SUNDAY}")
 
     assert response.status_code == 301
-    assert response.headers["Location"].endswith(
-        f"/facility/Aranos/sheet?week={_SUNDAY}"
-    )
+    assert response.headers["Location"].endswith(f"/d/1/sheet?week={_SUNDAY}")
 
 
 def test_the_sheet_links_to_everything_around_it(client: FlaskClient, db: str) -> None:
     """Team, saved weeks and settings are one tap from the register; the team
     editor only once there is a team. Settings stays reachable on an empty
     ward — that is where the facility is deleted from."""
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
     for path in ("/team", "/weeks", "/settings", "/team/edit"):
-        assert f'href="/facility/Aranos{path}"' in body, path
+        assert f'href="/d/1{path}"' in body, path
 
     _cold_facility(db)
-    empty = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
-    assert 'href="/facility/Gobabis/settings"' in empty
-    assert 'href="/facility/Gobabis/team/edit"' not in empty
+    empty = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
+    assert f'href="{unit_path(db, 'Gobabis')}/settings"' in empty
+    assert f'href="{unit_path(db, 'Gobabis')}/team/edit"' not in empty
 
 
 def test_the_sheet_says_it_builds_the_day_roster(client: FlaskClient) -> None:
@@ -487,18 +514,18 @@ def test_the_sheet_says_it_builds_the_day_roster(client: FlaskClient) -> None:
     week and read the refusal as nonsense, because nothing on the page said
     the tool builds the 07:00–19:00 day roster.
     """
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
     assert "07:00" in body and "19:00" in body
     assert "Night duty" in body
 
     client.get("/language/af")  # sets the language cookie
-    assert "dagrooster" in client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "dagrooster" in client.get("/d/1/sheet").get_data(as_text=True)
 
 
 def test_a_finished_week_offers_print_and_delete(client: FlaskClient) -> None:
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert "window.print()" in body
-    assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+    assert f"/d/1/week/{_SUNDAY}/delete" in body
 
 
 # ---------------------------------------------------------------------------
@@ -510,7 +537,7 @@ def test_a_stored_week_labels_every_rank_band(client: FlaskClient) -> None:
     """Each rank band is named — including the first (topmost) one. The
     separator used to skip the first group, so the highest rank sat unlabeled
     (2026-07-14 onboarding critique)."""
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert body.count('class="rank-sep"') == 3  # one label per band: SRN, RN, EN
     assert ">SRN</div>" in body  # the top band, previously the unlabeled one
 
@@ -524,11 +551,11 @@ def test_a_departed_nurse_keeps_her_row_on_the_stored_week(
     store.remove_nurse(conn, 1, "RN1")
     conn.close()
 
-    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
 
     assert 'data-row="RN1"' in body
     assert body.count('class="rank-sep"') == 4  # SRN, RN, EN, and her band
-    assert 'data-row="RN1"' not in client.get("/facility/Aranos/sheet").get_data(
+    assert 'data-row="RN1"' not in client.get("/d/1/sheet").get_data(
         as_text=True
     )  # but she is not on next week's register
 
@@ -539,7 +566,7 @@ def test_each_nurse_has_a_row_select_and_the_marks_offer_requested_off(
     """A nurse's name selects her whole week (a week of leave is two taps),
     keyed by the same name the cells carry; the mark menu offers requested
     days off alongside the leave types."""
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
     assert body.count('class="row-select"') == 7  # the seeded team
     for name in ("SRN1", "RN1", "RN2", "EN1", "EN2", "EN3", "EN4"):
         assert f'data-row="{name}"' in body
@@ -565,9 +592,7 @@ def test_generating_across_a_gap_explains_instead_of_crashing(
     """Only the seeded week is stored. Asking for the week after next skips the
     contiguous one, so the carried streak would be stale: the service refuses
     (CarryOverGapError) and the sheet says so and moves to the week to do."""
-    response = client.post(
-        "/facility/Aranos/sheet/generate", data={"week": "2026-06-14"}
-    )
+    response = client.post("/d/1/sheet/generate", data={"week": "2026-06-14"})
 
     body = response.get_data(as_text=True)
     assert response.status_code == 200  # nothing saved, no crash
@@ -580,9 +605,7 @@ def test_generating_before_a_stored_week_explains_and_moves_forward(
     client: FlaskClient, db: str
 ) -> None:
     """Weeks are planned strictly forward (decision 013)."""
-    response = client.post(
-        "/facility/Aranos/sheet/generate", data={"week": "2026-05-24"}
-    )
+    response = client.post("/d/1/sheet/generate", data={"week": "2026-05-24"})
 
     body = response.get_data(as_text=True)
     assert response.status_code == 200
@@ -596,11 +619,11 @@ def test_the_seam_holds_across_two_weeks_generated_from_the_sheet(
 ) -> None:
     """Two consecutive weeks both generate through the web layer (the seam
     loads week N-1's ending streak as week N's carry-over inside the service)."""
-    first = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY2})
+    first = client.post("/d/1/sheet/generate", data={"week": _SUNDAY2})
     assert first.status_code == 302
-    second = client.post("/facility/Aranos/sheet/generate", data={"week": "2026-06-14"})
+    second = client.post("/d/1/sheet/generate", data={"week": "2026-06-14"})
     assert second.status_code == 302
-    assert "/facility/Aranos/sheet?week=2026-06-14" in second.headers["Location"]
+    assert "/d/1/sheet?week=2026-06-14" in second.headers["Location"]
 
 
 def test_a_real_validation_error_is_never_masked_as_already_done(
@@ -614,7 +637,7 @@ def test_a_real_validation_error_is_never_masked_as_already_done(
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
 
     body = client.post(
-        "/facility/Gobabis/sheet/generate", data={"week": "2026-06-01"}
+        f"{unit_path(db, 'Gobabis')}/sheet/generate", data={"week": "2026-06-01"}
     ).get_data(as_text=True)
 
     assert "already done" not in body
@@ -627,7 +650,7 @@ def test_an_unknown_name_in_the_marks_is_reported_and_the_rest_survive(
     """A request naming an unknown nurse is a real InvalidRosterInput: the
     sheet shows the error — and every valid mark intact."""
     body = client.post(
-        "/facility/Aranos/sheet/generate",
+        "/d/1/sheet/generate",
         data={
             "week": _SUNDAY2,
             "off": ["Ghost|2026-06-08|requested", "RN1|2026-06-08|requested"],
@@ -647,7 +670,7 @@ def test_the_refusal_reason_is_translated(client: FlaskClient, db: str) -> None:
     client.get("/language/af")  # sets the language cookie
 
     body = client.post(
-        "/facility/Tiny/sheet/generate", data={"week": _SUNDAY2}
+        f"{unit_path(db, 'Tiny')}/sheet/generate", data={"week": _SUNDAY2}
     ).get_data(as_text=True)
 
     # A 1-nurse team trips precheck's team_too_small; AF copy from the catalog:
@@ -662,7 +685,9 @@ def test_generating_on_an_empty_team_shows_the_engines_own_error(
     validation error, never crash."""
     _cold_facility(db)
 
-    response = client.post("/facility/Gobabis/sheet/generate", data={"week": _SUNDAY2})
+    response = client.post(
+        f"{unit_path(db, 'Gobabis')}/sheet/generate", data={"week": _SUNDAY2}
+    )
 
     assert response.status_code == 200
     assert "nurse pool is empty" in response.get_data(as_text=True)
@@ -679,7 +704,7 @@ def test_longer_ago_clamps_to_the_legal_maximum(client: FlaskClient, db: str) ->
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
 
     client.post(
-        "/facility/Gobabis/sheet/carry-over",
+        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
         data={"last_off:A. Eiman": "7", "last_off:C. Saul": "4"},
     )
 
@@ -699,7 +724,9 @@ def test_an_untouched_card_never_overwrites_a_stored_answer(
     store.set_carry_over_streaks(conn, dept_id, {"C. Saul": 5})
     conn.close()
 
-    client.post("/facility/Gobabis/sheet/carry-over", data={"last_off:A. Eiman": "3"})
+    client.post(
+        f"{unit_path(db, 'Gobabis')}/sheet/carry-over", data={"last_off:A. Eiman": "3"}
+    )
 
     conn = store.connect(db)
     stored = store.load_carry_over_streaks(conn, dept_id)
@@ -729,15 +756,15 @@ def _someone_elses_ward(db: str) -> tuple[uuid.UUID, int]:
 def test_the_sheet_never_renders_another_owners_ward(
     client: FlaskClient, db: str
 ) -> None:
-    _someone_elses_ward(db)
-    assert client.get("/facility/Theirs/sheet").status_code == 404
+    _, dept_id = _someone_elses_ward(db)
+    assert client.get(f"/d/{dept_id}/sheet").status_code == 404
 
 
 def test_a_cross_tenant_team_post_writes_nothing(client: FlaskClient, db: str) -> None:
     _, dept_id = _someone_elses_ward(db)
 
     response = client.post(
-        "/facility/Theirs/sheet", data={"name-0": "Intruder", "rank-0": "RN"}
+        f"/d/{dept_id}/sheet", data={"name-0": "Intruder", "rank-0": "RN"}
     )
 
     assert response.status_code == 404
@@ -755,7 +782,7 @@ def test_a_cross_tenant_carry_over_post_writes_nothing(
     conn.close()
 
     response = client.post(
-        "/facility/Theirs/sheet/carry-over", data={"last_off:Their RN": "5"}
+        f"/d/{dept_id}/sheet/carry-over", data={"last_off:Their RN": "5"}
     )
 
     assert response.status_code == 404
@@ -769,7 +796,7 @@ def test_a_cross_tenant_generate_post_solves_nothing(
 ) -> None:
     _, dept_id = _someone_elses_ward(db)
 
-    response = client.post("/facility/Theirs/sheet/generate", data={"week": _SUNDAY2})
+    response = client.post(f"/d/{dept_id}/sheet/generate", data={"week": _SUNDAY2})
 
     assert response.status_code == 404
     conn = store.connect(db)
@@ -797,14 +824,14 @@ def test_marks_ride_a_second_no_js_submit_into_the_engine(
     # First submit is refused (the week is fine, but we ask for a stale one) —
     # the point is the re-render, which must carry the mark forward verbatim.
     body = client.post(
-        "/facility/Tsumeb/sheet/generate",
+        f"{unit_path(db, 'Tsumeb')}/sheet/generate",
         data={"week": "2026-06-01", "off": [off]},  # a Monday: not a roster week
     ).get_data(as_text=True)
     assert f'value="{off}"' in body  # re-emitted for the next plain submit
 
     # Second submit, exactly what that form would post, lands the pin.
     client.post(
-        "/facility/Tsumeb/sheet/generate",
+        f"{unit_path(db, 'Tsumeb')}/sheet/generate",
         data={"week": _SUNDAY2, "off": [off]},
         follow_redirects=True,
     )
@@ -828,7 +855,7 @@ def test_a_nurse_added_after_the_first_week_is_still_asked(
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     conn.close()
 
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
 
     assert 'name="last_off:Late Joiner"' in body
     assert 'name="last_off:RN1"' not in body  # already rostered — never re-asked
@@ -842,7 +869,7 @@ def test_the_joiners_answer_is_stored_on_a_ward_that_has_weeks(
     conn.close()
 
     client.post(
-        "/facility/Aranos/sheet/carry-over",
+        "/d/1/sheet/carry-over",
         data={"last_off:Late Joiner": "4"},
         follow_redirects=True,
     )
@@ -862,7 +889,7 @@ def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
     conn.close()
 
     client.post(
-        "/facility/Aranos/sheet/carry-over",
+        "/d/1/sheet/carry-over",
         data={"last_off:RN1": "6", "last_off:Late Joiner": "4"},
         follow_redirects=True,
     )
@@ -883,7 +910,7 @@ def test_an_unanswered_joiner_is_named_in_the_warnings(
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     conn.close()
 
-    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    body = client.get("/d/1/sheet").get_data(as_text=True)
 
     warning = body.split("assumed to start fresh")[0][-200:]
     assert "Late Joiner" in warning

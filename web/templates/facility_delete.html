@@ -3,7 +3,7 @@
 {% block title %}{{ t('facility_delete.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', name=facility.name) }}">
+  <a class="back-link" href="{{ url_for('pages.facility', facility_id=facility.id) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
@@ -25,7 +25,7 @@
   {# A typed confirmation (re-enter the facility name) on top of the CSRF token:
      a stray click or a forged cross-site form cannot trigger an irreversible
      delete — only a deliberate one naming this facility can. #}
-  <form class="form" method="post" action="{{ url_for('pages.facility_delete', name=facility.name) }}">
+  <form class="form" method="post" action="{{ url_for('pages.facility_delete', facility_id=facility.id) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
     <p>{{ t('facility_delete.confirm_prompt') }}</p>
     <p class="muted"><strong>{{ facility.name }}</strong></p>
@@ -44,7 +44,7 @@
       <button type="submit" class="btn danger">
         {{ t('facility_delete.confirm_button') }}
       </button>
-      <a class="btn btn-secondary" href="{{ url_for('pages.facility', name=facility.name) }}">
+      <a class="btn btn-secondary" href="{{ url_for('pages.facility', facility_id=facility.id) }}">
         {{ t('action.cancel') }}
       </a>
     </div>

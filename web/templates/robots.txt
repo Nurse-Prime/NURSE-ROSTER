@@ -1,4 +1,6 @@
 User-agent: *
 Disallow: /facility/
+Disallow: /f/
+Disallow: /d/
 
 Sitemap: {{ site_url }}/sitemap.xml
