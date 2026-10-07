@@ -7,7 +7,7 @@ explanation instead of a crash, and a mistyped name never silently swallows a da
 """
 
 from engine.config import LegalLimits
-from engine.model import Rank, RosterInput
+from engine.model import Rank, RosterInput, WeekHistory
 
 
 class InvalidRosterInput(ValueError):
@@ -72,81 +72,9 @@ def validate_input(roster_input: RosterInput) -> None:
                 f"({entry.end} < {entry.start})."
             )
 
-    cap = roster_input.limits.max_consecutive_days
-    for name, streak in roster_input.carry_over.items():
-        if name not in name_set:
-            problems.append(
-                f"Carry-over for unknown nurse {name!r} — check the spelling."
-            )
-        elif not 0 <= streak <= cap:
-            problems.append(
-                f"Carry-over for {name!r} is {streak}; it must be between 0 and {cap}."
-            )
-
-    for name in roster_input.prev_saturday_full:
-        if name not in name_set:
-            problems.append(
-                f"Previous-Saturday 7-7 flag for unknown nurse {name!r} — "
-                "check the spelling."
-            )
-
-    for name, history in roster_input.sunday_history.items():
-        if name not in name_set:
-            problems.append(
-                f"Sunday history for unknown nurse {name!r} — check the spelling."
-            )
-        elif history.fulls < 0 or history.halves < 0:
-            problems.append(
-                f"Sunday history for {name!r} has negative counts "
-                f"({history.fulls} fulls, {history.halves} halves)."
-            )
-
-    for name in roster_input.prev_weekend_rest:
-        if name not in name_set:
-            problems.append(
-                f"Weekend-rest flag for unknown nurse {name!r} — check the spelling."
-            )
-
-    for name, count in roster_input.weekend_off_history.items():
-        if name not in name_set:
-            problems.append(
-                f"Weekend-off history for unknown nurse {name!r} — "
-                "check the spelling."
-            )
-        elif count < 0:
-            problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
-
-    for name in roster_input.weeks_since_full_sunday:
-        if name not in name_set:
-            problems.append(
-                f"Weeks-since-full-Sunday for unknown nurse {name!r} — "
-                "check the spelling."
-            )
-
-    for name in roster_input.weeks_since_weekend_off:
-        if name not in name_set:
-            problems.append(
-                f"Weeks-since-weekend-off for unknown nurse {name!r} — "
-                "check the spelling."
-            )
-
-    if (
-        roster_input.sunday_cycle_weeks is not None
-        and roster_input.sunday_cycle_weeks < 1
-    ):
-        problems.append(
-            "sunday_cycle_weeks must be at least 1; got "
-            f"{roster_input.sunday_cycle_weeks}."
-        )
-
-    if (
-        roster_input.weekend_off_cycle_weeks is not None
-        and roster_input.weekend_off_cycle_weeks < 1
-    ):
-        problems.append(
-            "weekend_off_cycle_weeks must be at least 1; got "
-            f"{roster_input.weekend_off_cycle_weeks}."
-        )
+    problems.extend(
+        _history_problems(roster_input.history, name_set, roster_input.limits)
+    )
 
     problems.extend(_limits_problems(roster_input.limits))
 
@@ -170,4 +98,91 @@ def _limits_problems(limits: LegalLimits) -> list[str]:
         problems.append(
             f"coverage_floor must be at least 1; got {limits.coverage_floor}."
         )
+    return problems
+
+
+def _history_problems(
+    history: WeekHistory, name_set: set[str], limits: LegalLimits
+) -> list[str]:
+    """Every way the stored-week facts can disagree with the team (spec §1).
+
+    One check per field of :class:`WeekHistory`: a name the team does not
+    have (a spelling drift between a stored week and the current team), a
+    streak outside the legal 0–cap range, a negative count, a cycle below
+    one week.
+    """
+    problems: list[str] = []
+    cap = limits.max_consecutive_days
+    for name, streak in history.carry_over.items():
+        if name not in name_set:
+            problems.append(
+                f"Carry-over for unknown nurse {name!r} — check the spelling."
+            )
+        elif not 0 <= streak <= cap:
+            problems.append(
+                f"Carry-over for {name!r} is {streak}; it must be between 0 and {cap}."
+            )
+
+    for name in history.prev_saturday_full:
+        if name not in name_set:
+            problems.append(
+                f"Previous-Saturday 7-7 flag for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+
+    for name, record in history.sunday_history.items():
+        if name not in name_set:
+            problems.append(
+                f"Sunday history for unknown nurse {name!r} — check the spelling."
+            )
+        elif record.fulls < 0 or record.halves < 0:
+            problems.append(
+                f"Sunday history for {name!r} has negative counts "
+                f"({record.fulls} fulls, {record.halves} halves)."
+            )
+
+    for name in history.prev_weekend_rest:
+        if name not in name_set:
+            problems.append(
+                f"Weekend-rest flag for unknown nurse {name!r} — check the spelling."
+            )
+
+    for name, count in history.weekend_off_history.items():
+        if name not in name_set:
+            problems.append(
+                f"Weekend-off history for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+        elif count < 0:
+            problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
+
+    for name in history.weeks_since_full_sunday:
+        if name not in name_set:
+            problems.append(
+                f"Weeks-since-full-Sunday for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+
+    for name in history.weeks_since_weekend_off:
+        if name not in name_set:
+            problems.append(
+                f"Weeks-since-weekend-off for unknown nurse {name!r} — "
+                "check the spelling."
+            )
+
+    if history.sunday_cycle_weeks is not None and history.sunday_cycle_weeks < 1:
+        problems.append(
+            "sunday_cycle_weeks must be at least 1; got "
+            f"{history.sunday_cycle_weeks}."
+        )
+
+    if (
+        history.weekend_off_cycle_weeks is not None
+        and history.weekend_off_cycle_weeks < 1
+    ):
+        problems.append(
+            "weekend_off_cycle_weeks must be at least 1; got "
+            f"{history.weekend_off_cycle_weeks}."
+        )
+
     return problems

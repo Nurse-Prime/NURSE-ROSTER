@@ -8,7 +8,15 @@ carry-over streak. Night-duty staff are intentionally excluded (v2).
 
 import datetime
 
-from engine.model import DayOffRequest, LeaveEntry, LeaveType, Nurse, Rank, RosterInput
+from engine.model import (
+    DayOffRequest,
+    LeaveEntry,
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterInput,
+    WeekHistory,
+)
 
 # The Sunday that begins the week ending Sat 06 Jun 2026.
 WEEK_START = datetime.date(2026, 5, 31)
@@ -90,7 +98,7 @@ def aranos_input() -> RosterInput:
     return RosterInput(
         week_start=WEEK_START,
         nurses=nurses,
-        carry_over=carry_over,
         requests=requests,
         leave=leave,
+        history=WeekHistory(carry_over=carry_over),
     )

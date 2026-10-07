@@ -24,7 +24,6 @@ def _input(**kwargs: object) -> RosterInput:
     base: dict[str, object] = dict(
         week_start=_WEEK,
         nurses=[Nurse(name="R.N. Amakali", rank=Rank.RN)],
-        carry_over={},
         requests=[],
         leave=[],
     )

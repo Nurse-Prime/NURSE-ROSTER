@@ -159,14 +159,47 @@ class SundayHistory:
     halves: int  # Sundays worked as Am or Pm in the window
 
 
+@dataclass(frozen=True)
+class WeekHistory:
+    """What the stored weeks contribute to one week's solve (spec §1).
+
+    Every field is derived from earlier stored rosters by the application
+    layer — never entered by hand, except the carry-over streak a nurse the
+    tool has never rostered answers at onboarding (spec §10). The defaults are
+    the documented cold-start state: nothing known, every rotation free.
+
+    The first two fields shape the roster itself (H7 across the seam, H9's
+    Saturday-to-Sunday pair); the next three steer the objective (S16, S17);
+    the last four feed only the two overdue-rotation warnings, never the
+    search. An absent name means zero / unknown / not teed, throughout.
+    """
+
+    # Trailing consecutive-work days as of the previous Saturday (0–6).
+    carry_over: dict[str, int] = field(default_factory=dict)
+    # True per nurse when the previous Saturday was a 7-7 (H9 seam input).
+    prev_saturday_full: dict[str, bool] = field(default_factory=dict)
+    # Per-nurse recent Sunday record (S16).
+    sunday_history: dict[str, SundayHistory] = field(default_factory=dict)
+    # True per nurse when the previous week ended Fri+Sat off — the teed-up
+    # half of an S17 weekend-off block.
+    prev_weekend_rest: dict[str, bool] = field(default_factory=dict)
+    # Completed weekend-offs per nurse in the lookback window (S17).
+    weekend_off_history: dict[str, int] = field(default_factory=dict)
+    # Self-calibrated overdue-rotation facts (design 2026-09-09-rotation-
+    # fairness-design.md §3-§4). None/empty: no basis yet to judge "overdue".
+    sunday_cycle_weeks: int | None = None
+    weeks_since_full_sunday: dict[str, int] = field(default_factory=dict)
+    weekend_off_cycle_weeks: int | None = None
+    weeks_since_weekend_off: dict[str, int] = field(default_factory=dict)
+
+
 @dataclass
 class RosterInput:
     """Everything the solver needs to generate one week's roster.
 
     week_start must be a Sunday; the week runs Sun–Sat (spec §scope).
-    carry_over maps nurse_name → trailing consecutive-work days as of the
-    previous Saturday (0–6).  Only needed for cold-start; the engine
-    derives it automatically from week 2 onward (spec §10).
+    ``history`` is what the stored weeks contribute (:class:`WeekHistory`);
+    its default is the cold-start state.
 
     limits holds the fixed legal envelope (including the staffing floor,
     H4) and defaults to STATUTORY_LIMITS — real callers never override it,
@@ -178,31 +211,10 @@ class RosterInput:
 
     week_start: datetime.date
     nurses: list[Nurse]
-    carry_over: dict[str, int]
     requests: list[DayOffRequest]
     leave: list[LeaveEntry]
     limits: LegalLimits = STATUTORY_LIMITS
-    # True per nurse when the previous Saturday was a 7-7 — the H9 seam input.
-    # Derived from the stored prior week from week 2 onward; an absent name means
-    # "unknown / not a full", the documented cold-start default (spec §1, H9).
-    prev_saturday_full: dict[str, bool] = field(default_factory=dict)
-    # Per-nurse recent Sunday record — the S16 rotation input (spec §1). Absent
-    # name = zero history; an empty dict is the documented cold-start state.
-    sunday_history: dict[str, SundayHistory] = field(default_factory=dict)
-    # True per nurse when the previous stored week ended with Fri+Sat off — the
-    # teed-up half of an S17 weekend-off block (spec §1). Absent = not teed.
-    prev_weekend_rest: dict[str, bool] = field(default_factory=dict)
-    # Completed weekend-offs per nurse in the lookback window — the S17 rotation
-    # input (spec §1). Absent name = zero, the cold-start state (rotates freely).
-    weekend_off_history: dict[str, int] = field(default_factory=dict)
-    # Self-calibrated overdue-rotation facts (design 2026-09-09-rotation-
-    # fairness-design.md §3-§4): derived from stored weeks, feeding only the
-    # two overdue warnings below — never the solve itself. None/empty are
-    # the documented cold-start states (no basis yet to judge "overdue").
-    sunday_cycle_weeks: int | None = None
-    weeks_since_full_sunday: dict[str, int] = field(default_factory=dict)
-    weekend_off_cycle_weeks: int | None = None
-    weeks_since_weekend_off: dict[str, int] = field(default_factory=dict)
+    history: WeekHistory = field(default_factory=WeekHistory)
     # Standing short-staffed declaration (rulings D2/D3, 2026-07-17): relaxes
     # H3/H4 into phase-A-minimized warned shortfalls. NEVER defaults on — the
     # facility opts in once, in settings, after reading the indirect-

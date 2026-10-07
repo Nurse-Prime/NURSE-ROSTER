@@ -18,6 +18,7 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     SundayHistory,
+    WeekHistory,
 )
 from tests import fakes
 from tests.seed import SEED_TEAM, SEED_WEEK
@@ -278,18 +279,20 @@ def make_input(
     return RosterInput(
         week_start=week_start,
         nurses=nurses,
-        carry_over=carry_over or {n.name: 0 for n in nurses},
         requests=requests or [],
         leave=leave or [],
         limits=limits or STATUTORY_LIMITS,
-        prev_saturday_full=prev_saturday_full or {},
-        sunday_history=sunday_history or {},
-        prev_weekend_rest=prev_weekend_rest or {},
-        weekend_off_history=weekend_off_history or {},
-        sunday_cycle_weeks=sunday_cycle_weeks,
-        weeks_since_full_sunday=weeks_since_full_sunday or {},
-        weekend_off_cycle_weeks=weekend_off_cycle_weeks,
-        weeks_since_weekend_off=weeks_since_weekend_off or {},
+        history=WeekHistory(
+            carry_over=carry_over or {n.name: 0 for n in nurses},
+            prev_saturday_full=prev_saturday_full or {},
+            sunday_history=sunday_history or {},
+            prev_weekend_rest=prev_weekend_rest or {},
+            weekend_off_history=weekend_off_history or {},
+            sunday_cycle_weeks=sunday_cycle_weeks,
+            weeks_since_full_sunday=weeks_since_full_sunday or {},
+            weekend_off_cycle_weeks=weekend_off_cycle_weeks,
+            weeks_since_weekend_off=weeks_since_weekend_off or {},
+        ),
     )
 
 

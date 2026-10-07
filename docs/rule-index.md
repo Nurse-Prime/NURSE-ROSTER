@@ -190,14 +190,14 @@ direct *or* indirect supervision, so this is lawful, not a workaround.
 | Concern | File |
 |---|---|
 | The legal envelope (60h, 6 days, floor of 3) | `engine/config.py` |
-| Data types — `Nurse`, `ShiftState`, `RosterInput`, `RosterOutput` | `engine/model.py` |
+| Data types — `Nurse`, `ShiftState`, `RosterInput`, `WeekHistory`, `RosterOutput` | `engine/model.py` |
 | Requests + leave → pinned cells | `engine/pins.py` |
 | Why a week was refused, in the in-charge's language | `engine/solver.py:_diagnose_infeasibility` |
 | Warnings on a finished roster | `engine/warnings.py` |
 | Coverage counts per block | `engine/warnings.py:coverage_summary` |
 | Plain-text roster output | `engine/render.py` |
 | Persistence (facilities, teams, stored weeks) | `app/store.py` |
-| **Closing the week seam** between stored weeks | `app/service.py:_seam_inputs_for` |
+| **Closing the week seam** between stored weeks | `app/service.py:derive_week_history` (loaded by `week_history_for`) |
 | Command line | `app/cli.py` |
 | Web pages and endpoints | `web/views.py` |
 | Shift → colour/label in the grid | `web/display.py` |

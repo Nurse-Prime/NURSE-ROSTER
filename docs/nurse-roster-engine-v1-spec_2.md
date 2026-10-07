@@ -32,6 +32,8 @@ A `7-7` nurse is present for the **whole day**, so counts toward **both** blocks
 | Facility config | Nothing coverage-related is configurable since the 2026-07-14 standard-week ruling: the floor is statutory (H4) and the coverage target is abolished (S1 removed) — aside from the short-staffed declaration below, which toggles *enforcement* of H3/H4, never the floor's value. |
 | Short-staffed declaration | Facility-level, **standing** boolean, default **off**, entered once in Settings — never a per-week choice. Relaxes H3/H4 into phase-A-minimized, locked shortfalls (rulings 2026-07-17/18) — see H3/H4's declared-facility exemption. Every gap it permits is a durable warning; the RN-less one carries the indirect-supervision instruction. |
 
+The carry-over streak, the previous-Saturday flag, the Sunday history and the weekend-off seam — every input the stored weeks contribute — travel together as the week's **history** (`WeekHistory`): one object the application derives from the stored weeks and the engine reads, so the solve and the later re-derivation of a stored week's warnings can never disagree (architecture fix 3, 2026-10-07). No rule changes.
+
 ---
 
 ## 2. Decision variable

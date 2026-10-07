@@ -49,7 +49,6 @@ def _solve(
         RosterInput(
             week_start=WEEK,
             nurses=TEAM,
-            carry_over={},
             requests=list(requests),
             leave=list(leave),
         )

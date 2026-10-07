@@ -94,7 +94,7 @@ def test_h7_no_more_than_six_consecutive_days(roster: RosterOutput) -> None:
     for name, sched in roster.grid.items():
         if name == srn:
             continue
-        streak = ri.carry_over.get(name, 0)
+        streak = ri.history.carry_over.get(name, 0)
         for d, state in enumerate(sched):
             streak = streak + 1 if state.is_working else 0
             assert streak <= max_consec, f"{name}: {streak} consecutive by day {d}"

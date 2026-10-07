@@ -36,9 +36,7 @@ def main() -> int:
         key=lambda n: n.name,
     )
     result = solve_week(
-        RosterInput(
-            week_start=SEED_WEEK, nurses=nurses, carry_over={}, requests=[], leave=[]
-        )
+        RosterInput(week_start=SEED_WEEK, nurses=nurses, requests=[], leave=[])
     )
     if not isinstance(result, RosterOutput):
         print(f"the seeded week was refused: {result.reason}", file=sys.stderr)

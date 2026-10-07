@@ -134,7 +134,9 @@ def solve_week(
     )
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
-    add_h7(model, shift_vars, nurses, roster_input.carry_over, roster_input.limits)
+    add_h7(
+        model, shift_vars, nurses, roster_input.history.carry_over, roster_input.limits
+    )
     splits = add_h8(
         model,
         shift_vars,
@@ -143,7 +145,9 @@ def solve_week(
         roster_input.leave,
         roster_input.week_start,
     )
-    rn_pairs = add_h9(model, shift_vars, nurses, roster_input.prev_saturday_full)
+    rn_pairs = add_h9(
+        model, shift_vars, nurses, roster_input.history.prev_saturday_full
+    )
     add_h10(
         model,
         shift_vars,
@@ -169,16 +173,16 @@ def solve_week(
         model,
         shift_vars,
         nurses,
-        roster_input.prev_weekend_rest,
-        roster_input.weekend_off_history,
+        roster_input.history.prev_weekend_rest,
+        roster_input.history.weekend_off_history,
     )
     arrangement = objective.arrangement_terms(
         model,
         shift_vars,
         nurses,
-        roster_input.sunday_history,
-        roster_input.prev_weekend_rest,
-        roster_input.weekend_off_history,
+        roster_input.history.sunday_history,
+        roster_input.history.prev_weekend_rest,
+        roster_input.history.weekend_off_history,
         completion_misses,
     )
     splits_expr = cp_model.LinearExpr.sum(splits)
@@ -206,8 +210,8 @@ def solve_week(
                     nurses,
                     roster_input.requests,
                     roster_input.leave,
-                    roster_input.carry_over,
-                    roster_input.prev_saturday_full,
+                    roster_input.history.carry_over,
+                    roster_input.history.prev_saturday_full,
                     roster_input.limits,
                     roster_input.week_start,
                     allow_short_staffed=True,
@@ -241,8 +245,8 @@ def solve_week(
             nurses,
             roster_input.requests,
             roster_input.leave,
-            roster_input.carry_over,
-            roster_input.prev_saturday_full,
+            roster_input.history.carry_over,
+            roster_input.history.prev_saturday_full,
             roster_input.limits,
             roster_input.week_start,
             allow_short_staffed=roster_input.allow_short_staffed,
@@ -971,7 +975,9 @@ def _extract_solution(
     # Each nurse's trailing consecutive-work streak as of Saturday becomes next
     # week's incoming carry_over, closing the week seam automatically (spec §10).
     ending_streak = {
-        name: _trailing_work_streak(schedule, roster_input.carry_over.get(name, 0))
+        name: _trailing_work_streak(
+            schedule, roster_input.history.carry_over.get(name, 0)
+        )
         for name, schedule in grid.items()
     }
 
@@ -988,11 +994,7 @@ def _extract_solution(
         coverage,
         srn_name,
         rn_names,
-        prev_saturday_full=roster_input.prev_saturday_full,
-        sunday_cycle_weeks=roster_input.sunday_cycle_weeks,
-        weeks_since_full_sunday=roster_input.weeks_since_full_sunday,
-        weekend_off_cycle_weeks=roster_input.weekend_off_cycle_weeks,
-        weeks_since_weekend_off=roster_input.weeks_since_weekend_off,
+        history=roster_input.history,
     )
 
     return RosterOutput(

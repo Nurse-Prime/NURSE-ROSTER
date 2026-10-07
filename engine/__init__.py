@@ -21,6 +21,7 @@ from engine.model import (
     ShiftState,
     SolveStats,
     SundayHistory,
+    WeekHistory,
 )
 from engine.render import render_roster
 from engine.solver import SolverTimedOut, solve_week
@@ -47,6 +48,7 @@ __all__ = [
     "SolverTimedOut",
     "SundayHistory",
     "TeamSummary",
+    "WeekHistory",
     "coverage_summary",
     "generate_warnings",
     "render_roster",

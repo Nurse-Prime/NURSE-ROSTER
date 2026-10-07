@@ -41,7 +41,6 @@ from web.views import (
     _last_off_chips,
     _parse_carry_streak,
     _parse_off_entries,
-    _prev_saturday_full_for,
     _seam_saturday,
 )
 
@@ -277,31 +276,35 @@ def test_bad_date_is_404(client: FlaskClient) -> None:
 # --- view-time seam facts (what the sheet's warnings re-derive) ------------
 
 
-def test_prev_saturday_full_for_reads_prior_week(db: str) -> None:
-    """The view-time H9 seam flag (spec H9 amendment): mirrors
-    app.service._seam_inputs_for's prev_saturday_full derivation, but
-    read-only, and tolerant of a missing prior week rather than raising.
+def test_week_history_for_reads_the_prior_week(db: str) -> None:
+    """The view-time history (spec §1) is the same derivation generation used:
+    the H9 seam flag comes from the immediately prior stored week's Saturday
+    column, and reads empty — never raises — when there is none.
 
     Engineering a real chained seam *pair* through this fixture is
     impractical at zero slack (see _TEAM's docstring above), so this tests
-    the helper's derivation directly; the seam warning path itself is
-    asserted against a real solved grid in
-    tests/test_forced_pairs.py::test_seam_pair_is_warned_by_name.
+    the derivation directly; the seam warning path itself is asserted against
+    a real solved grid in tests/test_forced_pairs.py::test_seam_pair_is_warned_by_name.
     """
     conn = store.connect(db)
     dept_id = _department_id(conn, "Aranos")
+    department = store.load_department(conn, dept_id)
     sunday = datetime.date.fromisoformat(_SUNDAY)
 
     # No week stored before _SUNDAY (the fixture's only saved week) -> the
     # flag reads empty rather than raising (cold start / a gap).
-    assert _prev_saturday_full_for(conn, dept_id, sunday) == {}
+    assert service.week_history_for(conn, department, sunday).prev_saturday_full == {}
 
     # _SUNDAY is the immediately-prior week for the following Sunday -> its
-    # Saturday column (grid index 6) becomes the seam flag.
+    # Saturday column (grid index 6) becomes the seam flag, True entries only.
     prior = store.load_roster(conn, dept_id, sunday)
-    expected = {name: sched[6] is ShiftState.FULL for name, sched in prior.grid.items()}
+    expected = {
+        name: True for name, sched in prior.grid.items() if sched[6] is ShiftState.FULL
+    }
     next_week = sunday + datetime.timedelta(days=7)
-    assert _prev_saturday_full_for(conn, dept_id, next_week) == expected
+    assert service.week_history_for(conn, department, next_week).prev_saturday_full == (
+        expected
+    )
     assert expected  # sanity: the fixture's team actually produced grid data
 
 
@@ -355,11 +358,10 @@ def _seed_cadence_facility(conn: store.Connection, weeks: int) -> int:
     return dept_id
 
 
-def test_cadence_facts_for_reads_stored_history(db: str) -> None:
+def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
     """The view-time overdue-rotation facts (design 2026-09-09-rotation-
-    fairness-design.md §3-§4): the read-only twin of ``_prev_saturday_full_for``
-    for the four cadence facts, which are no more derivable from one stored
-    grid than the H9 seam flag is.
+    fairness-design.md §3-§4) ride the same history as the seam flag: no
+    more derivable from one stored grid than the H9 flag is.
 
     Tolerant of no history at all (cold start → nothing to calibrate against,
     so no nurse is judged overdue), and calibrated from the team's own
@@ -367,9 +369,10 @@ def test_cadence_facts_for_reads_stored_history(db: str) -> None:
     """
     conn = store.connect(db)
     dept_id = _seed_cadence_facility(conn, weeks=0)
+    department = store.load_department(conn, dept_id)
     first = datetime.date.fromisoformat(_SUNDAY)
 
-    cold = service.cadence_facts_for(conn, dept_id, _CADENCE_TEAM, first)
+    cold = service.week_history_for(conn, department, first)
     assert cold.sunday_cycle_weeks is None
     assert cold.weeks_since_full_sunday == {}
 
@@ -379,8 +382,8 @@ def test_cadence_facts_for_reads_stored_history(db: str) -> None:
             dept_id,
             _sunday_week(first + datetime.timedelta(days=7 * n), _CADENCE_SUNDAYS),
         )
-    facts = service.cadence_facts_for(
-        conn, dept_id, _CADENCE_TEAM, first + datetime.timedelta(days=35)
+    facts = service.week_history_for(
+        conn, department, first + datetime.timedelta(days=35)
     )
     # 3 floor nurses, 1 full Sunday observed per week -> ceil(3 / 1.0) = 3.
     assert facts.sunday_cycle_weeks == 3

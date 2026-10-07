@@ -13,6 +13,7 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    WeekHistory,
 )
 from engine.solver import solve_week
 
@@ -29,7 +30,6 @@ def _solve(team: list[Nurse]) -> RosterOutput | object:
         RosterInput(
             week_start=WEEK,
             nurses=team,
-            carry_over={},
             requests=[],
             leave=[],
         )
@@ -103,10 +103,9 @@ def test_seam_pair_is_warned_by_name() -> None:
         RosterInput(
             week_start=WEEK,
             nurses=team,
-            carry_over={},
             requests=requests,
             leave=[],
-            prev_saturday_full={"RNb": True},
+            history=WeekHistory(prev_saturday_full={"RNb": True}),
         )
     )
     assert isinstance(out, RosterOutput), getattr(out, "reason", out)
