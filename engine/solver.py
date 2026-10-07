@@ -445,8 +445,6 @@ def _lock_tiers(
         model.minimize(tier.objective())
         solver = _make_solver(budget.slice_for(tier.fraction), num_workers)
         status = solver.solve(model)
-        budget.charge(solver)
-        wall_time += solver.wall_time
 
         if status == cp_model.INFEASIBLE:
             if position == 0:
@@ -467,8 +465,13 @@ def _lock_tiers(
                 f"Solver returned an unexpected status: {solver.status_name(status)}"
             )
         # Read the count off the solution, not the objective value: with a
-        # tie-break the objective is no longer the count.
+        # tie-break the objective is no longer the count. The ledger is charged
+        # only here: a solve that ended in INFEASIBLE or UNKNOWN never reaches
+        # phase B, so its timings are never needed (and a stubbed solve in the
+        # timeout test has no response to read them from).
         model.add(tier.expr <= round(solver.value(tier.expr)))
+        budget.charge(solver)
+        wall_time += solver.wall_time
         statuses.append(status)
         last_solver = solver
     assert last_solver is not None  # tiers is never empty (_tiers_for)
