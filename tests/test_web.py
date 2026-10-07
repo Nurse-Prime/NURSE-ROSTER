@@ -1,10 +1,12 @@
-"""Tests for the web interface (build-plan W1).
+"""Tests for the web interface around the register.
 
 These drive the Flask app through its test client against the real (local
-Supabase) Postgres database, truncated per test and seeded via the CLI exactly
-as tests/test_cli.py does. They prove each read-only
-page renders the right data, and that bad input (unknown facility, unsaved week,
-malformed date) is a clean 404 rather than a stack trace.
+Supabase) Postgres database, truncated per test and seeded through the service
+with a replayed solve (tests/conftest.py). They cover the pages around the sheet
+— the facilities list, facility and department forms, team, saved weeks,
+settings, account, auth and the PWA shell — and that bad input (unknown
+facility, malformed date) is a clean 404 rather than a stack trace. The sheet
+itself is tested in tests/test_sheet.py.
 """
 
 import datetime
@@ -250,149 +252,29 @@ def test_home_lists_facilities(client: FlaskClient) -> None:
     assert b"Aranos" in resp.data
 
 
-def test_hub_links_to_team_and_weeks(client: FlaskClient) -> None:
-    # The hub stays lean: it shows tile counts and links to the Team and Past
-    # weeks pages, not the full team/list inline.
-    resp = client.get("/facility/Aranos")
-    assert resp.status_code == 200
-    body = resp.data.decode()
-    assert "7 staff" in body  # the Team tile's count
-    assert "/facility/Aranos/team" in body
-    assert "/facility/Aranos/weeks" in body
-    # The latest week still links through to its own roster page.
-    assert f"/facility/Aranos/week/{_SUNDAY}" in body
-
-
 def test_team_page_lists_the_team(client: FlaskClient) -> None:
     resp = client.get("/facility/Aranos/team")
     assert resp.status_code == 200
     body = resp.data.decode()
     assert "SRN1" in body and "RN1" in body
-    assert "/facility/Aranos/team/SRN1/edit" in body  # each row links to edit
+    assert "/facility/Aranos/team/edit" in body  # the one place to change the team
 
 
 def test_weeks_page_lists_saved_weeks(client: FlaskClient) -> None:
     resp = client.get("/facility/Aranos/weeks")
     assert resp.status_code == 200
-    assert f"/facility/Aranos/week/{_SUNDAY}" in resp.data.decode()
-
-
-def test_roster_page_renders_visual_grid(client: FlaskClient) -> None:
-    resp = client.get(f"/facility/Aranos/week/{_SUNDAY}")
-    assert resp.status_code == 200
-    body = resp.data.decode()
-    assert "SRN1" in body  # a nurse row
-    assert "Week of" in body
-    assert "cell-" in body  # at least one colour-coded shift cell
-    assert "Key" in body  # the legend is present
-
-
-def test_roster_grid_labels_every_rank_band(client: FlaskClient) -> None:
-    """Each rank band is named — including the first (topmost) one.
-
-    The separator row used to skip the first group, so the highest rank sat
-    unlabeled while the bands below were named (2026-07-14 onboarding
-    critique, P2).
-    """
-    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").data.decode()
-    assert body.count('class="rank-sep"') == 3  # one label per band: SRN, RN, EN
-    assert ">SRN</td>" in body  # the top band, previously the unlabeled one
+    assert f"/facility/Aranos/sheet?week={_SUNDAY}" in resp.data.decode()
 
 
 def test_unknown_facility_is_404(client: FlaskClient) -> None:
     assert client.get("/facility/Nope").status_code == 404
 
 
-def test_unsaved_week_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Aranos/week/2099-01-04").status_code == 404
-
-
 def test_bad_date_is_404(client: FlaskClient) -> None:
     assert client.get("/facility/Aranos/week/not-a-date").status_code == 404
 
 
-# --- W2a: generate a week from the browser --------------------------------
-
-
-def test_generate_form_shows_a_week(client: FlaskClient) -> None:
-    resp = client.get("/facility/Aranos/generate")
-    assert resp.status_code == 200
-    body = resp.data.decode()
-    assert "Generate roster" in body  # the submit button
-    assert "Which week?" in body
-
-
-def test_generate_page_states_day_shift_scope(client: FlaskClient) -> None:
-    """v1 rosters the day shift only (night duty is v2) — the page must SAY so.
-
-    Found live 2026-07-13: the first external user marked up her NIGHT team's
-    week and read the capacity banner as nonsense, because nothing on the page
-    says the tool builds the 07:00–19:00 day roster.
-    """
-    html = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    assert "07:00" in html and "19:00" in html
-    assert "Night duty" in html
-
-
-def test_generate_day_scope_note_is_translated(client: FlaskClient) -> None:
-    client.get("/language/af")  # sets the language cookie
-    html = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    assert "dagrooster" in html
-
-
-def test_generate_creates_roster_and_redirects(client: FlaskClient) -> None:
-    # The seeded week is _SUNDAY; generate the *next* Sunday, which is free.
-    resp = client.post("/facility/Aranos/generate", data={"week": "2026-06-07"})
-    assert resp.status_code == 302
-    assert "/facility/Aranos/week/2026-06-07" in resp.headers["Location"]
-    # Following the redirect renders the freshly saved roster grid.
-    followed = client.get(resp.headers["Location"])
-    assert followed.status_code == 200
-    assert b"cell-" in followed.data
-
-
-def test_generate_duplicate_week_is_friendly(client: FlaskClient) -> None:
-    # _SUNDAY was already generated by the fixture — no silent overwrite, no crash.
-    resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
-    assert resp.status_code == 200
-    assert b"already done" in resp.data
-
-
-def test_generate_page_renders_for_an_empty_team(dsn: str) -> None:
-    # Zero-nurse department = normal onboarding state (created, team not added
-    # yet) — the generate form must still render cleanly, not crash.
-    assert _run(dsn, "add-facility", "Empty") == 0
-    app = create_app(dsn)
-    app.config["CSRF_PROTECT"] = False
-    app.config["LOGIN_DISABLED"] = True
-    resp = app.test_client().get("/facility/Empty/generate")
-    assert resp.status_code == 200
-
-
-def test_generate_post_on_an_empty_team_shows_the_engine_error(dsn: str) -> None:
-    # A POST on an empty team must reach the engine and show its own
-    # validation error, never a crash.
-    assert _run(dsn, "add-facility", "Empty") == 0
-    app = create_app(dsn)
-    app.config["CSRF_PROTECT"] = False
-    app.config["LOGIN_DISABLED"] = True
-    resp = app.test_client().post("/facility/Empty/generate", data={"week": _SUNDAY})
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert "nurse pool is empty" in body  # engine's own InvalidRosterInput message
-
-
-def test_roster_page_shows_engine_warnings(client: FlaskClient) -> None:
-    """The saved-week page lists the engine's advisory warnings (spec §7).
-
-    Warnings are derivable from the stored grid + team + config, so they are
-    recomputed at view time — no schema change, and weeks saved before this
-    feature existed get them too. "Sunday duty:" appears on every real week
-    (the coverage floor guarantees Sunday workers), so it is the stable probe.
-    """
-    resp = client.get(f"/facility/Aranos/week/{_SUNDAY}")
-    assert resp.status_code == 200
-    assert b"Sunday duty" in resp.data
+# --- view-time seam facts (what the sheet's warnings re-derive) ------------
 
 
 def test_prev_saturday_full_for_reads_prior_week(db: str) -> None:
@@ -508,7 +390,13 @@ def test_cadence_facts_for_reads_stored_history(db: str) -> None:
     conn.close()
 
 
-def test_roster_page_shows_the_overdue_sunday_warning(
+# ---------------------------------------------------------------------------
+# Team-page rotation summary (brainstormed 2026-09-10 — plain-English
+# Sunday/weekend-off fairness lines, a display feature, not a spec warning)
+# ---------------------------------------------------------------------------
+
+
+def test_the_overdue_sunday_warning_reaches_the_sheet(
     db: str, client: FlaskClient
 ) -> None:
     """The overdue-rotation warnings actually reach the page (final-review gap).
@@ -517,7 +405,7 @@ def test_roster_page_shows_the_overdue_sunday_warning(
     re-derive is a warning that silently never fires — which is exactly what
     happened to these two until the cadence facts were threaded through. Six
     lopsided weeks put B and C at 6 weeks without a full Sunday against a
-    3-week observed cadence (past the 1.5x margin), so the last week's page
+    3-week observed cadence (past the 1.5x margin), so the last week's sheet
     must name them.
     """
     conn = store.connect(db)
@@ -525,18 +413,12 @@ def test_roster_page_shows_the_overdue_sunday_warning(
     conn.close()
 
     last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
-    resp = client.get(f"/facility/Cadence/week/{last.isoformat()}")
+    resp = client.get(f"/facility/Cadence/sheet?week={last.isoformat()}")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     # The apostrophe in "hasn't" is HTML-escaped by Jinja — probe the rest.
     assert "had a full Sunday in 6 weeks" in body, body
     assert "B: hasn" in body and "C: hasn" in body
-
-
-# ---------------------------------------------------------------------------
-# Team-page rotation summary (brainstormed 2026-09-10 — plain-English
-# Sunday/weekend-off fairness lines, a display feature, not a spec warning)
-# ---------------------------------------------------------------------------
 
 
 def _grid_week(
@@ -815,234 +697,10 @@ def _seed_cadence_facility_with_team(
     return dept_id
 
 
-def test_generate_flashes_the_quality_note(
-    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A cut-short solve's note is flashed once at generation time (spec §7).
-
-    The note describes the solve run, not the roster — it is not derivable
-    from the stored grid, so the redirect must carry it via flash or it is
-    lost (exactly how the 2026-07-06 live decay went unnoticed). The service
-    is stubbed: starving the real solver through three layers would make the
-    test slow and flaky, and the flash plumbing is what's under test.
-    """
-    # No apostrophes: Jinja autoescape would render them as &#39; and the
-    # byte-level assertion below would miss a real render.
-    note = "The solver ran out of time arranging the shifts for this week."
-    canned = RosterOutput(
-        week_start=datetime.date.fromisoformat(_SUNDAY),
-        grid={"RN1": [ShiftState.REST] * 7},
-        weekly_hours={"RN1": 0},
-        ending_streak={"RN1": 0},
-        coverage=[],
-        warnings=[],
-        quality_note=note,
-    )
-    monkeypatch.setattr(service, "generate_week", lambda *a, **k: canned)
-    # The redirect lands on _SUNDAY's page, which the fixture already saved —
-    # the stub only supplies the note; the page renders the stored week.
-    resp = client.post(
-        "/facility/Aranos/generate", data={"week": _SUNDAY}, follow_redirects=True
-    )
-    assert resp.status_code == 200
-    assert note.encode() in resp.data
-
-
-def test_generate_infeasible_shows_honest_screen(db: str, client: FlaskClient) -> None:
-    # One EN cannot satisfy the RN floor — an honest explanation, not a roster.
-    assert _run(db, "add-facility", "Tiny") == 0
-    assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
-    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
-    assert resp.status_code == 200
-    assert b"staffed legally" in resp.data
-
-
-def test_infeasible_reason_is_translated(db: str, client: FlaskClient) -> None:
-    """The refusal reason renders from the i18n catalog in the reader's
-    language — an AF reader must not get the engine's English paragraph
-    (first-external-user finding, 2026-07-16)."""
-    assert _run(db, "add-facility", "Tiny") == 0
-    assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
-    client.get("/language/af")  # sets the language cookie
-    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
-    assert resp.status_code == 200
-    # A 1-nurse team trips precheck's team_too_small; AF copy from the catalog:
-    assert "Onderbemanning".encode() in resp.data
-    assert b"Understaffing" not in resp.data  # the engine's English is gone
-
-
-# --- W2c: the off-grid marks survive every non-success outcome -------------
-# The marks live only in the page's DOM until submit, so any server-rendered
-# re-show starts blank unless the view stamps them back (data-state/data-leave
-# rehydration, originally PR #48, removed with the target machinery in PR #52
-# and reinstated here). A nurse who marked a full grid and hit a refusal or an
-# error must never have to re-enter it (found live verifying PR #55).
-
-
-def test_infeasible_go_back_carries_the_off_entries(
-    db: str, client: FlaskClient
-) -> None:
-    # One EN cannot satisfy the RN floor, so this POST lands on the refusal
-    # page. Its "Go back and adjust" link must carry the submitted off values
-    # as query parameters (pipe URL-encodes to %7C) so the form can repaint.
-    assert _run(db, "add-facility", "Tiny") == 0
-    assert _run(db, "add-nurse", "Tiny", "Solo", "--rank", "EN") == 0
-    resp = client.post(
-        "/facility/Tiny/generate",
-        data={"week": _SUNDAY, "off": ["Solo|2026-06-01|requested"]},
-    )
-    assert resp.status_code == 200
-    assert b"staffed legally" in resp.data  # sanity: this IS the refusal page
-    assert b"off=Solo%7C2026-06-01%7Crequested" in resp.data
-
-
-def test_generate_get_rehydrates_off_marks_from_query(client: FlaskClient) -> None:
-    # The refusal page's go-back link is a plain GET; the form must repaint
-    # the marks it carries — a requested day and a typed leave day alike.
-    resp = client.get(
-        "/facility/Aranos/generate?week=2026-06-07"
-        "&off=RN1|2026-06-08|requested&off=EN2|2026-06-09|leave:sick"
-    )
-    assert resp.status_code == 200
-    page = resp.data.decode()
-    assert re.search(
-        r'data-nurse="RN1"\s+data-date="2026-06-08"[^>]*data-state="requested"', page
-    )
-    assert re.search(
-        r'data-nurse="EN2"\s+data-date="2026-06-09"[^>]*'
-        r'data-state="leave" data-leave="sick"',
-        page,
-    )
-
-
-def test_generate_grid_offers_a_row_select_per_nurse(client: FlaskClient) -> None:
-    """Each nurse's name in the off-grid is a control that selects her whole
-    week, so a full week of leave is two taps instead of ~21."""
-    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    assert page.count('class="row-select"') == 7  # the seeded team
-    assert re.search(r'<button[^>]*class="row-select"[^>]*data-row="RN1"', page)
-
-
-def test_generate_grid_has_a_bulk_action_bar(client: FlaskClient) -> None:
-    """The bar that appears once cells are selected is server-rendered and
-    starts hidden — the JS only toggles it, so no-JS loses nothing it had."""
-    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    assert 'id="bulkBar"' in page
-    assert re.search(r'<div[^>]*id="bulkBar"[^>]*hidden', page)
-
-
-def test_generate_leave_sheet_offers_requested_off(client: FlaskClient) -> None:
-    """Bulk-marking requested days off matters as much as leave, so the sheet
-    offers it alongside the leave types (it was leave-only before)."""
-    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    assert 'data-type="requested"' in page
-    assert "Requested day off" in page
-
-
-def test_generate_row_select_carries_the_nurse_name_not_an_index(
-    client: FlaskClient,
-) -> None:
-    """The row control keys off the name the cells already carry, so the two
-    can never drift apart (the cells' data-nurse is the submit key)."""
-    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    for nurse_name, _rank in _TEAM:
-        assert f'data-row="{nurse_name}"' in page
-
-
-def test_generate_get_rejects_malformed_off_param(client: FlaskClient) -> None:
-    # Off values only ever come from links this app built itself, so a
-    # malformed one is tampering — the same clean 400 as the POST parser.
-    resp = client.get("/facility/Aranos/generate?week=2026-06-07&off=garbage")
-    assert resp.status_code == 400
-
-
-def test_generate_error_reshow_keeps_the_off_marks(client: FlaskClient) -> None:
-    # A request naming an unknown nurse is a real InvalidRosterInput: the view
-    # re-shows the form with the error banner — and every valid mark intact.
-    resp = client.post(
-        "/facility/Aranos/generate",
-        data={
-            "week": "2026-06-07",
-            "off": ["Ghost|2026-06-08|requested", "RN1|2026-06-08|requested"],
-        },
-    )
-    assert resp.status_code == 200
-    assert b"Ghost" in resp.data  # the validation error is shown
-    assert re.search(
-        r'data-nurse="RN1"\s+data-date="2026-06-08"[^>]*data-state="requested"',
-        resp.data.decode(),
-    )
-
-
-def test_generate_already_done_reshow_keeps_the_off_marks(
-    client: FlaskClient,
-) -> None:
-    # The fixture already stored _SUNDAY, so this POST re-shows the form with
-    # the "already generated" note — the marks must survive that path too.
-    resp = client.post(
-        "/facility/Aranos/generate",
-        data={"week": _SUNDAY, "off": ["EN1|2026-06-02|leave:annual"]},
-    )
-    assert resp.status_code == 200
-    assert re.search(
-        r'data-nurse="EN1"\s+data-date="2026-06-02"[^>]*'
-        r'data-state="leave" data-leave="annual"',
-        resp.data.decode(),
-    )
-
-
-def test_generate_across_a_gap_explains_instead_of_crashing(
-    client: FlaskClient,
-) -> None:
-    # Only _SUNDAY (2026-05-31) is stored. Asking for 2026-06-14 skips the
-    # contiguous week (06-07), so the streak carried from 05-31 would be stale.
-    # The service refuses (CarryOverGapError); the web layer must turn that into a
-    # plain-language nudge, not a 500 — and point the form at the week to do next.
-    resp = client.post("/facility/Aranos/generate", data={"week": "2026-06-14"})
-    assert resp.status_code == 200  # not a redirect (nothing was saved) and not a crash
-    assert b"week by week" in resp.data  # the honest carry-over-gap explanation
-    # The form has been switched to the contiguous week that must be rostered first.
-    assert b'value="2026-06-07"' in resp.data
-    # Nothing was persisted for the gap week — it is still un-rostered.
-    assert client.get("/facility/Aranos/week/2026-06-14").status_code == 404
-
-
-def test_generate_before_a_stored_week_explains_and_moves_forward(
-    client: FlaskClient,
-) -> None:
-    """Weeks are planned strictly forward (decision 013). _SUNDAY is stored, so
-    the week before it can't be planned: a plain-language nudge, the form moved
-    to the one week that can be, and nothing saved — never a crash."""
-    resp = client.post("/facility/Aranos/generate", data={"week": "2026-05-24"})
-    assert resp.status_code == 200
-    assert b"weeks are planned in order" in resp.data
-    assert b'value="2026-06-07"' in resp.data
-    assert client.get("/facility/Aranos/week/2026-05-24").status_code == 404
-
-
-def test_sheet_generate_before_a_stored_week_explains(client: FlaskClient) -> None:
-    resp = client.post("/facility/Aranos/sheet/generate", data={"week": "2026-05-24"})
-    assert resp.status_code == 200
-    assert b"weeks are planned in order" in resp.data
-    assert client.get("/facility/Aranos/week/2026-05-24").status_code == 404
-
-
-def test_generate_seam_holds_across_two_weeks(client: FlaskClient) -> None:
-    # Two consecutive weeks both generate through the web layer (the seam loads
-    # week N-1's ending streak as week N's carry-over inside the service).
-    first = client.post("/facility/Aranos/generate", data={"week": "2026-06-07"})
-    assert first.status_code == 302
-    second = client.post("/facility/Aranos/generate", data={"week": "2026-06-14"})
-    assert second.status_code == 302
-    assert "/facility/Aranos/week/2026-06-14" in second.headers["Location"]
-
-
 # --- W2b: parsing the "who's off" grid into engine pins -------------------
 # Unit tests of the parsing logic — deterministic and solve-free. The
-# POST -> generate -> persist path is covered by the W2a tests above, and the
-# engine's own tests prove a D(r)/leave pin is honoured (H2); doing a full
-# solve here too made these flaky under load (a slow solve hit the timeout
-# guard and returned a clean 200 instead of a 302).
+# POST -> generate -> persist path is covered in tests/test_sheet.py, and the
+# engine's own tests prove a D(r)/leave pin is honoured (H2).
 
 
 def test_parse_off_entries_maps_requested_and_leave() -> None:
@@ -1064,15 +722,14 @@ def test_parse_off_entries_rejects_malformed_input() -> None:
         _parse_off_entries(["not-a-valid-entry"])
 
 
-# --- W3: team management (create facility, add nurse) ----------------------
+# --- W3: creating a facility ------------------------------------------------
 
 
 def test_create_facility_redirects_and_lists_it(client: FlaskClient) -> None:
     resp = client.post("/facility/new", data={"name": "Outapi"})
     assert resp.status_code == 302
-    assert "/facility/Outapi" in resp.headers["Location"]
-    # A brand-new facility has no team, so its hub sends her to the register —
-    # the one screen where the work starts (design 2026-08-20 §8).
+    assert resp.headers["Location"].endswith("/facility/Outapi/sheet")
+    # A new clinic opens on its register — the one screen where the work starts.
     page = client.get("/facility/Outapi", follow_redirects=True)
     assert page.status_code == 200
     assert "Off Duty Register" in page.get_data(as_text=True)
@@ -1114,20 +771,20 @@ def test_new_facility_form_offers_the_type_choice(client: FlaskClient) -> None:
     assert 'value="departmental"' in body
 
 
-def test_create_combined_facility_lands_on_the_roster_hub(
+def test_create_combined_facility_lands_on_its_register(
     client: FlaskClient,
 ) -> None:
-    """The combined path is unchanged: the hub is the roster hub, not the landing."""
+    """Combined → the roster unit's own register; departmental → the departments
+    landing. The distinction is what's tested."""
     resp = client.post(
         "/facility/new",
         data={"name": "Outapi", "kind": "combined"},
     )
     assert resp.status_code == 302
-    # Combined → the roster unit itself, which (teamless) opens on its register;
-    # departmental → the departments landing. The distinction is what's tested.
-    hub = client.get("/facility/Outapi", follow_redirects=True).get_data(as_text=True)
-    assert "/facility/Outapi/departments/new" not in hub  # not the landing
-    assert "Off Duty Register" in hub  # the roster unit's own screen
+    assert resp.headers["Location"].endswith("/facility/Outapi/sheet")
+    page = client.get("/facility/Outapi", follow_redirects=True).get_data(as_text=True)
+    assert "/facility/Outapi/departments/new" not in page  # not the landing
+    assert "Off Duty Register" in page  # the roster unit's own screen
 
 
 def test_create_departmental_facility_lands_on_departments_landing(
@@ -1212,6 +869,23 @@ def _make_departmental(client: FlaskClient, facility: str, *departments: str) ->
         )
 
 
+def _post_team(client: FlaskClient, base: str, team: list[tuple[str, str]]) -> None:
+    """Enter a whole team through the register's one submit (name + rank lines)."""
+    data: dict[str, str] = {}
+    for i, (name, rank) in enumerate(team):
+        data[f"name-{i}"] = name
+        data[f"rank-{i}"] = rank
+    assert client.post(base + "/sheet", data=data).status_code == 302
+
+
+def _saved_weeks(client: FlaskClient) -> list[str]:
+    """The seeded facility's stored weeks, newest first, as ISO dates."""
+    conn = store.connect(client.application.config["DATABASE_URL"])
+    weeks = store.list_roster_weeks(conn, _department_id(conn, "Aranos"))
+    conn.close()
+    return [week.isoformat() for week in weeks]
+
+
 def test_nested_url_resolves_the_named_department_not_the_first(
     client: FlaskClient, conn: store.Connection
 ) -> None:
@@ -1240,36 +914,27 @@ def test_every_unit_view_nests_for_a_departmental_ward(
     ``/d/<department>/``, and a nested POST writes to that ward and returns nested."""
     _make_departmental(client, "KH", "ICU")
     base = "/facility/KH/d/ICU"
-    for path in (
-        "/team",
-        "/weeks",
-        "/settings",
-        "/generate",
-        "/team/add",
-        "/carry-over",
-    ):
+    for path in ("/sheet", "/team", "/weeks", "/settings", "/team/edit"):
         assert client.get(base + path).status_code == 200, path
 
-    resp = client.post(base + "/team/add", data={"nurse_name": "RN_A", "rank": "RN"})
+    resp = client.post(base + "/sheet", data={"name-0": "RN_A", "rank-0": "RN"})
     assert resp.status_code == 302
-    # nested redirect — back to this ward's own fresh add form (save & add another)
-    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/team/add")
+    # nested redirect — back to this ward's own register
+    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/sheet")
 
     fac = store.load_facility_by_name(conn, OWNER, "KH")
     dept = store.load_department(conn, store.list_departments(conn, fac.id)[0][0])
     assert [n.name for n in dept.nurses] == ["RN_A"]  # written into ICU
 
-    assert client.get(base + "/team/RN_A/edit").status_code == 200  # nested edit
 
-
-def test_departments_landing_links_each_ward_to_its_nested_hub(
+def test_departments_landing_links_each_ward_to_its_nested_register(
     client: FlaskClient,
 ) -> None:
-    """Each ward on the landing is a link into its own nested roster hub."""
+    """Each ward on the landing is a link straight into its own register."""
     _make_departmental(client, "KH", "ICU", "Maternity")
     landing = client.get("/facility/KH").get_data(as_text=True)
-    assert "/facility/KH/d/ICU" in landing
-    assert "/facility/KH/d/Maternity" in landing
+    assert "/facility/KH/d/ICU/sheet" in landing
+    assert "/facility/KH/d/Maternity/sheet" in landing
 
 
 def test_a_departmental_ward_can_be_rostered_end_to_end(
@@ -1279,18 +944,19 @@ def test_a_departmental_ward_can_be_rostered_end_to_end(
     deletes a week entirely through its nested URLs."""
     _make_departmental(client, "KH", "ICU")
     base = "/facility/KH/d/ICU"
-    for nurse_name, rank in _TEAM:
-        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+    _post_team(client, base, _TEAM)
 
-    gen = client.post(base + "/generate", data={"week": _SUNDAY})
+    gen = client.post(base + "/sheet/generate", data={"week": _SUNDAY})
     assert gen.status_code == 302
-    assert gen.headers["Location"].endswith(f"{base}/week/{_SUNDAY}")
+    assert gen.headers["Location"].endswith(f"{base}/sheet?week={_SUNDAY}")
 
-    assert client.get(f"{base}/week/{_SUNDAY}").status_code == 200  # nested view
+    shown = client.get(f"{base}/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "cell-full" in shown  # the nested register shows the generated week
 
     deleted = client.post(f"{base}/week/{_SUNDAY}/delete")
     assert deleted.status_code == 302
-    assert client.get(f"{base}/week/{_SUNDAY}").status_code == 404  # gone
+    shown = client.get(f"{base}/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "cell-full" not in shown  # gone
 
 
 def test_nested_pages_emit_nested_links_never_broken_flat_ones(
@@ -1303,30 +969,25 @@ def test_nested_pages_emit_nested_links_never_broken_flat_ones(
     exist. Prove every emitted unit link is the real nested one instead.
     """
     _make_departmental(client, "KH", "ICU")
-    # A teamless ward opens on the register instead of the hub (design
-    # 2026-08-20 §8); this test is about link *shape*, so give it a team.
-    client.post(
-        "/facility/KH/d/ICU/team/add",
-        data={"nurse_name": "RN1", "rank": "RN"},
-    )
+    _post_team(client, "/facility/KH/d/ICU", [("RN1", "RN")])
 
-    hub = client.get("/facility/KH/d/ICU").get_data(as_text=True)
-    # The always-present hub tiles carry the nested prefix.
-    assert "/facility/KH/d/ICU/team" in hub
-    assert "/facility/KH/d/ICU/weeks" in hub
-    assert "/facility/KH/d/ICU/settings" in hub
-    assert 'href="/facility/ICU/' not in hub  # never the broken by-dept-name link
+    sheet = client.get("/facility/KH/d/ICU/sheet").get_data(as_text=True)
+    # The register's always-present links carry the nested prefix.
+    assert "/facility/KH/d/ICU/team" in sheet
+    assert "/facility/KH/d/ICU/weeks" in sheet
+    assert "/facility/KH/d/ICU/settings" in sheet
+    assert 'href="/facility/ICU/' not in sheet  # never the broken by-dept-name link
 
     team = client.get("/facility/KH/d/ICU/team").get_data(as_text=True)
-    assert "/facility/KH/d/ICU/team/add" in team
+    assert "/facility/KH/d/ICU/team/edit" in team
     assert 'href="/facility/ICU/' not in team
 
 
 def test_combined_facility_links_stay_flat(client: FlaskClient) -> None:
     """The combined path is untouched: its pages still link with flat URLs."""
-    hub = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "/facility/Aranos/team" in hub
-    assert "/facility/Aranos/d/" not in hub  # combined never nests
+    sheet = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "/facility/Aranos/team" in sheet
+    assert "/facility/Aranos/d/" not in sheet  # combined never nests
 
 
 def test_deleting_a_combined_facility_uses_the_facility_id_not_the_department_id(
@@ -1425,30 +1086,18 @@ def test_settings_legal_note_says_fixed_by_law(client: FlaskClient) -> None:
 
 # --- Phase 4: unit header — facility/department breadcrumb ---------------------
 
-# Every roster-unit page (hub, team, weeks, settings, generate, carry-over,
-# nurse add/edit) identifies its unit through one shared header partial. The
-# ``unit-crumb`` class is that partial's stable hook: present exactly when the
-# unit is a ward of a departmental facility, never for a combined one.
-_UNIT_PAGES = (
-    "",
-    "/sheet",
-    "/team",
-    "/weeks",
-    "/settings",
-    "/generate",
-    "/carry-over",
-    "/team/add",
-)
+# Every roster-unit page (the register, team and its editor, weeks, settings)
+# identifies its unit through one shared header partial. The ``unit-crumb``
+# class is that partial's stable hook: present exactly when the unit is a ward
+# of a departmental facility, never for a combined one.
+_UNIT_PAGES = ("/sheet", "/team", "/weeks", "/settings", "/team/edit")
 
 
 def test_departmental_pages_carry_a_facility_breadcrumb(client: FlaskClient) -> None:
     """Every ward page names both levels — 'KH / ICU' — with the facility name
     linking back up to the departments landing (spec: header consistency)."""
     _make_departmental(client, "KH", "ICU")
-    client.post(  # a teamless ward redirects off its hub — see _UNIT_PAGES
-        "/facility/KH/d/ICU/team/add",
-        data={"nurse_name": "RN1", "rank": "RN"},
-    )
+    _post_team(client, "/facility/KH/d/ICU", [("RN1", "RN")])
     for path in _UNIT_PAGES:
         body = client.get(f"/facility/KH/d/ICU{path}").get_data(as_text=True)
         assert 'class="unit-crumb"' in body, path
@@ -1462,20 +1111,19 @@ def test_combined_pages_keep_the_bare_facility_name(client: FlaskClient) -> None
         body = client.get(f"/facility/Aranos{path}").get_data(as_text=True)
         assert "unit-crumb" not in body, path
         assert "Aranos" in body, path
-    roster = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
-    assert "unit-crumb" not in roster
 
 
 def test_roster_sheet_names_both_facility_and_department(client: FlaskClient) -> None:
-    """The saved-week page — the sheet handed to the matron — is unambiguous:
-    it carries the facility *and* the ward, in the page and in the tab title."""
+    """The stored week on the register — the sheet handed to the matron — is
+    unambiguous: it carries the facility *and* the ward, in the page and in the
+    tab title."""
     _make_departmental(client, "KH", "ICU")
     base = "/facility/KH/d/ICU"
-    for nurse_name, rank in _TEAM:
-        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
-    assert client.post(base + "/generate", data={"week": _SUNDAY}).status_code == 302
+    _post_team(client, base, _TEAM)
+    gen = client.post(base + "/sheet/generate", data={"week": _SUNDAY})
+    assert gen.status_code == 302
 
-    body = client.get(f"{base}/week/{_SUNDAY}").get_data(as_text=True)
+    body = client.get(f"{base}/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert 'class="unit-crumb"' in body
     assert 'href="/facility/KH"' in body  # printed page still links back up
     title = re.search(r"<title>(.*?)</title>", body, re.S)
@@ -1483,112 +1131,17 @@ def test_roster_sheet_names_both_facility_and_department(client: FlaskClient) ->
     assert "KH" in title.group(1) and "ICU" in title.group(1)  # tab disambiguates
 
 
-def test_add_nurse_appears_on_team(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/Aranos/team/add",
-        data={"nurse_name": "New Nurse", "rank": "EN", "midwife": "on"},
-    )
-    assert resp.status_code == 302
-    assert "/facility/Aranos" in resp.headers["Location"]
-    # The hub's Team tile reflects the new count; the nurse appears on the Team page.
-    assert "8 staff" in client.get("/facility/Aranos").get_data(as_text=True)
-    assert "New Nurse" in client.get("/facility/Aranos/team").get_data(as_text=True)
-
-
-def test_add_nurse_shows_success_message(client: FlaskClient) -> None:
-    # System Visibility / Feedback: a saved action confirms itself, it doesn't go
-    # silent. Following the redirect renders the flashed success banner.
-    resp = client.post(
-        "/facility/Aranos/team/add",
-        data={"nurse_name": "Flash Nurse", "rank": "EN"},
-        follow_redirects=True,
-    )
-    assert resp.status_code == 200
-    assert "Nurse added" in resp.get_data(as_text=True)
-
-
-# --- Save & add another (ruling 2026-07-14): entering a team is repeat data
-# entry, so a save re-offers a fresh form instead of bouncing to the facility
-# hub — a 17-nurse team costs 17 saves, not 17 round-trips through the hub.
-
-
-def test_add_nurse_returns_to_a_fresh_add_form(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/Aranos/team/add", data={"nurse_name": "New Nurse", "rank": "EN"}
-    )
-    assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/Aranos/team/add")
-
-
-def test_add_nurse_confirms_by_name_on_a_blank_form(client: FlaskClient) -> None:
-    # The flash names who was just saved; the re-offered form is blank, not
-    # pre-filled with the saved nurse (that would invite a duplicate submit).
-    resp = client.post(
-        "/facility/Aranos/team/add",
-        data={"nurse_name": "New Nurse", "rank": "EN"},
-        follow_redirects=True,
-    )
-    body = resp.get_data(as_text=True)
-    assert "Nurse added: New Nurse" in body
-    assert 'value="New Nurse"' not in body
-
-
-def test_add_nurse_form_shows_running_team_count(client: FlaskClient) -> None:
-    # The running count is the "where am I?" anchor while entering a whole team.
-    body = client.get("/facility/Aranos/team/add").get_data(as_text=True)
-    assert "Team so far: 7" in body
-
-    # After a save the re-offered form counts the nurse just added.
-    after = client.post(
-        "/facility/Aranos/team/add",
-        data={"nurse_name": "Nurse Eight", "rank": "EN"},
-        follow_redirects=True,
-    ).get_data(as_text=True)
-    assert "Team so far: 8" in after
-
-
-def test_add_nurse_form_offers_done_exit(client: FlaskClient) -> None:
-    # Leaving the add-loop is the user's explicit choice: a Done link to the
-    # team page replaces Cancel (the saves already happened — nothing to cancel).
-    body = client.get("/facility/Aranos/team/add").get_data(as_text=True)
-    assert "Done" in body
-    assert "/facility/Aranos/team" in body
-
-
-def test_add_nurse_in_department_returns_to_its_nested_add_form(
-    client: FlaskClient,
-) -> None:
-    # The save-and-add-another loop must stay inside the ward being staffed.
-    _make_departmental(client, "KH", "ICU")
-    resp = client.post(
-        "/facility/KH/d/ICU/team/add", data={"nurse_name": "RN_A", "rank": "RN"}
-    )
-    assert resp.status_code == 302
-    assert resp.headers["Location"].endswith("/facility/KH/d/ICU/team/add")
-
-
 def test_forms_offer_an_exit(client: FlaskClient) -> None:
     # User Control: every form has an obvious way out, not just a submit button.
-    # On the add-nurse form the exit is "Done" (saves already happened).
     for path in (
         "/facility/new",
-        "/facility/Aranos/team/add",
-        "/facility/Aranos/team/SRN1/edit",
+        "/facility/Aranos/team/edit",
         "/facility/Aranos/settings",
     ):
         body = client.get(path).get_data(as_text=True)
         assert (
             "Cancel" in body or "Done" in body or "back-link" in body
         ), f"no exit on {path}"
-
-
-def test_add_nurse_duplicate_name_is_friendly(client: FlaskClient) -> None:
-    # "SRN1" is already on the team — friendly message, no crash.
-    resp = client.post(
-        "/facility/Aranos/team/add", data={"nurse_name": "SRN1", "rank": "EN"}
-    )
-    assert resp.status_code == 200
-    assert b"already has a nurse" in resp.data
 
 
 def test_initial_sheet_explains_bulk_entry_and_confirms_saved_members(
@@ -1733,124 +1286,22 @@ def test_bulk_team_editor_rejects_duplicate_names_without_saving(
     assert 'value="RN1"' in body
 
 
-def test_add_nurse_without_rank_is_rejected(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/Aranos/team/add", data={"nurse_name": "No Rank", "rank": ""}
-    )
-    assert resp.status_code == 200
-    assert b"choose a rank" in resp.data
-
-
-def test_add_nurse_to_unknown_facility_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Nope/team/add").status_code == 404
-
-
-# --- W3: team management (edit / remove a nurse) ---------------------------
-
-
-def test_edit_page_shows_current_rank_selected(client: FlaskClient) -> None:
-    resp = client.get("/facility/Aranos/team/RN1/edit")
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert "RN1" in body
-    # The nurse's current rank (RN) is the pre-selected option.
-    assert 'value="RN" selected' in body
-
-
-def test_update_nurse_rank_persists(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/Aranos/team/EN1/edit", data={"rank": "RN", "midwife": "on"}
-    )
-    assert resp.status_code == 302
-    assert "/facility/Aranos" in resp.headers["Location"]
-    # The change shows on EN1's edit page: RN is now the selected rank, and the
-    # "practises midwifery" box is ticked (the team list shows no gendered title).
-    edit = client.get("/facility/Aranos/team/EN1/edit").get_data(as_text=True)
-    assert 'value="RN" selected' in edit
-    assert "checked" in edit
-
-
-def test_remove_nurse_drops_from_team(client: FlaskClient) -> None:
-    resp = client.post("/facility/Aranos/team/EN3/edit", data={"action": "remove"})
-    assert resp.status_code == 302
-    body = client.get("/facility/Aranos").get_data(as_text=True)
-    # Gone from the TEAM list (no edit link). The hub's latest-week preview may
-    # still show the name — past rosters are a snapshot of who was scheduled (B2).
-    assert "/facility/Aranos/team/EN3/edit" not in body
-    assert "6 staff" in body  # seven seeded, one removed
-
-
-def test_remove_nurse_keeps_past_roster_intact(client: FlaskClient) -> None:
-    # The seeded week _SUNDAY was rostered with the full team. Removing a nurse
-    # must not rewrite history — the saved week still records them (B2 property).
-    assert (
-        client.post(
-            "/facility/Aranos/team/SRN1/edit", data={"action": "remove"}
-        ).status_code
-        == 302
-    )
-    week = client.get(f"/facility/Aranos/week/{_SUNDAY}")
-    assert week.status_code == 200
-    assert "SRN1" in week.get_data(as_text=True)
-
-
-def test_edit_unknown_nurse_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Aranos/team/Ghost/edit").status_code == 404
-
-
-def test_edit_unknown_facility_is_404(client: FlaskClient) -> None:
-    assert client.get("/facility/Nope/team/RN1/edit").status_code == 404
+# --- the team page ---------------------------------------------------------
 
 
 def test_team_list_shows_no_gendered_title(client: FlaskClient) -> None:
     # "Midwife" is a female title (a male is an accoucheur), and we don't collect
     # gender yet — so the team list shows no gendered marker at all. The flag is
-    # captured neutrally on the add/edit forms only.
-    body = client.get("/facility/Aranos").get_data(as_text=True)
+    # captured neutrally in the team editor only.
+    body = client.get("/facility/Aranos/team").get_data(as_text=True)
     assert "Midwife" not in body
     assert "🤱" not in body
-    # The neutral data-entry wording still lives on the edit form.
-    edit = client.get("/facility/Aranos/team/RN1/edit").get_data(as_text=True)
+    # The neutral data-entry wording still lives on the editor.
+    edit = client.get("/facility/Aranos/team/edit").get_data(as_text=True)
     assert "Practises midwifery" in edit
 
 
-def test_edit_can_rename_a_nurse(client: FlaskClient) -> None:
-    resp = client.post(
-        "/facility/Aranos/team/RN1/edit",
-        data={"nurse_name": "RN1 Renamed", "rank": "RN", "midwife": "on"},
-    )
-    assert resp.status_code in (200, 302)
-    body = client.get("/facility/Aranos/team").get_data(as_text=True)
-    assert "RN1 Renamed" in body
-
-
-def test_rename_to_an_existing_name_shows_an_error(client: FlaskClient) -> None:
-    # RN2 is already on the seeded team, so renaming RN1 -> RN2 must be refused.
-    resp = client.post(
-        "/facility/Aranos/team/RN1/edit", data={"nurse_name": "RN2", "rank": "RN"}
-    )
-    assert resp.status_code == 200
-    assert "already has a nurse" in resp.get_data(as_text=True)
-
-
-# --- UI elevation: the facility hub, coverage strip, print ----------------
-
-
-def test_hub_shows_latest_week_coverage(client: FlaskClient) -> None:
-    """The facility page is the hub: the latest saved week appears at a glance as a
-    calm coverage strip (staff per block), not the dense grid (which is one tap
-    away on the roster page)."""
-    body = client.get("/facility/Aranos").get_data(as_text=True)
-    assert "coverage-strip" in body  # the at-a-glance staffing strip
-    assert "coverage-day" in body
-
-
-def test_hub_primary_action_names_the_week(client: FlaskClient) -> None:
-    """The one big button says WHICH week it will generate (brief 4.2)."""
-    body = client.get("/facility/Aranos").get_data(as_text=True)
-    # The seeded week is 2026-05-31, so the next free Sunday is 7 Jun.
-    assert "btn-hero" in body
-    assert "07 Jun" in body
+# --- where a facility opens -------------------------------------------------
 
 
 def test_a_brand_new_facility_goes_straight_to_the_register(dsn: str) -> None:
@@ -1866,27 +1317,6 @@ def test_a_brand_new_facility_goes_straight_to_the_register(dsn: str) -> None:
     resp = app.test_client().get("/facility/Fresh")
     assert resp.status_code == 302
     assert resp.headers["Location"].endswith("/facility/Fresh/sheet")
-
-
-def test_hub_offers_the_register_once_a_team_exists(dsn: str) -> None:
-    # With a team but still no roster, the hub renders and its one hero action
-    # opens the register (the checklist that used to sit here is gone).
-    assert _run(dsn, "add-facility", "Fresh") == 0
-    assert _run(dsn, "add-nurse", "Fresh", "RN1", "--rank", "RN") == 0
-    app = create_app(dsn)
-    app.config["CSRF_PROTECT"] = False
-    app.config["LOGIN_DISABLED"] = True
-    body = app.test_client().get("/facility/Fresh").get_data(as_text=True)
-    assert "coverage-strip" not in body  # no week to preview yet
-    assert "btn-hero" in body
-    assert "/facility/Fresh/sheet" in body
-
-
-def test_roster_page_shows_coverage_strip_and_print(client: FlaskClient) -> None:
-    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
-    assert "coverage-strip" in body
-    assert "coverage-day" in body
-    assert "window.print()" in body
 
 
 # --- W4: PWA (installable to a phone home screen) -------------------------
@@ -1974,23 +1404,6 @@ def test_icon_assets_exist() -> None:
 
 
 # --- Form correctness: validation errors, the floor guard, no 500 on splat ---
-
-
-def test_generate_shows_real_validation_error_not_already_done(
-    client: FlaskClient,
-) -> None:
-    """A genuine validation error must surface, not be masked as 'already done'.
-
-    Regression: InvalidRosterInput is a ValueError, and the duplicate-week handler
-    (`except ValueError`) used to catch it first, telling the nurse the week was
-    already generated when really her input was invalid. There is no more
-    per-facility config to break (2026-07-14 standard-week ruling), so this
-    triggers the engine's own validation a different way: a non-Sunday week.
-    """
-    resp = client.post("/facility/Aranos/generate", data={"week": "2026-06-01"})
-    body = resp.get_data(as_text=True)
-    assert "already done" not in body
-    assert "Sunday" in body  # the actual validation message reached the user
 
 
 def test_security_headers_on_every_response(bare_client: FlaskClient) -> None:
@@ -2123,13 +1536,6 @@ def test_unknown_language_code_falls_back_to_english(bare_client: FlaskClient) -
     assert "Facilities" in bare_client.get("/").get_data(as_text=True)
 
 
-def test_roster_grid_headers_localise(client: FlaskClient) -> None:
-    client.get("/language/af")
-    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
-    assert "Verpleegkundige" in body  # the "Nurse" column header, translated
-    assert "Sleutel" in body  # the legend "Key" heading, translated
-
-
 def test_facility_new_survives_colliding_form_field(client: FlaskClient) -> None:
     """A form field named like a template kwarg must not 500 the handler.
 
@@ -2226,143 +1632,7 @@ def test_last_off_chips_unanswered_selects_nothing() -> None:
     assert not any(c["selected"] for c in chips)
 
 
-def test_carry_over_form_shows_last_off_chips(dsn: str) -> None:
-    _seed_teamed_facility(dsn, "Fresh")
-    body = _client_for(dsn).get("/facility/Fresh/carry-over").get_data(as_text=True)
-    assert 'name="last_off:RN1"' in body  # a radio group per nurse
-    assert 'name="last_off:EN1"' in body
-    assert 'value="7"' in body  # the "longer ago" chip
-    assert 'name="streak:' not in body  # the number inputs are gone
-
-
-def test_carry_over_post_saves_derived_streaks(dsn: str) -> None:
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).post(
-        "/facility/Fresh/carry-over",
-        data={"last_off:RN1": "2", "last_off:EN1": "0"},
-    )
-    assert resp.status_code == 302  # saved, back to the hub
-    assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
-        "RN1": 2,
-        "EN1": 0,
-    }
-
-
-def test_carry_over_longer_ago_clamps_to_the_legal_maximum(dsn: str) -> None:
-    """'Longer ago' (value 7) means at/past the H7 limit — stored as 6."""
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    _client_for(dsn).post(
-        "/facility/Fresh/carry-over",
-        data={"last_off:RN1": "7", "last_off:EN1": "4"},
-    )
-    assert store.load_carry_over_streaks(store.connect(dsn), fid) == {
-        "RN1": 6,
-        "EN1": 4,
-    }
-
-
-def test_carry_over_unanswered_nurse_is_never_overwritten(dsn: str) -> None:
-    """An untouched radio group posts nothing: no UPDATE is issued for that
-    nurse, so answering one nurse never silently zeroes another.
-
-    Proves the write-path guarantee: a partial POST that names RN1 but not
-    EN1 leaves EN1's stored value unchanged—never overwrites it to 0 or any
-    other default. Before the POST, EN1 is seeded to 5; after the POST
-    answering only RN1, EN1 must still be 5, proving she was never touched.
-    """
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    store.set_carry_over_streaks(store.connect(dsn), fid, {"EN1": 5})
-    _client_for(dsn).post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
-    stored = store.load_carry_over_streaks(store.connect(dsn), fid)
-    assert stored["RN1"] == 3
-    assert stored["EN1"] == 5  # untouched group never overwrites her value
-
-
-def test_carry_over_page_prefills_and_counts_answered(dsn: str) -> None:
-    _seed_teamed_facility(dsn, "Fresh")
-    client = _client_for(dsn)
-    client.post("/facility/Fresh/carry-over", data={"last_off:RN1": "3"})
-    body = client.get("/facility/Fresh/carry-over").get_data(as_text=True)
-    assert 'value="3"\n            checked' in body or 'value="3" checked' in body
-    assert "1 of 2" in body  # the Save button's progress count
-
-
-def test_carry_over_locked_once_a_roster_exists(client: FlaskClient) -> None:
-    # The `client` fixture's "Aranos" already has a generated week.
-    resp = client.get("/facility/Aranos/carry-over")
-    assert resp.status_code == 200
-    assert 'name="last_off:' not in resp.get_data(as_text=True)
-
-
-def test_carry_over_post_ignored_when_locked(client: FlaskClient) -> None:
-    resp = client.post("/facility/Aranos/carry-over", data={"last_off:RN1": "5"})
-    assert resp.status_code == 200
-
-
-def test_add_nurse_form_shows_last_off_chips_on_cold_start(dsn: str) -> None:
-    """Before the first roster, adding a nurse also asks her last day off."""
-    _seed_teamed_facility(dsn, "Fresh")
-    body = _client_for(dsn).get("/facility/Fresh/team/add").get_data(as_text=True)
-    assert 'name="last_off"' in body
-    assert 'name="carry_streak"' not in body  # the number input is gone
-
-
-def test_add_nurse_stores_streak_when_answered(dsn: str) -> None:
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    resp = _client_for(dsn).post(
-        "/facility/Fresh/team/add",
-        data={"nurse_name": "New RN", "rank": "RN", "last_off": "4"},
-    )
-    assert resp.status_code == 302
-    assert store.load_carry_over_streaks(store.connect(dsn), fid)["New RN"] == 4
-
-
-def test_add_nurse_left_unanswered_shows_as_unanswered(dsn: str) -> None:
-    """No chip tapped -> she stays at the schema default (0) and the review
-    page renders her group unanswered (no chip pre-checked): zero == unanswered,
-    the project-wide convention (see Task 3 / app/service.py's zero-drop)."""
-    fid = _seed_teamed_facility(dsn, "Fresh")
-    client = _client_for(dsn)
-    resp = client.post(
-        "/facility/Fresh/team/add",
-        data={"nurse_name": "New RN", "rank": "RN"},
-    )
-    assert resp.status_code == 302
-    assert store.load_carry_over_streaks(store.connect(dsn), fid)["New RN"] == 0
-    body = client.get("/facility/Fresh/carry-over").get_data(as_text=True)
-    # Her radio group renders with nothing checked — the unanswered state.
-    group = re.findall(r'name="last_off:New RN"[^>]*', body)
-    assert group and not any("checked" in g for g in group)
-
-
-def test_add_nurse_hides_and_ignores_last_off_after_first_roster(
-    client: FlaskClient,
-) -> None:
-    """Once a roster exists the picker is gone and any posted value is ignored —
-    carry-over is automatic from then on, so it is asked exactly once."""
-    assert 'name="last_off"' not in client.get("/facility/Aranos/team/add").get_data(
-        as_text=True
-    )
-
-    resp = client.post(
-        "/facility/Aranos/team/add",
-        data={"nurse_name": "Late Add", "rank": "EN", "last_off": "5"},
-    )
-    assert resp.status_code == 302
-    conn = store.connect(client.application.config["DATABASE_URL"])
-    fid = _department_id(conn, "Aranos")
-    # The posted "5" was ignored: a nurse added after week one starts fresh at
-    # the schema default (0) — carry-over is no longer captured through this form.
-    assert store.load_carry_over_streaks(conn, fid).get("Late Add") == 0
-
-
 # --- C2: facility settings ---------------------------------------------------
-
-
-def test_hub_links_to_settings(client: FlaskClient) -> None:
-    assert "/facility/Aranos/settings" in client.get("/facility/Aranos").get_data(
-        as_text=True
-    )
 
 
 def test_settings_get_shows_the_team_fact(dsn: str) -> None:
@@ -2512,7 +1782,7 @@ def test_refusal_hints_short_staffed_mode_for_undeclared_h4(
     # Undeclared 4-nurse/1-RN team: precheck's team_too_small trips first
     # (failing_constraint H4) — the exact moment the hint should appear.
     _add_tiny_team(db, "Tiny")
-    resp = client.post("/facility/Tiny/generate", data={"week": _SUNDAY})
+    resp = client.post("/facility/Tiny/sheet/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
     assert "short-staffed mode" in page_text.lower()
@@ -2530,7 +1800,7 @@ def test_refusal_shows_no_hint_when_already_declared(
     assert _run(db, "add-nurse", "Bare", "EN1", "--rank", "EN") == 0
     _declare_short_staffed(db, "Bare")
 
-    resp = client.post("/facility/Bare/generate", data={"week": _SUNDAY})
+    resp = client.post("/facility/Bare/sheet/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
     assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
@@ -2547,7 +1817,7 @@ def test_refusal_shows_no_hint_for_undeclared_zero_rn_team(
     for name in ("EN1", "EN2", "EN3", "EN4"):
         assert _run(db, "add-nurse", "AllEN", name, "--rank", "EN") == 0
 
-    resp = client.post("/facility/AllEN/generate", data={"week": _SUNDAY})
+    resp = client.post("/facility/AllEN/sheet/generate", data={"week": _SUNDAY})
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
     assert i18n._CATALOG["infeasible.short_staffed_hint"]["en"][:30] not in page_text
@@ -2557,13 +1827,13 @@ def test_declared_roster_page_shows_the_block_marks(
     db: str, client: FlaskClient
 ) -> None:
     # Declared 4-nurse/1-RN team: H3/H4 relax and the week generates, with
-    # RN-less blocks warned — proves Task 5's warnings module output flows
-    # through the existing roster-page warnings section unchanged.
+    # RN-less blocks warned — proves the warnings module's output flows
+    # through the sheet's warnings section unchanged.
     _add_tiny_team(db, "Thin")
     _declare_short_staffed(db, "Thin")
 
     resp = client.post(
-        "/facility/Thin/generate", data={"week": _SUNDAY}, follow_redirects=True
+        "/facility/Thin/sheet/generate", data={"week": _SUNDAY}, follow_redirects=True
     )
     assert resp.status_code == 200
     page_text = resp.get_data(as_text=True)
@@ -2726,7 +1996,7 @@ def test_facility_delete_rejects_a_wrong_name(client: FlaskClient) -> None:
     assert resp.status_code == 200  # the confirm page is re-shown, with an error
     assert "match" in resp.get_data(as_text=True).lower()
     # The facility is untouched.
-    assert client.get("/facility/Aranos").status_code == 200
+    assert client.get("/facility/Aranos/sheet").status_code == 200
 
 
 def test_facility_delete_is_walled_for_anonymous_users(dsn: str) -> None:
@@ -2764,7 +2034,7 @@ def test_account_page_is_walled_for_anonymous_users(dsn: str) -> None:
 
 def test_topbar_links_to_account_when_signed_in(client: FlaskClient) -> None:
     """A signed-in page shows the Account link in the top bar (the 'menu')."""
-    body = client.get("/facility/Aranos").get_data(as_text=True)
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
     assert 'href="/account"' in body
 
 
@@ -2787,14 +2057,14 @@ def test_week_delete_confirm_then_post_then_redo(client: FlaskClient) -> None:
 
     resp = client.post(f"/facility/Aranos/week/{_SUNDAY}/delete")
     assert resp.status_code == 302
-    assert "/facility/Aranos" in resp.headers["Location"]
+    assert resp.headers["Location"].endswith("/facility/Aranos/sheet")
 
     # The week is gone…
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 404
+    assert _saved_weeks(client) == []
     # …and can be generated again into the same slot.
-    redo = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+    redo = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
     assert redo.status_code == 302
-    assert f"/facility/Aranos/week/{_SUNDAY}" in redo.headers["Location"]
+    assert f"/facility/Aranos/sheet?week={_SUNDAY}" in redo.headers["Location"]
 
 
 def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
@@ -2802,8 +2072,8 @@ def test_week_delete_unknown_week_is_404(client: FlaskClient) -> None:
     assert client.post("/facility/Aranos/week/2030-01-06/delete").status_code == 404
 
 
-def test_roster_page_links_to_week_delete(client: FlaskClient) -> None:
-    body = client.get(f"/facility/Aranos/week/{_SUNDAY}").get_data(as_text=True)
+def test_a_stored_week_on_the_sheet_offers_its_delete(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
 
 
@@ -2891,9 +2161,7 @@ def test_weeks_bulk_delete_post_deletes_from_the_earliest_pick_onward(
 
     assert resp.status_code == 200
     assert "2 weeks deleted" in resp.get_data(as_text=True)
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY2}").status_code == 404
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY3}").status_code == 404
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 200
+    assert _saved_weeks(client) == [_SUNDAY]
 
 
 def test_weeks_bulk_delete_never_leaves_a_later_week_behind(
@@ -2906,8 +2174,7 @@ def test_weeks_bulk_delete_never_leaves_a_later_week_behind(
 
     client.post("/facility/Aranos/weeks/delete", data={"weeks": [_SUNDAY, _SUNDAY3]})
 
-    for week in (_SUNDAY, _SUNDAY2, _SUNDAY3):
-        assert client.get(f"/facility/Aranos/week/{week}").status_code == 404
+    assert _saved_weeks(client) == []
 
 
 def test_weeks_delete_confirm_marks_the_later_weeks_it_adds(
@@ -2941,8 +2208,7 @@ def test_week_delete_confirm_lists_the_later_weeks_that_go_too(
         f"/facility/Aranos/week/{_SUNDAY2}/delete", follow_redirects=True
     )
     assert "2 weeks deleted" in resp.get_data(as_text=True)
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY3}").status_code == 404
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 200
+    assert _saved_weeks(client) == [_SUNDAY]
 
 
 def test_week_delete_confirm_for_the_latest_week_lists_nothing_else(
@@ -3021,7 +2287,7 @@ def test_weeks_page_offers_select_and_keeps_links_in_normal_mode(
 ) -> None:
     body = client.get("/facility/Aranos/weeks").get_data(as_text=True)
     assert "weeks?select=1" in body  # the Select toggle
-    assert f'href="/facility/Aranos/week/{_SUNDAY}"' in body  # cards still links
+    assert f'href="/facility/Aranos/sheet?week={_SUNDAY}"' in body  # cards still links
     assert 'type="checkbox"' not in body
 
 
@@ -3032,7 +2298,7 @@ def test_weeks_selection_mode_swaps_links_for_checkboxes(
     assert f'value="{_SUNDAY}"' in body
     assert 'type="checkbox"' in body
     assert "checked" not in body  # nothing preselected without &all=1
-    assert f'href="/facility/Aranos/week/{_SUNDAY}"' not in body  # not links now
+    assert f'href="/facility/Aranos/sheet?week={_SUNDAY}"' not in body  # not links now
     assert "/facility/Aranos/weeks/delete" in body  # the form target
     assert "Select all" in body
     assert "Cancel" in body
@@ -3084,9 +2350,8 @@ def test_weeks_delete_confirm_nested_departmental_route_responds(
     behaves the same as the flat facility route (spec 2026-07-16)."""
     _make_departmental(client, "KH", "ICU")
     base = "/facility/KH/d/ICU"
-    for nurse_name, rank in _TEAM:
-        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
-    gen = client.post(base + "/generate", data={"week": _SUNDAY})
+    _post_team(client, base, _TEAM)
+    gen = client.post(base + "/sheet/generate", data={"week": _SUNDAY})
     assert gen.status_code == 302
 
     resp = client.get(f"{base}/weeks/delete?weeks={_SUNDAY}")
@@ -3107,7 +2372,6 @@ def test_team_select_mode_renders_checkboxes_and_form(client: FlaskClient) -> No
     does — server-rendered, so it works with no JavaScript (checklist §11)."""
     body = client.get("/facility/Aranos/team?select=1").get_data(as_text=True)
     assert body.count('type="checkbox"') == 7  # the seeded team
-    assert 'href="/facility/Aranos/team/RN1/edit"' not in body  # not links now
     assert "/facility/Aranos/team/delete" in body  # the form target
     assert "Select all" in body
     assert "Cancel" in body
@@ -3249,9 +2513,12 @@ def test_team_bulk_delete_post_with_nothing_selected_bounces_back(
 
 def test_team_bulk_delete_leaves_past_rosters_intact(client: FlaskClient) -> None:
     """Roster rows are name snapshots with no FK to the team — a removed
-    nurse must not erase the week she actually worked."""
+    nurse must not erase the week she actually worked, and the stored week
+    still shows her row."""
     client.post("/facility/Aranos/team/delete", data={"nurses": ["RN1"]})
-    assert client.get(f"/facility/Aranos/week/{_SUNDAY}").status_code == 200
+    assert _saved_weeks(client) == [_SUNDAY]
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert 'data-row="RN1"' in body
 
 
 def test_team_delete_confirm_nested_departmental_route_responds(
@@ -3260,8 +2527,7 @@ def test_team_delete_confirm_nested_departmental_route_responds(
     """The department-nested variant of the confirm route resolves the same."""
     _make_departmental(client, "KH", "ICU")
     base = "/facility/KH/d/ICU"
-    for nurse_name, rank in _TEAM:
-        client.post(base + "/team/add", data={"nurse_name": nurse_name, "rank": rank})
+    _post_team(client, base, _TEAM)
 
     resp = client.get(f"{base}/team/delete?nurses=RN1")
     assert resp.status_code == 200
@@ -3273,14 +2539,6 @@ def test_home_lists_facilities_flat(client: FlaskClient) -> None:
     # grouping — that returns with the departments UI in a later phase).
     body = client.get("/").get_data(as_text=True)
     assert "Aranos" in body
-
-
-def test_generate_page_has_a_plain_submit_no_banner(client: FlaskClient) -> None:
-    # 2026-07-14 standard-week ruling removed the capacity-banner/guided-choice
-    # protocol entirely — the form is a single plain submit now.
-    page = client.get("/facility/Aranos/generate").get_data(as_text=True)
-    assert "capacityBanner" not in page
-    assert "target_choice" not in page
 
 
 def test_generate_logs_the_solve_stats(
@@ -3312,7 +2570,7 @@ def test_generate_logs_the_solve_stats(
     handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
-        client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+        client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
     finally:
         logging_config.logger.removeHandler(handler)
 
@@ -3346,7 +2604,7 @@ def test_generate_logs_a_refused_week(
     handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
-        resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+        resp = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
     finally:
         logging_config.logger.removeHandler(handler)
 
@@ -3376,7 +2634,7 @@ def test_generate_logs_a_solver_timeout(
     handler.emit = records.append  # type: ignore[assignment]
     logging_config.logger.addHandler(handler)
     try:
-        resp = client.post("/facility/Aranos/generate", data={"week": _SUNDAY})
+        resp = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY})
     finally:
         logging_config.logger.removeHandler(handler)
 

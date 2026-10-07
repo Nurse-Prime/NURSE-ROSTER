@@ -320,6 +320,15 @@
   min-height: var(--tap-min);
 }
 
+/* The links around the register (team, saved weeks, settings, edit team): a
+   left-aligned row that wraps on a narrow phone rather than spreading out. */
+.sheet-nav {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+}
+
 @media print {
   /* The register is the printed artifact; its controls are not. */
   .sheet-bar,

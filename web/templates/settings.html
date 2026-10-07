@@ -3,7 +3,7 @@
 {% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('settings.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', **facility.url_kwargs) }}">
+  <a class="back-link" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 

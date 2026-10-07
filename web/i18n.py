@@ -382,7 +382,6 @@ _CATALOG: dict[str, dict[str, str]] = {
     "facilities.empty": {"en": "No facilities yet.", "af": "Nog geen fasiliteite nie."},
     "action.add_facility": {"en": "Add facility", "af": "Voeg fasiliteit by"},
     # --- one facility ---
-    "action.generate_next": {"en": "Generate next week", "af": "Skep volgende week"},
     "team.heading": {"en": "Team", "af": "Span"},
     "team.edit": {"en": "Edit team", "af": "Wysig span"},
     "team.staff": {"en": "staff", "af": "personeel"},
@@ -448,11 +447,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "No nurses yet.",
         "af": "Nog geen verpleegkundiges nie.",
     },
-    "action.add_nurse": {"en": "Add nurse", "af": "Voeg verpleegkundige by"},
-    "team.running_count": {
-        "en": "Team so far: {n}",
-        "af": "Span tot dusver: {n}",  # review
-    },
     "team.select": {"en": "Select", "af": "Kies"},  # review
     "team.select_all": {"en": "Select all", "af": "Kies almal"},  # review
     "team.clear_all": {"en": "Clear all", "af": "Ontkies almal"},  # review
@@ -461,7 +455,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Verwyder gekose…",  # review
     },
     "saved_weeks.heading": {"en": "Saved weeks", "af": "Gestoorde weke"},
-    "saved_weeks.count": {"en": "saved", "af": "gestoor"},
     "saved_weeks.empty": {
         "en": "No rosters saved yet.",
         "af": "Nog geen roosters gestoor nie.",
@@ -577,32 +570,10 @@ _CATALOG: dict[str, dict[str, str]] = {
             "het daarheen oorgeskakel. Skep dit eers, dan kan jy latere weke doen."
         ),
     },
-    # --- facility hub + roster page (UI elevation) ---
-    "hub.latest_week": {"en": "Latest week", "af": "Jongste week"},
-    "hub.open_week": {"en": "Open", "af": "Maak oop"},
-    "hub.no_roster_title": {
-        "en": "No roster yet",
-        "af": "Nog geen rooster nie",
-    },
-    "hub.no_roster_lead": {
-        "en": "Generate the first week below — it takes one tap.",
-        "af": "Skep die eerste week hieronder — dit vat een tik.",
-    },
-    # --- first-run onboarding guide ---
-    "action.generate_first": {
-        "en": "Generate first roster",
-        "af": "Skep eerste rooster",
-    },
+    # --- the facilities list, printing, and the warnings section ---
     "facilities.empty_lead": {
         "en": "Add your facility once; after that, every week is one tap.",
         "af": "Voeg jou fasiliteit een keer by; daarna is elke week een tik.",
-    },
-    "coverage.heading": {"en": "Staff on duty", "af": "Personeel aan diens"},
-    "coverage.note": {
-        "en": "Morning and afternoon staff per day. Every week shown here already "
-        "meets the legal rules.",
-        "af": "Oggend- en middagpersoneel per dag. Elke week wat hier wys, voldoen "
-        "reeds aan die wetlike reëls.",
     },
     "action.print_share": {"en": "Print / share", "af": "Druk / deel"},
     # The warning lines themselves come from the engine in English (names,
@@ -699,19 +670,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "When was she last off?",
         "af": "Wanneer was sy laas af?",  # review
     },
-    "action.save": {"en": "Save changes", "af": "Stoor veranderinge"},
-    "action.remove_from_team": {"en": "Remove from team", "af": "Verwyder uit span"},
-    "confirm.remove_nurse": {
-        "en": "Remove this nurse from the team?",
-        "af": "Verwyder hierdie verpleegkundige uit die span?",
-    },
     "error.choose_rank": {
         "en": "Please choose a rank.",
         "af": "Kies asseblief 'n rang.",
-    },
-    "error.name_and_rank": {
-        "en": "Please enter a name and choose a rank.",
-        "af": "Voer asseblief 'n naam in en kies 'n rang.",
     },
     "error.team_empty": {
         "en": "Enter at least one team member's name and rank before saving.",
@@ -788,77 +749,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "This week is already done.",
         "af": "Hierdie week is reeds gedoen.",
     },
-    "action.view_roster": {"en": "View the roster", "af": "Bekyk die rooster"},
-    "generate.which_week": {"en": "Which week?", "af": "Watter week?"},
-    "generate.sun_to_sat": {"en": "Sunday to Saturday", "af": "Sondag tot Saterdag"},
-    "generate.carryover_note": {
-        "en": (
-            "Last week's duty carries over automatically — nobody will be "
-            "scheduled too many days in a row."
-        ),
-        "af": (
-            "Verlede week se diens dra outomaties oor — niemand sal te veel dae "
-            "agtereenvolgens geskeduleer word nie."
-        ),
-    },
-    # --- carry-over (cold-start week-one seam; copy per the minimal-reading
-    # directive 2026-07-18: one intro line, vital words bolded in-template) ---
-    "carry.title": {
-        "en": "When was each nurse last off?",
-        "af": "Wanneer was elke verpleegkundige laas af?",  # review
-    },
+    # --- carry-over: the last-off chips on the sheet's cards (spec §10) ---
     "carry.longer_ago": {"en": "Longer ago", "af": "Langer gelede"},  # review
-    "carry.intro_pre": {
-        "en": "Tap each nurse's",
-        "af": "Tik elke verpleegkundige se",
-    },  # review
-    "carry.intro_vital": {"en": "last day off", "af": "laaste afdag"},  # review
-    "carry.intro_post": {
-        "en": " — the tool counts her working streak itself.",
-        "af": " — die program tel self haar werkstreep.",  # review
-    },
-    "carry.caption_one": {
-        "en": "✓ 1 day in a row going into the new week",
-        "af": "✓ 1 dag agtereen in die nuwe week in",  # review
-    },
-    "carry.caption_many": {
-        "en": "✓ {n} days in a row going into the new week",
-        "af": "✓ {n} dae agtereen in die nuwe week in",  # review
-    },
-    "carry.unanswered": {
-        "en": "Tap her last day off…",
-        "af": "Tik haar laaste afdag…",  # review
-    },
-    "carry.save_progress": {
-        "en": "Save — {answered} of {total} answered",
-        "af": "Stoor — {answered} van {total} beantwoord",  # review
-    },
-    "carry.locked_note": {
-        "en": (
-            "Your first roster is done, so last week's duty is now carried over "
-            "automatically each week — there's nothing to enter here anymore."
-        ),
-        "af": (
-            "Jou eerste rooster is gedoen, so verlede week se diens word nou "
-            "outomaties elke week oorgedra — daar is niks meer om hier in te voer nie."
-        ),
-    },
-    "carry.no_team": {
-        "en": "Add your team first, then record their last week's duty.",
-        "af": "Voeg eers jou span by, neem dan hul verlede week se diens op.",
-    },
-    "action.set_carry_over": {
-        "en": "Review starting days",
-        "af": "Hersien begindae",
-    },
     "action.back": {"en": "Back", "af": "Terug"},
     "action.cancel": {"en": "Cancel", "af": "Kanselleer"},
     "action.done": {"en": "Done", "af": "Klaar"},  # review
     # --- success confirmations (shown briefly after an action) ---
-    "flash.nurse_added": {
-        "en": "Nurse added: {name}.",
-        "af": "Verpleegkundige bygevoeg: {name}.",  # review
-    },
     "flash.team_saved": {
         "en": "Team entered ({n} staff). You can update it later using Edit team.",
         "af": "Span ingevoer ({n} personeel). Jy kan dit later met Wysig span bywerk.",
@@ -869,15 +765,6 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Span bygewerk: {added} bygevoeg, {updated} verander, "
             "{removed} verwyder."
         ),
-    },
-    "flash.nurse_updated": {"en": "Changes saved.", "af": "Veranderinge gestoor."},
-    "flash.nurse_removed": {
-        "en": "Nurse removed from the team.",
-        "af": "Verpleegkundige uit die span verwyder.",
-    },
-    "flash.carry_saved": {
-        "en": "Last week's duty saved.",
-        "af": "Verlede week se diens gestoor.",
     },
     "flash.facility_created": {"en": "Facility created.", "af": "Fasiliteit geskep."},
     "flash.department_created": {"en": "Department created.", "af": "Afdeling geskep."},
@@ -891,7 +778,6 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
-    "settings.tile_meta": {"en": "Team facts", "af": "Spanfeite"},  # review
     # The team-facts card (design §6, 2026-07-14 standard-week ruling): read-only
     # since the coverage target was removed and the floor became fixed law.
     "settings.team_fact": {
@@ -983,20 +869,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "This can take up to a minute. Please keep this page open.",
         "af": "Dit kan tot 'n minuut neem. Hou asseblief hierdie bladsy oop.",
     },
-    "generate.anyone_off": {"en": "Anyone off?", "af": "Iemand af?"},
-    "generate.optional": {"en": "(optional)", "af": "(opsioneel)"},
-    "generate.tap_help": {
-        "en": (
-            "Tap a day once for a requested day off, twice for leave. "
-            "Tap a name to pick her whole week at once. "
-            "Normal rest days are added for you."
-        ),
-        "af": (
-            "Tik 'n dag een keer vir 'n versoekte afdag, twee keer vir verlof. "
-            "Tik 'n naam om haar hele week gelyk te kies. "
-            "Gewone rusdae word vir jou bygevoeg."
-        ),
-    },
     "off.short": {"en": "Off", "af": "Af"},
     # --- leave types (review: clinical/leave vocabulary) ---
     "leave.prompt": {"en": "What kind of leave?", "af": "Watter soort verlof?"},
@@ -1019,36 +891,12 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Select the whole week for {name}",
         "af": "Kies die hele week vir {name}",  # review
     },
-    "bulk.selected_one": {"en": "1 day selected", "af": "1 dag gekies"},  # review
-    "bulk.selected": {"en": "{n} days selected", "af": "{n} dae gekies"},  # review
-    "bulk.apply": {"en": "Mark these days…", "af": "Merk hierdie dae…"},  # review
-    "bulk.mark_one": {
-        "en": "Mark 1 day as…",
-        "af": "Merk 1 dag as…",  # review
-    },
-    "bulk.mark_many": {
-        "en": "Mark {n} days as…",
-        "af": "Merk {n} dae as…",  # review
-    },
     "leave.short.annual": {"en": "Annual", "af": "Jaarliks"},
     "leave.short.vacation": {"en": "Vac", "af": "Vak"},
     "leave.short.sick": {"en": "Sick", "af": "Siek"},
     "leave.short.compassionate": {"en": "Comp", "af": "Med"},
     "leave.short.workshop": {"en": "Course", "af": "Kursus"},
-    # --- infeasible screen ---
-    "infeasible.title": {
-        "en": "Couldn't make this week",
-        "af": "Kon nie hierdie week opstel nie",
-    },
-    "infeasible.cant_staff": {
-        "en": "This week can't be staffed legally.",
-        "af": "Hierdie week kan nie wettig beman word nie.",
-    },
-    "infeasible.first_day": {"en": "First problem day:", "af": "Eerste probleemdag:"},
-    "infeasible.nothing_saved": {
-        "en": "Nothing was saved — your team and other weeks are untouched.",
-        "af": "Niks is gestoor nie — jou span en ander weke is onaangeraak.",
-    },
+    # --- the refusal, rendered on the sheet (spec §5) ---
     "infeasible.short_staffed_hint": {
         "en": (
             "If your facility genuinely runs short-staffed, you can turn on "
@@ -1223,8 +1071,6 @@ _CATALOG: dict[str, dict[str, str]] = {
             "afdag, of eskaleer om personeel te leen."
         ),
     },
-    "action.go_back": {"en": "Go back and adjust", "af": "Gaan terug en pas aan"},
-    # --- roster grid ---
     # --- the sheet: the off-duty register as the interface (design 2026-08-20) ---
     "sheet.title": {"en": "Off Duty Register", "af": "Afdiensregister"},  # review
     "sheet.institution": {"en": "Institution", "af": "Instelling"},  # review
@@ -1277,9 +1123,7 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Enter names and select ranks.",
         "af": "Voer name in en kies range.",  # review
     },
-    "col.nurse": {"en": "Nurse", "af": "Verpleegkundige"},
     "col.hrs": {"en": "Hrs", "af": "Ure"},
-    "legend.heading": {"en": "Key", "af": "Sleutel"},
     "hours.office": {"en": "office", "af": "kantoor"},
     # --- shift tags + descriptions (web/display.py keys these) ---
     "shift.am.label": {"en": "AM", "af": "VM"},

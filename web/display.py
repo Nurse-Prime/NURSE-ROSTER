@@ -144,36 +144,3 @@ def _hours_label(schedule: list[ShiftState], paid_hours: int) -> str:
     if any(state.is_working for state in schedule):
         return "office"  # worked, but only 4-7 office hours → 0 paid
     return "0"
-
-
-def legend() -> list[CellStyle]:
-    """The distinct cell styles, in order, for a key the reader can refer to."""
-    return list(_STYLES.values())
-
-
-@dataclass(frozen=True)
-class DayPresence:
-    """How many staff are on the floor in each block of one day.
-
-    Plain counting via the engine's own ``counts_morning`` / ``counts_afternoon``
-    semantics (a full day counts in both; the SRN's office 4-7 counts in neither)
-    — display facts only, no rule logic: legality was already proven (or refused)
-    by the engine when the week was generated.
-    """
-
-    morning: int
-    afternoon: int
-
-
-def day_presence(grid: dict[str, list[ShiftState]]) -> list[DayPresence]:
-    """Per-day block staff counts for the coverage-at-a-glance strip (Sun..Sat)."""
-    if not grid:
-        return []
-    days = len(next(iter(grid.values())))
-    return [
-        DayPresence(
-            morning=sum(1 for s in grid.values() if s[i].counts_morning),
-            afternoon=sum(1 for s in grid.values() if s[i].counts_afternoon),
-        )
-        for i in range(days)
-    ]

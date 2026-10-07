@@ -4,6 +4,9 @@ Pure unit tests (no Flask). They guard the two things that quietly rot: a catalo
 entry missing a language, and the fallback chain (language → English → the key).
 """
 
+import ast
+import re
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from web import i18n
@@ -197,17 +200,48 @@ def test_rotation_summary_text_weekend_teed_up_localises() -> None:
 
 
 def test_carry_over_picker_copy_exists_in_both_languages() -> None:
-    for key in (
-        "carry.title",
-        "carry.longer_ago",
-        "carry.intro_pre",
-        "carry.intro_vital",
-        "carry.intro_post",
-        "carry.caption_one",
-        "carry.caption_many",
-        "carry.unanswered",
-        "carry.save_progress",
-        "field.last_off",
-    ):
+    for key in ("carry.longer_ago", "carry.of", "carry.skip_her", "field.last_off"):
         assert i18n.translate(key, "en") != key
         assert i18n.translate(key, "af") != key
+
+
+# Keys the interface builds at render time rather than writing out in full, so
+# the literal never appears in a template or view. Each pattern names where.
+_DYNAMIC_KEYS = (
+    re.compile(r"^infeasible\.reason\."),  # i18n.infeasible_reason, by reason_key
+    re.compile(r"^error\.page\.\w+\.title$"),  # error.html: message_key ~ '.title'
+    re.compile(r"^landing\.faq\.[qa]\d+$"),  # landing.html: 'landing.faq.q' ~ n
+)
+
+
+def _interface_source() -> str:
+    """Every file that can name a catalog key, minus the catalog itself."""
+    web_dir = Path(i18n.__file__).resolve().parent
+    catalog = ast.parse(Path(i18n.__file__).read_text())
+    node = next(
+        n
+        for n in catalog.body
+        if isinstance(n, ast.AnnAssign) and getattr(n.target, "id", "") == "_CATALOG"
+    )
+    i18n_lines = Path(i18n.__file__).read_text().splitlines()
+    outside_catalog = i18n_lines[: node.lineno - 1] + i18n_lines[node.end_lineno :]
+    others = [
+        p.read_text()
+        for p in web_dir.rglob("*")
+        if p.suffix in {".py", ".html", ".js"} and p.name != "i18n.py"
+    ]
+    return "\n".join(outside_catalog + others)
+
+
+def test_every_catalog_key_is_used_by_the_interface() -> None:
+    """A key nothing renders is dead copy — in two languages — that a reviewer
+    would still proof-read. Retiring a page must take its keys with it."""
+    source = _interface_source()
+    unused = [
+        key
+        for key in i18n._CATALOG
+        if f'"{key}"' not in source
+        and f"'{key}'" not in source
+        and not any(pattern.match(key) for pattern in _DYNAMIC_KEYS)
+    ]
+    assert unused == []

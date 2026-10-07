@@ -1,13 +1,13 @@
-"""Pages for the web interface (build-plan W1 + W2 + W3).
+"""Pages for the web interface.
 
-Browsing (W1): the facilities list, one facility's team + saved weeks, and a single
-week's visual roster grid. Generating (W2): a form that calls
-:func:`app.service.generate_week` and either redirects to the saved roster or shows
-the honest infeasible screen. Team management (W3): forms to create a facility and
-add, edit, or remove a nurse, wrapping the existing :mod:`app.store` functions. Each
+The register (the sheet) is the interface (decision 005): one screen per roster
+unit that enters the team, asks the carry-over question, takes the week's marks,
+and calls :func:`app.service.generate_week` to fill itself in place. Around it sit
+the team page and its editor, the saved-weeks list, settings, and the facility and
+department forms, all wrapping the existing :mod:`app.store` functions. Each
 handler is thin — load/act via :mod:`app`, hand the data to a template; no SQL and no
-scheduling logic live here, exactly as in :mod:`app.cli`. An unknown facility, bad
-date, or unsaved week becomes a clean 404 — never a stack trace.
+scheduling logic live here, exactly as in :mod:`app.cli`. An unknown facility or a
+bad date becomes a clean 404 — never a stack trace.
 """
 
 import datetime
@@ -52,7 +52,7 @@ from engine import (
 )
 from web import assets, auth, directory, i18n
 from web.db import get_connection
-from web.display import day_presence, group_by_rank, legend, order_by_rank, roster_rows
+from web.display import NurseRow, group_by_rank, order_by_rank, roster_rows
 from web.logging_config import log_audit, log_infeasible, log_solve, log_solve_timeout
 
 bp = Blueprint("pages", __name__)
@@ -162,11 +162,13 @@ def home() -> str:
             day_initials=[name[0] for name in i18n.day_names(g.lang)],
         )
     g.owner_id = owner
+    # The kind decides where a card opens: a clinic straight on its register, a
+    # hospital on its departments landing (one hop, no redirect in between).
     return render_template(
         "facilities.html",
         facilities=[
-            (fid, name)
-            for fid, name, _kind in store.list_facilities(get_connection(), owner)
+            (name, kind == store.FACILITY_KIND_COMBINED)
+            for _fid, name, kind in store.list_facilities(get_connection(), owner)
         ],
     )
 
@@ -284,48 +286,25 @@ def set_language(code: str) -> ResponseReturnValue:
 @bp.route("/facility/<name>")
 @bp.route("/facility/<name>/d/<department>")
 def facility(name: str, department: str | None = None) -> ResponseReturnValue:
-    """The facility hub (design brief 4.2).
+    """A facility's front door.
 
     At the flat ``/facility/<name>`` URL a **departmental** facility shows the
-    departments landing — the list of wards plus an "add department" action — while
-    a **combined** facility (a clinic) shows the roster hub for its single
-    department. The nested ``/facility/<name>/d/<department>`` URL is that same
-    roster hub for one named ward of a departmental facility.
+    departments landing — the list of wards plus an "add department" action. A
+    roster unit (a combined facility, or one named ward at the nested URL) opens
+    straight on its register: the sheet is the hub (decision 005), and this URL
+    stays routed only so the home list and old bookmarks keep working.
     """
-    conn = get_connection()
     if department is None:
         facility_row = _load_facility_or_404(name)
         if facility_row.kind == store.FACILITY_KIND_DEPARTMENTAL:
             return render_template(
                 "facility_departments.html",
                 facility=facility_row,
-                departments=store.list_departments(conn, facility_row.id),
+                departments=store.list_departments(get_connection(), facility_row.id),
             )
 
-    dept = _resolve_department_or_404(name, department)
-    if not dept.nurses:
-        # A ward with no team has nothing to hub: send her to the register,
-        # which is where the work actually starts (design 2026-08-20 §8).
-        return redirect(_unit_url("pages.sheet", dept))
-    weeks = store.list_roster_weeks(conn, dept.id)
-    latest = store.load_roster(conn, dept.id, weeks[0]) if weeks else None
-    presence = day_presence(latest.grid) if latest is not None else []
-    return render_template(
-        "facility.html",
-        facility=dept,
-        weeks=weeks,
-        latest=latest,
-        presence=presence,
-        presence_days=(
-            [
-                (day_name, (latest.week_start + datetime.timedelta(days=i)).day)
-                for i, day_name in enumerate(i18n.day_names(g.lang))
-            ]
-            if latest is not None
-            else []
-        ),
-        floor=STATUTORY_LIMITS.coverage_floor,
-        next_week=_default_week(conn, dept.id),
+    return redirect(
+        _unit_url("pages.sheet", _resolve_department_or_404(name, department))
     )
 
 
@@ -422,10 +401,10 @@ def _team_changes_from_form(
 def sheet(name: str, department: str | None = None) -> ResponseReturnValue:
     """The register — one screen, four states (design 2026-08-20).
 
-    Replaces the facility -> nurse_add xN -> carry_over -> generate -> roster
-    cycle. The state is derived from stored data alone, never from a wizard step
-    held in session: an in-charge interrupted mid-task returns to exactly where
-    her ward actually is.
+    Replaced the old facility -> add-nurse xN -> carry-over -> generate -> roster
+    cycle (decision 005). The state is derived from stored data alone, never from
+    a wizard step held in session: an in-charge interrupted mid-task returns to
+    exactly where her ward actually is.
 
     POST is the single team submit: every name line at once, all-or-nothing.
     """
@@ -503,28 +482,74 @@ def sheet_carry_over(name: str, department: str | None = None) -> ResponseReturn
 def sheet_generate(name: str, department: str | None = None) -> ResponseReturnValue:
     """Fill the register in place — States 3 → 4 (design 2026-08-20 §2).
 
-    The same engine call, logging and refusal handling as :func:`generate`,
-    rendered onto the sheet instead of onto its own pages. Every branch below
-    exists because of a specific production failure; the comments say which.
+    The engine call itself, with its logging and refusal handling, lives in
+    :func:`_run_generate`; this handler only maps the outcome onto the sheet.
     """
-    conn = get_connection()
     fac = _resolve_department_or_404(name, department)
     week = _parse_week_or_404(request.form.get("week", ""))
     off_values = request.form.getlist("off")
     requests, leave = _parse_off_entries(off_values)
 
-    # Every non-success outcome below re-shows a sheet she already marked up —
-    # the marks live only in the page until submit, so each render must stamp
-    # them back (off_map) or she re-enters the grid.
-    def refused(**extra: object) -> str:
-        return render_template(
-            "sheet.html",
-            **_sheet_context(fac, week=week, off_map=_off_map(off_values), **extra),
-        )
+    outcome = _run_generate(fac, week, requests, leave)
+    if outcome.saved:
+        # POST-redirect-GET onto the sheet for the week just generated, so a
+        # refresh re-reads the stored week instead of re-solving it.
+        return redirect(_unit_url("pages.sheet", fac, week=week.isoformat()))
 
+    # Every non-success outcome re-shows a sheet she already marked up — the
+    # marks live only in the page until submit, so the render must stamp them
+    # back (off_map) or she re-enters the grid. off_map is keyed by date, so
+    # when the outcome moved the week her marks simply won't match the moved
+    # week's cells — correctly so.
+    return render_template(
+        "sheet.html",
+        **_sheet_context(
+            fac,
+            week=outcome.week,
+            off_map=_off_map(off_values),
+            error=outcome.error,
+            already_exists=outcome.already_exists,
+            failing_day_text=outcome.failing_day_text,
+            show_short_staffed_hint=outcome.show_short_staffed_hint,
+        ),
+    )
+
+
+@dataclass(frozen=True)
+class _GenerateOutcome:
+    """What one generate attempt came to, for the sheet to act on.
+
+    ``saved`` means a roster was persisted and the sheet should redirect to it.
+    Otherwise the sheet re-renders for ``week`` — which may differ from the week
+    asked for, when the service pointed at the one week that can be planned —
+    with the message and flags below.
+    """
+
+    week: datetime.date
+    saved: bool = False
+    error: str | None = None
+    already_exists: bool = False
+    failing_day_text: str | None = None
+    show_short_staffed_hint: bool = False
+
+
+def _run_generate(
+    fac: ResolvedUnit,
+    week: datetime.date,
+    requests: list[DayOffRequest],
+    leave: list[LeaveEntry],
+) -> _GenerateOutcome:
+    """Generate ``week`` for ``fac`` and classify what came back.
+
+    The one place the web layer calls the engine: every outcome the service can
+    produce is mapped here, together with the solve, refusal and timeout logging
+    (§8) and the audit line, so no page can reach the engine without them. Each
+    non-success branch exists because of a specific production failure; the
+    comments say which.
+    """
     try:
         result = service.generate_week(
-            conn,
+            get_connection(),
             fac.id,
             week,
             requests,
@@ -534,7 +559,7 @@ def sheet_generate(name: str, department: str | None = None) -> ResponseReturnVa
             solve=current_app.config["SOLVE_WEEK"],
         )
     except store.RosterExistsError:  # this week is already generated
-        return refused(already_exists=True)
+        return _GenerateOutcome(week, already_exists=True)
     except service.CarryOverGapError as exc:
         # Weeks must be rostered in order so each carries the last week's duty
         # forward (spec H7); a skipped week leaves the stored streak stale.
@@ -543,25 +568,22 @@ def sheet_generate(name: str, department: str | None = None) -> ResponseReturnVa
         message = i18n.translate("error.carry_over_gap", g.lang).format(
             week=contiguous.strftime("%a %d %b")
         )
-        # off_map is keyed by date, so marks made for the requested week simply
-        # won't match the moved week's cells — correctly so.
-        week = contiguous
-        return refused(error=message)
+        return _GenerateOutcome(contiguous, error=message)
     except service.LaterWeekStoredError as exc:
         # Weeks are planned strictly forward (decision 013): a later stored
         # week was planned against this one's ending. Point the sheet at the
         # one week that can be planned and say how to change an earlier one.
-        week = exc.latest_stored_week + datetime.timedelta(days=7)
-        return refused(error=_later_week_message(exc))
+        plannable = exc.latest_stored_week + datetime.timedelta(days=7)
+        return _GenerateOutcome(plannable, error=_later_week_message(exc))
     except SolverTimedOut as exc:
         # A timeout is not a refusal (the week may be solvable), but a host that
         # times out repeatedly is decaying — make it queryable (§8).
         log_solve_timeout(facility_id=fac.id, week=week.isoformat())
-        return refused(error=str(exc))
+        return _GenerateOutcome(week, error=str(exc))
     except InvalidRosterInput as exc:
         # A ValueError too, so it MUST be caught here and not further up —
         # otherwise a real validation error is mis-shown as "already done".
-        return refused(error=str(exc))
+        return _GenerateOutcome(week, error=str(exc))
 
     if isinstance(result, RosterOutput):
         # Audit only the path that actually persisted a roster (§8 [T2]).
@@ -584,9 +606,7 @@ def sheet_generate(name: str, department: str | None = None) -> ResponseReturnVa
             # About the solve run, not the roster — not derivable from the
             # stored grid, so it must ride the redirect or be lost (spec §7).
             flash(result.quality_note, "warning")
-        # POST-redirect-GET onto the sheet for the week just generated, so a
-        # refresh re-reads the stored week instead of re-solving it.
-        return redirect(_unit_url("pages.sheet", fac, week=week.isoformat()))
+        return _GenerateOutcome(week, saved=True)
 
     # One structured line per refusal (§8): the first external refusal arrived
     # as a screenshot because only successful solves were logged.
@@ -599,7 +619,8 @@ def sheet_generate(name: str, department: str | None = None) -> ResponseReturnVa
             result.failing_day.isoformat() if result.failing_day is not None else None
         ),
     )
-    return refused(
+    return _GenerateOutcome(
+        week,
         # The engine's reason is English-only (it is UI-agnostic); known
         # reason_keys re-render in the reader's language here (spec §5).
         error=i18n.infeasible_reason(result, g.lang),
@@ -666,8 +687,7 @@ def _sheet_context(
 ) -> dict[str, object]:
     """Everything sheet.html renders, for both the GET and the POST re-renders.
 
-    One builder so an error re-render can never drift away from the happy path
-    (the same reason :func:`_generate_context` exists).
+    One builder so an error re-render can never drift away from the happy path.
 
     The state is read off the *selected* week, not off "has this ward ever been
     rostered": a returning in-charge opens on the next unrostered week with the
@@ -705,7 +725,7 @@ def _sheet_context(
         "facility": fac,
         "state": state,
         "ranks": _RANKS,
-        "team_groups": group_by_rank(fac.nurses),
+        "bands": _sheet_bands(fac, rows),
         "days": _sheet_days(week),
         "week": week,
         "week_end": week + datetime.timedelta(days=6),
@@ -730,12 +750,36 @@ def _sheet_context(
         "failing_day_text": None,
         "show_short_staffed_hint": False,
         # State 4: the engine's own answer, styled through the one display path
-        # the roster page uses, so the two grids can never disagree.
+        # (web.display), so the grid can never disagree with the stored week.
         "cells_for": {row.name: row.cells for row in rows} or None,
         "hours_for": {row.name: row.hours_label for row in rows} or None,
         "warnings": _week_warnings(conn, fac, stored) if stored is not None else [],
         **extra,
     }
+
+
+def _sheet_bands(
+    fac: ResolvedUnit, rows: list[NurseRow]
+) -> list[tuple[str, list[str]]]:
+    """The register's rank bands as ``(rank label, names)``, top rank first.
+
+    A week being entered or marked shows the current team. A stored week shows
+    the names its grid actually holds, in the order :func:`roster_rows` put
+    them — including a nurse who has since left the team, whose historical row
+    sits in a label-less band after the current ranks: the week she worked is a
+    record, never rewritten by a later team change.
+    """
+    if not rows:
+        return [
+            (rank, [nurse.name for nurse in members])
+            for rank, members in group_by_rank(fac.nurses)
+        ]
+    bands: list[tuple[str, list[str]]] = []
+    for row in rows:
+        if row.group_start or not bands:
+            bands.append((row.rank, []))
+        bands[-1][1].append(row.name)
+    return bands
 
 
 def _bar_message(fac: ResolvedUnit, state: str, week: datetime.date) -> str:
@@ -868,9 +912,8 @@ def _stored_roster_or_none(
 def _sheet_days(week: datetime.date) -> list[tuple[str, int, str]]:
     """(day name, date number, ISO date) for the register's seven columns.
 
-    The same shape :func:`_generate_context` already builds, so the marking form
-    posts identical ``off`` values and :func:`_parse_off_entries` needs no second
-    parser.
+    The ISO date is what a marked cell posts in its ``off`` value, so
+    :func:`_parse_off_entries` is the only parser the marks ever need.
     """
     day_names = i18n.day_names(g.lang)
     return [
@@ -1129,28 +1172,16 @@ def weeks(name: str, department: str | None = None) -> str:
 
 @bp.route("/facility/<name>/week/<week>")
 @bp.route("/facility/<name>/d/<department>/week/<week>")
-def roster(name: str, week: str, department: str | None = None) -> str:
-    """One saved week for a facility, rendered as the visual grid."""
-    conn = get_connection()
+def roster(name: str, week: str, department: str | None = None) -> ResponseReturnValue:
+    """The old per-week roster page: now the sheet opened on that week.
+
+    Kept routed, as a permanent redirect, so a bookmark or a printed link to a
+    saved week still lands on it. A malformed date is still a clean 404.
+    """
     fac = _resolve_department_or_404(name, department)
     week_start = _parse_week_or_404(week)
-    try:
-        stored = store.load_roster(conn, fac.id, week_start)
-    except KeyError:
-        abort(404, f"No saved roster for the week of {week}.")
-    return render_template(
-        "roster.html",
-        facility=fac,
-        roster=stored,
-        days=[
-            (name, (week_start + datetime.timedelta(days=i)).day)
-            for i, name in enumerate(i18n.day_names(g.lang))
-        ],
-        rows=roster_rows(stored.grid, stored.weekly_hours, fac.nurses),
-        legend=legend(),
-        presence=day_presence(stored.grid),
-        floor=STATUTORY_LIMITS.coverage_floor,
-        warnings=_week_warnings(conn, fac, stored),
+    return redirect(
+        _unit_url("pages.sheet", fac, week=week_start.isoformat()), code=301
     )
 
 
@@ -1217,7 +1248,8 @@ def roster_delete(
     else:
         message = i18n.translate("flash.weeks_deleted", g.lang)
         flash(message.format(n=len(deleted)), "success")
-    return redirect(_unit_url("pages.facility", fac))
+    # The sheet opens on the next week to plan, which the delete just moved back.
+    return redirect(_unit_url("pages.sheet", fac))
 
 
 @bp.route("/facility/<name>/weeks/delete", methods=["GET", "POST"])
@@ -1291,169 +1323,6 @@ def _later_week_message(exc: service.LaterWeekStoredError) -> str:
     return i18n.translate("error.later_week_stored", g.lang).format(
         latest=exc.latest_stored_week.strftime("%a %d %b"),
         next=plannable.strftime("%a %d %b"),
-    )
-
-
-@bp.route("/facility/<name>/generate", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/generate", methods=["GET", "POST"])
-def generate(name: str, department: str | None = None) -> ResponseReturnValue:
-    """Generate (and persist) a week, or explain why it can't be staffed.
-
-    GET shows the form with the week to roster. POST runs the engine via
-    :func:`app.service.generate_week` and either redirects to the saved roster
-    (the existing roster view renders it — one render path), shows the honest
-    infeasible screen, or — if the week was already generated — re-shows the form
-    with a plain note rather than overwriting an approved week.
-    """
-    conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
-
-    if request.method == "POST":
-        week = _parse_week_or_404(request.form.get("week", ""))
-        requests, leave = _parse_off_entries(request.form.getlist("off"))
-
-        # Every non-success outcome below re-shows a form the nurse already
-        # filled in — the marks live only in the page until submit, so each
-        # render must stamp them back (off_map) or she re-enters the grid.
-        off_values = request.form.getlist("off")
-
-        try:
-            result = service.generate_week(
-                conn,
-                fac.id,
-                week,
-                requests,
-                leave,
-                # The configured solver: the real engine with this host's worker
-                # cap bound in (web.create_app), or a test's fake.
-                solve=current_app.config["SOLVE_WEEK"],
-            )
-        except store.RosterExistsError:  # this week is already generated
-            return render_template(
-                "generate.html",
-                **_generate_context(
-                    fac, week, already_exists=True, off_map=_off_map(off_values)
-                ),
-            )
-        except service.CarryOverGapError as exc:
-            # Weeks must be rostered in order so each carries the last week's duty
-            # forward (spec H7); a skipped week leaves the stored streak stale.
-            # Rather than crash or trust stale data, point the form at the next
-            # week that *is* contiguous and explain why we moved it.
-            contiguous = exc.last_stored_week + datetime.timedelta(days=7)
-            message = i18n.translate("error.carry_over_gap", g.lang).format(
-                week=contiguous.strftime("%a %d %b")
-            )
-            # off_map is keyed by date, so marks made for the requested week
-            # simply won't match the moved week's cells — correctly so.
-            return render_template(
-                "generate.html",
-                **_generate_context(
-                    fac, contiguous, error=message, off_map=_off_map(off_values)
-                ),
-            )
-        except service.LaterWeekStoredError as exc:
-            # Weeks are planned strictly forward (decision 013) — same
-            # recovery as the sheet: move to the one plannable week.
-            plannable = exc.latest_stored_week + datetime.timedelta(days=7)
-            return render_template(
-                "generate.html",
-                **_generate_context(
-                    fac,
-                    plannable,
-                    error=_later_week_message(exc),
-                    off_map=_off_map(off_values),
-                ),
-            )
-        except SolverTimedOut as exc:
-            # A timeout is not a refusal (the week may be solvable), but a host
-            # that times out repeatedly is decaying — make it queryable (§8).
-            log_solve_timeout(facility_id=fac.id, week=week.isoformat())
-            return render_template(
-                "generate.html",
-                **_generate_context(
-                    fac, week, error=str(exc), off_map=_off_map(off_values)
-                ),
-            )
-        except InvalidRosterInput as exc:
-            # A ValueError too, so it MUST be caught here and not further up —
-            # otherwise a real validation error (e.g. a bad input) is
-            # mis-shown to the nurse as "this week is already done".
-            return render_template(
-                "generate.html",
-                **_generate_context(
-                    fac, week, error=str(exc), off_map=_off_map(off_values)
-                ),
-            )
-        if isinstance(result, RosterOutput):
-            # Audit only the path that actually persisted a roster (§8 [T2]); an
-            # infeasible week or an already-generated one saved nothing.
-            _audit("roster.generate", fac.id, week)
-            if result.solve_stats is not None:
-                # One line per solve: whether THIS host searches to optimal is
-                # only knowable from production, so it must be queryable there
-                # (§8; the 2026-07-16 decay was invisible without it).
-                log_solve(
-                    facility_id=fac.id,
-                    week=week.isoformat(),
-                    phase_a_status=result.solve_stats.phase_a_status,
-                    phase_b_status=result.solve_stats.phase_b_status,
-                    objective=result.solve_stats.objective,
-                    best_bound=result.solve_stats.best_bound,
-                    wall_time_s=result.solve_stats.wall_time_s,
-                    team_size=len(result.grid),
-                )
-            if result.quality_note:
-                # About the solve run, not the roster — not derivable from the
-                # stored grid, so it must ride the redirect or be lost (spec §7).
-                flash(result.quality_note, "warning")
-            return redirect(_unit_url("pages.roster", fac, week=week.isoformat()))
-        # One structured line per refusal (§8): the first external refusal
-        # arrived as a screenshot because only successful solves were logged.
-        log_infeasible(
-            facility_id=fac.id,
-            week=week.isoformat(),
-            failing_constraint=result.failing_constraint,
-            reason_key=result.reason_key,
-            failing_day=(
-                result.failing_day.isoformat()
-                if result.failing_day is not None
-                else None
-            ),
-        )
-        # The refusal page's "Go back and adjust" is a plain GET, so the off
-        # values ride its link as query params and the GET branch below
-        # repaints them — adjusting one mark must never mean re-entering all.
-        return render_template(
-            "infeasible.html",
-            facility=fac,
-            week=week,
-            result=result,
-            # The engine's reason is English-only (it is UI-agnostic); known
-            # reason_keys re-render in the reader's language here (spec §5).
-            reason_text=i18n.infeasible_reason(result, g.lang),
-            failing_day_text=(
-                i18n.format_day(result.failing_day, g.lang)
-                if result.failing_day is not None
-                else None
-            ),
-            off_values=off_values,
-            # The discovery hint (design §3, "subtle suggestion" ruling
-            # 2026-07-18): only at the exact moment of need — an H3/H4-class
-            # refusal — and only for a facility that hasn't declared yet.
-            show_short_staffed_hint=(
-                result.failing_constraint in ("H3", "H4")
-                and not fac.parent.short_staffed
-                # Zero-RN wards are refused even declared (ruling: >=1 RN on
-                # team, always) — never dangle the mode where it cannot help.
-                and any(n.rank is Rank.RN for n in fac.nurses)
-            ),
-        )
-
-    week = _selected_week(conn, fac.id)
-    return render_template(
-        "generate.html",
-        **_generate_context(fac, week, off_map=_off_map(request.args.getlist("off"))),
     )
 
 
@@ -1761,7 +1630,9 @@ def facility_new() -> ResponseReturnValue:
 
     _audit("facility.create", facility_id)
     flash(i18n.translate("flash.facility_created", g.lang), "success")
-    return redirect(url_for("pages.facility", name=name))
+    if kind == store.FACILITY_KIND_DEPARTMENTAL:
+        return redirect(url_for("pages.facility", name=name))  # departments landing
+    return redirect(url_for("pages.sheet", name=name))  # the clinic's own register
 
 
 @bp.route("/facility/<name>/departments/new", methods=["GET", "POST"])
@@ -1921,219 +1792,18 @@ def department_delete(name: str, department: str) -> ResponseReturnValue:
     return redirect(url_for("pages.facility", name=fac.parent.name))
 
 
-@bp.route("/facility/<name>/team/add", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/team/add", methods=["GET", "POST"])
-def nurse_add(name: str, department: str | None = None) -> ResponseReturnValue:
-    """Add one nurse to a facility's team.
-
-    During **cold start** (before the facility's first roster exists) the form also
-    captures the nurse's carry-over streak — how many days in a row they have worked
-    up to last Saturday — so the very first roster follows on from the register the
-    in-charge already runs and nobody is pushed past the legal 6 days in a row (spec
-    §10 / H7). Once a roster exists the streak carries forward automatically, so the
-    field is not shown and any posted value is ignored: it is asked exactly once.
-    """
-    conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
-    cold_start = not store.list_roster_weeks(conn, fac.id)
-
-    if request.method != "POST":
-        return render_template(
-            "nurse_add.html",
-            facility=fac,
-            ranks=_RANKS,
-            cold_start=cold_start,
-            last_off_chips=(
-                _last_off_chips(_seam_saturday(datetime.date.today()), None, g.lang)
-                if cold_start
-                else []
-            ),
-            last_off_answered=None,
-        )
-
-    nurse_name = request.form.get("nurse_name", "").strip()
-    rank = _parse_rank(request.form.get("rank", ""))
-    is_midwife = request.form.get("midwife") == "on"
-    last_off = request.form.get("last_off")
-
-    def reshow(error: str) -> str:
-        """Re-render the add form with an error and the values the user typed."""
-        return render_template(
-            "nurse_add.html",
-            facility=fac,
-            ranks=_RANKS,
-            cold_start=cold_start,
-            error=error,
-            nurse_name=nurse_name,
-            rank=request.form.get("rank", ""),
-            midwife=is_midwife,
-            last_off_chips=(
-                _last_off_chips(
-                    _seam_saturday(datetime.date.today()),
-                    # An error re-render must keep the tapped chip selected, exactly
-                    # as the other fields keep their submitted values (GET: None).
-                    _parse_carry_streak(last_off) if last_off is not None else None,
-                    g.lang,
-                )
-                if cold_start
-                else []
-            ),
-            # The caption must agree with the chip: an error re-render that keeps
-            # a tapped chip checked (above) but leaves the caption at "Tap her
-            # last day off…" reads as a bug, not a hint.
-            last_off_answered=(
-                _parse_carry_streak(last_off) if last_off is not None else None
-            ),
-        )
-
-    if not nurse_name or rank is None:
-        return reshow(i18n.translate("error.name_and_rank", g.lang))
-    try:
-        store.add_nurse(
-            conn, fac.id, Nurse(name=nurse_name, rank=rank, is_midwife=is_midwife)
-        )
-    except ValueError as exc:  # duplicate nurse name
-        return reshow(str(exc))
-    # Cold start only: persist the streak ONLY when a chip was actually tapped.
-    # An untouched picker means "unanswered" — the review page renders it
-    # dimmed and the solve treats the absent name as 0 (design 2026-07-18 §3).
-    if cold_start and last_off is not None:
-        store.set_carry_over_streaks(
-            conn, fac.id, {nurse_name: _parse_carry_streak(last_off)}
-        )
-    _audit("nurse.add", fac.id)
-    flash(
-        i18n.translate("flash.nurse_added", g.lang).format(name=nurse_name), "success"
-    )
-    # Save & add another (ruling 2026-07-14): team entry is repeat data entry, so
-    # a save re-offers a fresh form; leaving the loop is the user's explicit Done.
-    return redirect(_unit_url("pages.nurse_add", fac))
-
-
-@bp.route("/facility/<name>/team/<nurse>/edit", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/team/<nurse>/edit", methods=["GET", "POST"])
-def nurse_edit(
-    name: str, nurse: str, department: str | None = None
-) -> ResponseReturnValue:
-    """Rename a nurse, change their rank/midwife flag, or remove them.
-
-    Renaming goes through :func:`store.rename_nurse`, which migrates the name
-    across stored rosters so the week seam (matched by name) and the carry-over
-    streak survive — a remove + re-add would silently reset the streak to 0.
-    Removing a nurse leaves past rosters intact (those rows store the name as a
-    snapshot).
-    """
-    fac = _resolve_department_or_404(name, department)
-    current = _find_nurse_or_404(fac, nurse)
-    if request.method != "POST":
-        return render_template(
-            "nurse_edit.html", facility=fac, nurse=current, ranks=_RANKS
-        )
-
-    conn = get_connection()
-    if request.form.get("action") == "remove":
-        store.remove_nurse(conn, fac.id, nurse)
-        _audit("nurse.remove", fac.id)
-        flash(i18n.translate("flash.nurse_removed", g.lang), "success")
-        return redirect(_unit_url("pages.facility", fac))
-
-    rank = _parse_rank(request.form.get("rank", ""))
-    is_midwife = request.form.get("midwife") == "on"
-    # An empty name field means "keep the current name" (a rank-only edit).
-    new_name = request.form.get("nurse_name", "").strip() or nurse
-
-    def reshow(error: str) -> str:
-        """Re-render the edit form with an error, showing the nurse as stored.
-
-        ``nurse=current`` is the pre-edit record deliberately: a rename that
-        was rejected (blank or duplicate) must leave the form showing who she
-        still is, not the name that failed to save.
-        """
-        return render_template(
-            "nurse_edit.html", facility=fac, nurse=current, ranks=_RANKS, error=error
-        )
-
-    if rank is None:
-        return reshow(i18n.translate("error.choose_rank", g.lang))
-
-    target = nurse
-    if new_name != nurse:
-        try:
-            store.rename_nurse(conn, fac.id, nurse, new_name)
-        except ValueError as exc:  # blank or duplicate name
-            return reshow(str(exc))
-        target = new_name
-        _audit("nurse.rename", fac.id)  # the name itself is never logged
-
-    store.update_nurse(conn, fac.id, target, rank=rank, is_midwife=is_midwife)
-    _audit("nurse.update", fac.id)
-    flash(i18n.translate("flash.nurse_updated", g.lang), "success")
-    return redirect(_unit_url("pages.facility", fac))
-
-
-# --- B1: cold-start carry-over (the week-one seam) --------------------------
-
 # The legal ceiling on consecutive worked days (spec H7): a nurse can carry a
-# streak of 0–6 into week one. Also the maximum the number inputs accept.
+# streak of 0–6 into week one.
 _MAX_CARRY_STREAK = 6
-
-
-@bp.route("/facility/<name>/carry-over", methods=["GET", "POST"])
-@bp.route("/facility/<name>/d/<department>/carry-over", methods=["GET", "POST"])
-def carry_over(name: str, department: str | None = None) -> ResponseReturnValue:
-    """Review each nurse's carry-over streak before the facility's first week.
-
-    The streak — days worked in a row up to last Saturday (spec §10, H7) — is
-    normally captured per nurse while building the team (see :func:`nurse_add`).
-    This page is the all-at-once review/adjust surface: it shows every nurse's
-    number so a mistake can be fixed before generating week one. Only the first
-    week reads it; once a roster exists the tool carries the streak forward itself,
-    so the page then shows a read-only note instead of the editable form.
-    """
-    conn = get_connection()
-    fac = _resolve_department_or_404(name, department)
-    locked = bool(store.list_roster_weeks(conn, fac.id))
-
-    if request.method == "POST" and not locked:
-        store.set_carry_over_streaks(
-            conn, fac.id, _streaks_from_last_off_form(fac, request.form)
-        )
-        flash(i18n.translate("flash.carry_saved", g.lang), "success")
-        return redirect(_unit_url("pages.facility", fac))
-
-    # store.load_carry_over_streaks defaults an unanswered nurse to 0 (its
-    # own tested contract — see test_carry_over_streaks_default_to_zero); it
-    # never omits her. "Answered" for this page's dimmed/progress display is
-    # therefore truthiness, not key presence — the same zero-is-unanswered
-    # convention app/service.py already applies when it reads this same store
-    # function for the engine ("Zero is the engine's default for an absent
-    # name, so drop zeros").
-    stored = store.load_carry_over_streaks(conn, fac.id)
-    streaks = {n.name: stored[n.name] for n in fac.nurses if stored.get(n.name)}
-    seam = _seam_saturday(datetime.date.today())
-    return render_template(
-        "carry_over.html",
-        facility=fac,
-        team_groups=group_by_rank(fac.nurses),
-        streaks=streaks,
-        chips_for={
-            n.name: _last_off_chips(seam, streaks.get(n.name), g.lang)
-            for n in fac.nurses
-        },
-        answered=len(streaks),
-        total=len(fac.nurses),
-        locked=locked,
-    )
 
 
 def _parse_carry_streak(value: str | None) -> int:
     """A carry-over streak (consecutive worked days) from a form value, clamped 0–6.
 
     Blank or non-numeric → 0 (a nurse currently on days off). Anything above the
-    legal maximum of 6 is clamped to 6 — you cannot lawfully be past it, and the
-    number input already caps there. This is the single place the 0–6 bound is
-    enforced (the store trusts its caller; the law itself lives in the engine), so
-    both the inline add-nurse field and the review page go through it.
+    legal maximum of 6 is clamped to 6 — you cannot lawfully be past it. This is
+    the single place the 0–6 bound is enforced (the store trusts its caller; the
+    law itself lives in the engine), so every carry-over answer goes through it.
     """
     try:
         streak = int(value or 0)
@@ -2151,7 +1821,7 @@ def _streaks_from_last_off_form(
     (days before the seam Saturday), clamped by :func:`_parse_carry_streak`
     ("longer ago" posts 7 → the legal 6). Only answered nurses appear: an
     untouched radio group posts nothing, and that absence is meaningful — it
-    is the "unanswered" state the review page renders dimmed (solve time
+    is the "unanswered" state the sheet names in its warnings (solve time
     already treats a missing name as streak 0). Names not on the team have no
     field and are never read — foreign input can't slip in.
     """
@@ -2160,14 +1830,6 @@ def _streaks_from_last_off_form(
         for nurse in facility.nurses
         if f"last_off:{nurse.name}" in form
     }
-
-
-def _find_nurse_or_404(facility: ResolvedUnit, name: str) -> Nurse:
-    """Return the named nurse from a loaded department, or abort with a 404."""
-    for nurse in facility.nurses:
-        if nurse.name == name:
-            return nurse
-    abort(404, f"No nurse named {name!r} at {facility.name}.")
 
 
 def _parse_rank(value: str) -> Rank | None:
@@ -2238,32 +1900,6 @@ def _last_off_chips(
             }
         )
     return chips
-
-
-def _generate_context(
-    facility: ResolvedUnit, week: datetime.date, **extra: object
-) -> dict[str, object]:
-    """Context for the generate form: the week, its stepper neighbours, and the
-    team × dated-days grid the "who's off" input is built from."""
-    day_names = i18n.day_names(g.lang)
-    days = [
-        (
-            day_names[i],
-            (week + datetime.timedelta(days=i)).day,
-            (week + datetime.timedelta(days=i)).isoformat(),
-        )
-        for i in range(len(day_names))
-    ]
-    return {
-        "facility": facility,
-        "week": week,
-        "week_end": week + datetime.timedelta(days=6),
-        "prev_week": week - datetime.timedelta(days=7),
-        "next_week": week + datetime.timedelta(days=7),
-        "days": days,
-        "nurse_groups": group_by_rank(facility.nurses),
-        **extra,
-    }
 
 
 def _parse_off_entries(
@@ -2360,8 +1996,8 @@ def _audit(
 def _load_facility_or_404(name: str) -> store.StoredFacility:
     """Load the parent facility (building) by name, or abort with a 404.
 
-    Returns the facility itself — its ``kind`` decides whether the hub shows the
-    departments landing (departmental) or the roster hub (combined).
+    Returns the facility itself — its ``kind`` decides whether the flat URL shows
+    the departments landing (departmental) or opens the register (combined).
     """
     try:
         return store.load_facility_by_name(get_connection(), _owner(), name)

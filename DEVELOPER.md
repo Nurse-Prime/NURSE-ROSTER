@@ -196,12 +196,13 @@ Total wall clock is capped at 30 seconds (`_SOLVER_TIME_LIMIT_SECONDS`).
 Flask app: the browser submits an HTML form, the server does the work and returns
 a complete new page.
 
-- 16 forms across the app, all `method="post"` except one search-style GET.
+- 19 forms across the app, all `method="post"` except the two selection forms
+  (saved weeks, team), which submit as GET.
 - No `fetch`, no `XMLHttpRequest`, no JSON endpoints for the UI, no htmx, no
   React. The only `fetch()` in the codebase is inside the service worker,
   implementing its cache strategy.
 - JavaScript is **progressive enhancement only**. Every page works with JS
-  disabled. The largest script (the "who's off" grid on the generate page)
+  disabled. The largest script (`sheet.js`, the marking grid on the register)
   toggles cell state client-side, then serialises the marked cells into hidden
   `off` inputs on submit — but the same marks can arrive as ordinary form fields.
 
@@ -239,10 +240,10 @@ field, and it needs no server-side session store.
 ### What happens when a nurse presses "Generate"
 
 ```
-POST /facility/Aranos/generate
+POST /facility/Aranos/sheet/generate
   │
   ▼
-web/views.py: generate()
+web/views.py: sheet_generate() → _run_generate()
   │  parse the "off" grid into DayOffRequest + LeaveEntry pins
   ▼
 app/service.py: generate_week()
@@ -254,14 +255,18 @@ engine/solver.py: solve_week()
   │  validate input → precheck arithmetic → build the CP-SAT model
   │  phase A (prove and lock the exemption minimums) → phase B (polish)
   ▼
-  ├─ RosterOutput ──► persisted, then 302 redirect to the saved roster page
-  ├─ InfeasibleResult ─► render the honest refusal page, nothing saved
-  └─ SolverTimedOut ──► re-show the form with "try again", nothing saved
+  ├─ RosterOutput ──► persisted, then 302 redirect to the sheet on that week
+  ├─ InfeasibleResult ─► the sheet re-renders with the honest refusal, nothing saved
+  └─ SolverTimedOut ──► the sheet re-renders with "try again", nothing saved
 ```
 
-Note the redirect on success (POST/redirect/GET): the roster page is the single
-render path for a week, whether you just generated it or opened it a month later.
-A refresh can never re-submit a generate.
+`_run_generate()` is the one place the web layer calls the engine: every
+outcome, the solve/refusal/timeout log lines and the audit line live there, and
+`sheet_generate()` only maps its result onto the page.
+
+Note the redirect on success (POST/redirect/GET): the sheet is the single render
+path for a week, whether you just generated it or opened it a month later. A
+refresh can never re-submit a generate.
 
 **The generate request is synchronous and can take up to 30 seconds.** There is
 no job queue. The page shows a full-screen progress overlay and disables the
@@ -273,7 +278,7 @@ is raised to 120s.
 
 ## 5. Route reference
 
-35 routed endpoints. Public ones need no session; everything else redirects to
+31 routed endpoints. Public ones need no session; everything else redirects to
 `/login`.
 
 ### Public
@@ -307,15 +312,17 @@ its kind allows, so a stale bookmark cannot cross wires.
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `…/<name>` | Facility hub, or the departments landing |
-| GET | `…/team` | The team, grouped by rank |
+| GET | `…/<name>` | Departments landing (departmental), else a redirect to the register |
+| GET/POST | `…/sheet` | **The register** — the one screen: team entry, marks, the generated week (`?week=` opens a stored one) |
+| POST | `…/sheet/carry-over` | Store the last-off answers from the carry-over cards |
+| POST | `…/sheet/generate` | **The main job** — generate and persist a week, back onto the sheet |
+| GET | `…/week/<week>` | 301 to the register on that week (old bookmarks and printed links) |
+| GET | `…/team` | The team, grouped by rank (`?select=1` for bulk-remove mode) |
+| GET/POST | `…/team/edit` | Add, rename, re-rank, flag or remove members, after a review step |
+| GET/POST | `…/team/delete` | Bulk remove, after confirm |
 | GET | `…/weeks` | Every saved week (`?select=1` for bulk-delete mode) |
-| GET | `…/week/<week>` | One week as the visual grid |
-| GET/POST | `…/generate` | **The main job** — generate and persist a week |
-| GET/POST | `…/carry-over` | Review carry-over streaks before week one |
 | GET | `…/settings` | Standing facts (read-only) |
 | POST | `…/settings/short-staffed` | Flip the short-staffed declaration |
-| GET/POST | `…/team/add`, `…/team/<nurse>/edit` | Team management |
 | GET/POST | `…/week/<week>/delete`, `…/weeks/delete` | Delete week(s), after confirm |
 | GET/POST | `/facility/new`, `…/departments/new` | Create facility / department |
 | GET/POST | `/facility/<name>/delete`, `…/d/<dept>/delete` | Delete, typed-name confirm |

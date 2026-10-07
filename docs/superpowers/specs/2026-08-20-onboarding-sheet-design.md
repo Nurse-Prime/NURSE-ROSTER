@@ -315,6 +315,10 @@ Nothing becomes unreachable. She loses convenience, never capability.
   that used to point at `team`, `carry_over` or `generate`. Those three routes are not
   deleted: they survive as the no-JS fallback surfaces named in §7, reachable from the
   sheet when JavaScript is unavailable rather than linked to in the normal path.
+  *(Amended 2026-10-07, architecture fix 2a: the sheet's own plain-form path covers
+  the no-JS case, so the fallback pages — the hub, `generate`, the roster page,
+  `carry_over`, and the per-nurse add/edit forms — were retired. `/facility/<name>`
+  and `/week/<date>` remain only as redirects onto the sheet.)*
 - **Print.** A print stylesheet targeting A4 portrait, built against form 9-1/0037.
   PDF is the device's native print-to-PDF — no new dependency.
 - **i18n.** Every new string lands in both EN and AF; Afrikaans drafts flagged for
