@@ -95,7 +95,7 @@ means:
 | Module | Responsibility |
 |---|---|
 | `engine/config.py` | `LegalLimits` — the statutory envelope (60h/week, 6 consecutive days, floor of 3). Fixed law, not settings. |
-| `engine/model.py` | Data types: `Nurse`, `Rank`, `ShiftState`, `RosterInput`, `RosterOutput`, `InfeasibleResult`. |
+| `engine/model.py` | Data types: `Nurse`, `Rank`, `ShiftState`, `RosterInput`, `WeekHistory`, `RosterOutput`, `InfeasibleResult`. |
 | `engine/pins.py` | Requests + leave → the (nurse, day) cells no shift may go on. |
 | `engine/constraints.py` | Hard rules H1–H10, one function each. |
 | `engine/objective.py` | Soft rules S3, S7–S17 as weighted penalty terms. |
@@ -248,8 +248,9 @@ web/views.py: sheet_generate() → _run_generate()
   ▼
 app/service.py: generate_week()
   │  load the team from the database
-  │  read the previous stored week → carry-over streaks, Saturday-full flags,
-  │     Sunday history, weekend-off history        ◄── this closes the seam
+  │  derive the week's history from the stored weeks → carry-over streaks,
+  │     Saturday-full flags, Sunday history, weekend-off history (WeekHistory;
+  │     the sheet re-derives the same object to show a stored week's warnings)
   ▼
 engine/solver.py: solve_week()
   │  validate input → precheck arithmetic → build the CP-SAT model

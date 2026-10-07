@@ -297,7 +297,6 @@ def test_reloaded_department_yields_statutory_limits(conn: store.Connection) -> 
     roster_input = RosterInput(
         week_start=datetime.date(2026, 5, 31),
         nurses=loaded.nurses,
-        carry_over={},
         requests=[],
         leave=[],
     )

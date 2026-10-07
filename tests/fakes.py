@@ -201,7 +201,7 @@ def _output(ri: RosterInput, grid: dict[str, list[ShiftState]]) -> RosterOutput:
         name: sum(state.paid_hours for state in states) for name, states in grid.items()
     }
     ending_streak = {
-        name: _trailing_streak(states, ri.carry_over.get(name, 0))
+        name: _trailing_streak(states, ri.history.carry_over.get(name, 0))
         for name, states in grid.items()
     }
     coverage = coverage_summary(grid, rn_names, srn_name, ri.limits.coverage_floor)
@@ -211,11 +211,7 @@ def _output(ri: RosterInput, grid: dict[str, list[ShiftState]]) -> RosterOutput:
         coverage,
         srn_name,
         rn_names,
-        prev_saturday_full=ri.prev_saturday_full,
-        sunday_cycle_weeks=ri.sunday_cycle_weeks,
-        weeks_since_full_sunday=ri.weeks_since_full_sunday,
-        weekend_off_cycle_weeks=ri.weekend_off_cycle_weeks,
-        weeks_since_weekend_off=ri.weeks_since_weekend_off,
+        history=ri.history,
     )
     return RosterOutput(
         week_start=ri.week_start,

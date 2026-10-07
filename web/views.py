@@ -44,7 +44,6 @@ from engine import (
     Nurse,
     Rank,
     RosterOutput,
-    ShiftState,
     SolverTimedOut,
     coverage_summary,
     generate_warnings,
@@ -898,33 +897,19 @@ def _week_warnings(
 
     Derivable facts, recomputed from the stored grid on every view rather than
     persisted — weeks saved before the warnings section existed get them too,
-    and the display can never disagree with the grid. One derivation, read by
-    both the roster page and the sheet: a second copy is how a page ends up
-    saying "legal" while the engine flagged a 51-hour week.
-
-    Two of the facts are not in the grid alone and are re-derived from the
-    stored weeks around it: the H9 seam flag (``_prev_saturday_full_for``) and
-    the four overdue-rotation cadence facts (``service.cadence_facts_for``,
-    the same computation generation ran) — without them the two overdue
-    warnings return empty every time and never reach a user.
+    and the display can never disagree with the grid. The facts that are not
+    in the grid alone (the H9 seam flag, the overdue-rotation cadence) come
+    from the same :func:`service.week_history_for` generation used, so the
+    two can never drift apart.
     """
     rn_names = {n.name for n in fac.nurses if n.rank == Rank.RN}
     srn_name = next((n.name for n in fac.nurses if n.rank == Rank.SRN), "")
     coverage = coverage_summary(
         stored.grid, rn_names, srn_name, STATUTORY_LIMITS.coverage_floor
     )
-    cadence = service.cadence_facts_for(conn, fac.id, fac.nurses, stored.week_start)
+    history = service.week_history_for(conn, fac.department, stored.week_start)
     return generate_warnings(
-        stored.grid,
-        stored.weekly_hours,
-        coverage,
-        srn_name,
-        rn_names,
-        prev_saturday_full=_prev_saturday_full_for(conn, fac.id, stored.week_start),
-        sunday_cycle_weeks=cadence.sunday_cycle_weeks,
-        weeks_since_full_sunday=cadence.weeks_since_full_sunday,
-        weekend_off_cycle_weeks=cadence.weekend_off_cycle_weeks,
-        weeks_since_weekend_off=cadence.weeks_since_weekend_off,
+        stored.grid, stored.weekly_hours, coverage, srn_name, rn_names, history=history
     )
 
 
@@ -1207,25 +1192,6 @@ def roster(department_id: int, week: str) -> ResponseReturnValue:
     return redirect(
         _unit_url("pages.sheet", fac, week=week_start.isoformat()), code=301
     )
-
-
-def _prev_saturday_full_for(
-    conn: store.Connection, department_id: int, week_start: datetime.date
-) -> dict[str, bool]:
-    """The H9 seam flag for view-time warnings (spec H9 amendment): was each
-    nurse's Saturday a 7-7 in the immediately-prior stored week (grid index 6
-    = Saturday). Mirrors ``app.service._seam_inputs_for``'s prev_saturday_full
-    derivation, but read-only and tolerant of a missing prior week (a gap, or
-    the department's first stored week) — the seam warning simply doesn't
-    fire rather than raising.
-    """
-    try:
-        prev = store.load_roster(
-            conn, department_id, week_start - datetime.timedelta(days=7)
-        )
-    except KeyError:
-        return {}
-    return {name: sched[6] is ShiftState.FULL for name, sched in prev.grid.items()}
 
 
 @bp.route("/d/<int:department_id>/week/<week>/delete", methods=["GET", "POST"])

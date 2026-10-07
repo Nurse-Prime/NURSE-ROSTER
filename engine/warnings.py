@@ -4,7 +4,7 @@ generate_warnings() is the single entry point. It derives all advisory messages
 from the solved grid, hours, and coverage data — no solver logic here.
 """
 
-from engine.model import NUM_DAYS, BlockCoverage, ShiftState
+from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
 
 # H10 standard week (a free week's workable-days row): 2 full (22h) + 3 half
 # (18h) = 40h — see spec H10 (promoted from soft S2 on 2026-07-14).
@@ -88,11 +88,7 @@ def generate_warnings(
     srn_name: str,
     rn_names: set[str],
     *,
-    prev_saturday_full: dict[str, bool] | None = None,
-    sunday_cycle_weeks: int | None = None,
-    weeks_since_full_sunday: dict[str, int] | None = None,
-    weekend_off_cycle_weeks: int | None = None,
-    weeks_since_weekend_off: dict[str, int] | None = None,
+    history: WeekHistory | None = None,
 ) -> list[str]:
     """Produce human-readable advisory messages from a solved roster. See spec §7.
 
@@ -101,28 +97,35 @@ def generate_warnings(
     saying so (Task 3 of the 2026-07-14 standard-week-law plan dropped the
     old ``config`` param and the previous ``None`` default with it).
 
-    ``prev_saturday_full`` is the H9 seam input (spec H9 amendment): True per
-    RN when the *previous* week's Saturday was a 7-7, needed to warn a seam
-    pair. The four ``sunday_cycle_weeks``/``weeks_since_*`` facts are the
-    self-calibrated overdue-rotation inputs (design 2026-09-09-rotation-
-    fairness-design.md §3-§4) — all trailing and defaulted so existing
-    callers need no change.
+    ``history`` is what the stored weeks contribute (spec §1): its H9 seam
+    flag is needed to warn a Saturday-to-Sunday pair, and its four cadence
+    facts drive the two overdue-rotation warnings (design 2026-09-09-
+    rotation-fairness-design.md §3-§4). Absent, the cold-start state applies
+    and neither kind of warning can fire.
     """
+    history = history or WeekHistory()
     warnings: list[str] = []
     _warn_rn_less_blocks(warnings, coverage)
     _warn_short_blocks(warnings, coverage)
     _warn_floor_blocks(warnings, coverage)
     _warn_split_rest(warnings, grid, srn_name)
-    _warn_full_pairs(warnings, grid, rn_names, prev_saturday_full or {})
+    _warn_full_pairs(warnings, grid, rn_names, history.prev_saturday_full)
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name)
     _warn_sunday_duty(warnings, grid, srn_name)
     _warn_fairness(warnings, grid, srn_name)
     _warn_overdue_sunday(
-        warnings, grid, srn_name, sunday_cycle_weeks, weeks_since_full_sunday or {}
+        warnings,
+        grid,
+        srn_name,
+        history.sunday_cycle_weeks,
+        history.weeks_since_full_sunday,
     )
     _warn_overdue_weekend_off(
-        warnings, srn_name, weekend_off_cycle_weeks, weeks_since_weekend_off or {}
+        warnings,
+        srn_name,
+        history.weekend_off_cycle_weeks,
+        history.weeks_since_weekend_off,
     )
     return warnings
 

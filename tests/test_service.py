@@ -78,7 +78,7 @@ def test_cold_start_passes_empty_carry_over(
 
     service.generate_week(conn, solo_facility, _week(0), solve=fake_solve)
 
-    assert seen["ri"].carry_over == {}
+    assert seen["ri"].history.carry_over == {}
 
 
 def test_cold_start_uses_onboarding_carry_over(
@@ -94,7 +94,7 @@ def test_cold_start_uses_onboarding_carry_over(
 
     service.generate_week(conn, solo_facility, _week(0), solve=fake_solve)
 
-    assert seen["ri"].carry_over == {"A": 4}
+    assert seen["ri"].history.carry_over == {"A": 4}
 
 
 def test_prior_week_supersedes_onboarding_carry_over(
@@ -112,7 +112,9 @@ def test_prior_week_supersedes_onboarding_carry_over(
 
     service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
 
-    assert seen["ri"].carry_over == {"A": 2}  # the stored week, not the onboarding 4
+    assert seen["ri"].history.carry_over == {
+        "A": 2
+    }  # the stored week, not the onboarding 4
 
 
 @pytest.mark.real_solver
@@ -148,7 +150,7 @@ def test_uses_prior_week_ending_streak_as_carry_over(
 
     service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
 
-    assert seen["ri"].carry_over == {"A": 3}
+    assert seen["ri"].history.carry_over == {"A": 3}
     # and the new week's result was persisted with its own ending streak
     assert store.load_roster(conn, solo_facility, _week(1)).ending_streak == {"A": 5}
 
@@ -167,7 +169,7 @@ def test_carry_over_drops_departed_nurses(
 
     service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
 
-    assert seen["ri"].carry_over == {"A": 2}  # 'Gone' filtered out
+    assert seen["ri"].history.carry_over == {"A": 2}  # 'Gone' filtered out
 
 
 def test_successful_roster_is_persisted(
@@ -568,7 +570,7 @@ def test_sunday_history_derived_from_stored_weeks(
 
     service.generate_week(conn, trio_facility, _week(2), solve=fake_solve)
 
-    assert seen["ri"].sunday_history == {
+    assert seen["ri"].history.sunday_history == {
         "A": SundayHistory(fulls=2, halves=0),
         "B": SundayHistory(fulls=0, halves=2),
     }
@@ -595,7 +597,7 @@ def test_sunday_history_window_is_four_weeks(
 
     service.generate_week(conn, trio_facility, _week(5), solve=fake_solve)
 
-    assert seen["ri"].sunday_history == {"B": SundayHistory(fulls=0, halves=4)}
+    assert seen["ri"].history.sunday_history == {"B": SundayHistory(fulls=0, halves=4)}
 
 
 def test_sunday_history_drops_departed_nurses(
@@ -618,7 +620,7 @@ def test_sunday_history_drops_departed_nurses(
 
     service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
 
-    assert seen["ri"].sunday_history == {"A": SundayHistory(fulls=1, halves=0)}
+    assert seen["ri"].history.sunday_history == {"A": SundayHistory(fulls=1, halves=0)}
 
 
 def test_sunday_cycle_weeks_derived_from_observed_rate(
@@ -646,7 +648,7 @@ def test_sunday_cycle_weeks_derived_from_observed_rate(
 
     service.generate_week(conn, trio_facility, _week(4), solve=fake_solve)
 
-    assert seen["ri"].sunday_cycle_weeks == 3
+    assert seen["ri"].history.sunday_cycle_weeks == 3
 
 
 def test_weeks_since_full_sunday_flags_the_overdue_nurse(
@@ -674,7 +676,7 @@ def test_weeks_since_full_sunday_flags_the_overdue_nurse(
 
     service.generate_week(conn, trio_facility, _week(4), solve=fake_solve)
 
-    assert seen["ri"].weeks_since_full_sunday == {"A": 1, "B": 5, "C": 5}
+    assert seen["ri"].history.weeks_since_full_sunday == {"A": 1, "B": 5, "C": 5}
 
 
 def test_mid_run_joiner_is_not_reported_as_absurdly_overdue(
@@ -722,7 +724,7 @@ def test_mid_run_joiner_is_not_reported_as_absurdly_overdue(
 
     service.generate_week(conn, trio_facility, _week(10), solve=fake_solve)
 
-    weeks_since = seen["ri"].weeks_since_full_sunday
+    weeks_since = seen["ri"].history.weeks_since_full_sunday
     assert weeks_since["D"] == 2  # one appearance + 1, not len(recent) + 1 = 11
     assert weeks_since["B"] == 11  # a genuinely long-tenured nurse is unchanged
 
@@ -751,7 +753,7 @@ def test_never_rostered_nurse_not_flagged_as_overdue(
 
     service.generate_week(conn, trio_facility, _week(1), solve=fake_solve)
 
-    assert "D" not in seen["ri"].weeks_since_full_sunday
+    assert "D" not in seen["ri"].history.weeks_since_full_sunday
 
 
 # ---------------------------------------------------------------------------
@@ -819,8 +821,8 @@ def test_weekend_seam_derived_from_stored_weeks(
 
     service.generate_week(conn, trio_facility, _week(2), solve=fake_solve)
 
-    assert seen["ri"].prev_weekend_rest == {"B": True}
-    assert seen["ri"].weekend_off_history == {"A": 1}
+    assert seen["ri"].history.prev_weekend_rest == {"B": True}
+    assert seen["ri"].history.weekend_off_history == {"A": 1}
 
 
 def test_weekend_history_skips_gap_pairs_and_departed_nurses(
@@ -866,8 +868,8 @@ def test_weekend_history_skips_gap_pairs_and_departed_nurses(
 
     service.generate_week(conn, trio_facility, _week(3), solve=fake_solve)
 
-    assert seen["ri"].weekend_off_history == {}
-    assert seen["ri"].prev_weekend_rest == {}
+    assert seen["ri"].history.weekend_off_history == {}
+    assert seen["ri"].history.prev_weekend_rest == {}
 
 
 @pytest.mark.real_solver
@@ -914,10 +916,10 @@ def test_end_to_end_weekend_off_seam_reaches_the_engine(conn: store.Connection) 
         if not states[5].is_working and not states[6].is_working
     }
     assert "EN_1" in teed_up
-    assert seen[0].prev_weekend_rest == {}  # cold start: nothing stored yet
-    assert seen[1].prev_weekend_rest == {name: True for name in teed_up}
-    assert seen[1].weekend_off_history == {}  # a block needs two stored weeks
-    assert seen[1].carry_over == first.ending_streak
+    assert seen[0].history.prev_weekend_rest == {}  # cold start: nothing stored yet
+    assert seen[1].history.prev_weekend_rest == {name: True for name in teed_up}
+    assert seen[1].history.weekend_off_history == {}  # a block needs two stored weeks
+    assert seen[1].history.carry_over == first.ending_streak
     for nurse in nurses:
         run = _longest_run(0, [first.grid[nurse.name], second.grid[nurse.name]])
         assert run <= 6, f"{nurse.name} works {run} days in a row"
@@ -952,7 +954,7 @@ def test_weekend_off_cycle_weeks_derived_from_observed_rate(
 
     service.generate_week(conn, trio_facility, _week(2), solve=fake_solve)
 
-    assert seen["ri"].weekend_off_cycle_weeks == 3
+    assert seen["ri"].history.weekend_off_cycle_weeks == 3
 
 
 def test_weeks_since_weekend_off_flags_the_overdue_nurse(
@@ -985,7 +987,7 @@ def test_weeks_since_weekend_off_flags_the_overdue_nurse(
 
     service.generate_week(conn, trio_facility, _week(2), solve=fake_solve)
 
-    assert seen["ri"].weeks_since_weekend_off == {"A": 1, "B": 2, "C": 2}
+    assert seen["ri"].history.weeks_since_weekend_off == {"A": 1, "B": 2, "C": 2}
 
 
 # ---------------------------------------------------------------------------
@@ -1132,11 +1134,11 @@ def test_a_rostered_nurses_derived_streak_beats_a_stale_entered_one(
     # A stale answer claiming a 6-day run for someone the prior week ended at 0.
     store.set_carry_over_streaks(conn, department_id, {"EN_1": 6})
 
-    seam = service._seam_inputs_for(
+    history = service.week_history_for(
         conn, store.load_department(conn, department_id), _week(1)
     )
 
-    assert seam.carry_over["EN_1"] == 0  # derived history wins, always
+    assert history.carry_over["EN_1"] == 0  # derived history wins, always
 
 
 def test_the_joiner_seam_leaves_cold_start_untouched(
@@ -1146,8 +1148,30 @@ def test_the_joiner_seam_leaves_cold_start_untouched(
     department_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
     store.set_carry_over_streaks(conn, department_id, {"EN_1": 4})
 
-    seam = service._seam_inputs_for(
+    history = service.week_history_for(
         conn, store.load_department(conn, department_id), _week(0)
     )
 
-    assert seam.carry_over == {"EN_1": 4}  # zeros dropped, exactly as before
+    assert history.carry_over == {"EN_1": 4}  # zeros dropped, exactly as before
+
+
+def test_generation_and_the_view_read_the_same_history(
+    conn: store.Connection, base_nurses: list[Nurse]
+) -> None:
+    """One loader behind both (fix 3): the history the solver was handed for
+    week 2 equals what the sheet re-derives for it afterwards, so a stored
+    week's warnings can never disagree with what generation computed."""
+    department_id = _save_unit(conn, OWNER, "Aranos", base_nurses)
+    streaks = {n.name: i % 3 for i, n in enumerate(base_nurses)}
+    store.save_roster(conn, department_id, _output(_week(0), streaks))
+    seen: dict[str, RosterInput] = {}
+
+    def fake(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {n.name: 0 for n in ri.nurses})
+
+    service.generate_week(conn, department_id, _week(1), solve=fake)
+
+    department = store.load_department(conn, department_id)
+    assert seen["ri"].history == service.week_history_for(conn, department, _week(1))
+    assert seen["ri"].history.carry_over == streaks

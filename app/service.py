@@ -1,11 +1,12 @@
 """The application service: generate a week and remember it.
 
 This is the verb layer between storage (:mod:`app.store`) and the engine. Its
-one real job is closing the **week seam**: when you generate week N it loads
-week N-1's stored ``ending_streak`` and feeds it in as N's ``carry_over``, so a
-nurse's consecutive-day count carries across weeks instead of resetting at each
-Sunday. That seam — a 9-day run appearing because weeks were built in isolation
-— is the problem this product exists to prevent.
+one real job is closing the **week seam**: when you generate week N it derives
+N's :class:`engine.WeekHistory` from the stored weeks before it — week N-1's
+``ending_streak`` becomes N's ``carry_over``, so a nurse's consecutive-day count
+carries across weeks instead of resetting at each Sunday. That seam — a 9-day
+run appearing because weeks were built in isolation — is the problem this
+product exists to prevent.
 
 The service calls the engine but adds no scheduling logic of its own: rules
 live in the engine, persistence lives in :mod:`app.store`.
@@ -28,6 +29,7 @@ from engine import (
     RosterOutput,
     ShiftState,
     SundayHistory,
+    WeekHistory,
     solve_week,
 )
 
@@ -66,7 +68,7 @@ class CarryOverGapError(Exception):
         """Record both week-starts so the caller can name the gap and recover.
 
         The web layer uses them to point the form at the first week that *is*
-        contiguous and explain why it moved (see ``web.views.generate``), which
+        contiguous and explain why it moved (see ``web.views._run_generate``), which
         is why the dates are attributes and not just interpolated into the
         message.
         """
@@ -167,21 +169,30 @@ def generate_week(
     # no scheduling judgement of its own.
     facility = store.load_facility(conn, department.facility_id)
 
-    seam = _seam_inputs_for(conn, department, week_start)
+    recent = _recent_weeks_before(conn, department.id, week_start)
+    # Only an *immediately preceding* week makes the seam valid: the legal max
+    # run is 6 days (< 7), so a real streak never reaches back past last week.
+    # A gap means the stored streak is stale — and silently trusting it
+    # re-opens the >6-day bug this product exists to close (engine spec H7).
+    # Refuse and let the caller collect a fresh carry-over (spec §10) instead
+    # of guessing. Generation-time policy only: the view-time loader below
+    # reads whatever is stored and simply finds no seam across a gap.
+    if recent and recent[0].week_start != week_start - datetime.timedelta(days=7):
+        raise CarryOverGapError(
+            last_stored_week=recent[0].week_start, requested_week=week_start
+        )
     roster_input = RosterInput(
         week_start=week_start,
         nurses=department.nurses,
-        carry_over=seam.carry_over,
         requests=requests or [],
         leave=leave or [],
-        prev_saturday_full=seam.prev_saturday_full,
-        sunday_history=seam.sunday_history,
-        prev_weekend_rest=seam.prev_weekend_rest,
-        weekend_off_history=seam.weekend_off_history,
-        sunday_cycle_weeks=seam.sunday_cycle_weeks,
-        weeks_since_full_sunday=seam.weeks_since_full_sunday,
-        weekend_off_cycle_weeks=seam.weekend_off_cycle_weeks,
-        weeks_since_weekend_off=seam.weeks_since_weekend_off,
+        history=derive_week_history(
+            department,
+            week_start,
+            recent,
+            store.load_carry_over_streaks(conn, department.id),
+            store.names_ever_rostered(conn, department.id),
+        ),
         allow_short_staffed=facility.short_staffed,
     )
 
@@ -192,27 +203,11 @@ def generate_week(
 
 
 @dataclass(frozen=True)
-class _SeamInputs:
-    """Everything the stored weeks contribute to one week's solve (spec §1)."""
-
-    carry_over: dict[str, int]
-    prev_saturday_full: dict[str, bool]
-    sunday_history: dict[str, SundayHistory]
-    prev_weekend_rest: dict[str, bool]
-    weekend_off_history: dict[str, int]
-    sunday_cycle_weeks: int | None
-    weeks_since_full_sunday: dict[str, int]
-    weekend_off_cycle_weeks: int | None
-    weeks_since_weekend_off: dict[str, int]
-
-
-@dataclass(frozen=True)
 class CadenceFacts:
     """The four self-calibrated overdue-rotation facts for one week (design
-    2026-09-09-rotation-fairness-design.md §3-§4) — shared by generation
-    time (_seam_inputs_for) and view-time re-derivation
-    (web.views._week_warnings), so a stored week's warnings can never
-    disagree with what generation would have computed.
+    2026-09-09-rotation-fairness-design.md §3-§4), computed once by
+    :func:`_cadence_facts` for both the week's history and the team page's
+    rotation summary.
     """
 
     sunday_cycle_weeks: int | None
@@ -221,105 +216,113 @@ class CadenceFacts:
     weeks_since_weekend_off: dict[str, int]
 
 
-def _seam_inputs_for(
+def week_history_for(
     conn: store.Connection,
     department: store.StoredDepartment,
     week_start: datetime.date,
-) -> _SeamInputs:
-    """The stored-week inputs for this week's solve: H7 carry-over streaks, the
-    H9 previous-Saturday 7-7 flags, the S16 Sunday-rotation history, and the
-    S17 weekend-off seam (who ended last week Fri+Sat off, plus each nurse's
-    completed weekend-off count over the lookback).
+) -> WeekHistory:
+    """What the stored weeks before ``week_start`` contribute to it (spec §1).
 
-    For any week with an earlier stored roster, the previous week's ending streaks
-    carry forward (the seam this layer exists to close), and its Saturday column
-    says who ended on a 7-7 (the H9 seam). For the department's very first week
-    there is no prior roster, so the cold-start streaks entered at onboarding are
-    used instead (engine spec §10) — most in-charges are already mid-register when
-    they adopt the tool, and starting everyone at 0 could miss a nurse already
-    near the 6-day limit. The Saturday 7-7 flag is not collected at onboarding:
-    unknown reads as "not a full", the documented cold-start default (spec H9).
+    The one loader behind both generation and view time, so a stored week's
+    warnings can never disagree with what generation computed. Read-only and
+    tolerant: across a gap in the stored weeks the seam facts are simply
+    unknown (empty), while the rotation facts still read what is there.
+    """
+    return derive_week_history(
+        department,
+        week_start,
+        _recent_weeks_before(conn, department.id, week_start),
+        store.load_carry_over_streaks(conn, department.id),
+        store.names_ever_rostered(conn, department.id),
+    )
 
-    The Sunday history reads the last ``_SUNDAY_HISTORY_WEEKS`` stored weeks'
-    Sunday columns (engine spec §1): counts of full and half Sundays per nurse,
-    zero-count names dropped. Unlike the H7 seam it tolerates gaps — fairness
-    over "the recent stored weeks" stays meaningful even if a middle week was
-    deleted — so it never raises; at cold start it is simply empty.
 
-    Names no longer on the team (a nurse who has since left) are dropped — their
-    seam data is irrelevant, and passing an unknown name would rightly fail engine
-    validation. A nurse absent from the prior week reads as a zero (cold) start.
+def _recent_weeks_before(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> list[store.StoredRoster]:
+    """The stored weeks before ``week_start``, newest first, over the longest
+    lookback any history fact needs (S17's); the shorter ones slice it."""
+    return store.load_recent_rosters_before(
+        conn, department_id, week_start, _WEEKEND_OFF_WEEKS
+    )
+
+
+def derive_week_history(
+    department: store.StoredDepartment,
+    week_start: datetime.date,
+    recent: list[store.StoredRoster],
+    entered_streaks: dict[str, int],
+    ever_rostered: set[str],
+) -> WeekHistory:
+    """Derive a week's :class:`WeekHistory` from the stored weeks before it.
+
+    Pure: ``recent`` is newest-first, ``entered_streaks`` the onboarding
+    answers, ``ever_rostered`` every name any stored week holds.
+
+    **The seam** (H7 carry-over, H9's Saturday 7-7 flag, S17's teed-up flag)
+    comes from the immediately preceding week only — a legal run is at most 6
+    days, so nothing older can reach into this week. With no stored week at
+    all, the streaks entered at onboarding stand in for the carry-over (spec
+    §10): most in-charges are mid-register when they adopt the tool, and
+    starting everyone at 0 could miss a nurse already near the 6-day limit.
+    The Saturday flag and the teed-up flag are not collected at onboarding:
+    unknown reads as "no", the documented cold-start default.
+
+    **The joiner** (ruling 2026-08-20): a nurse no stored week has ever held
+    has no ending streak to carry and would otherwise default to 0 — "walks
+    in fresh", the most permissive assumption there is — so her onboarding
+    answer is read for her too. Anyone the prior week covers keeps the
+    derived value: a stored answer never overrides history the tool itself
+    produced.
+
+    **The rotations** (S16's Sunday history, S17's completed weekend-offs,
+    the four cadence facts) read the whole lookback and tolerate gaps —
+    fairness over "the recent stored weeks" stays meaningful even if a middle
+    week was deleted.
+
+    Names no longer on the team are dropped throughout: their facts are
+    irrelevant, and an unknown name would rightly fail engine validation.
+    Zero or false entries are dropped too, since an absent name already means
+    zero / not set — the inputs stay as minimal as the engine reads them.
     """
     current = {n.name for n in department.nurses}
-    # One read covers both lookbacks: S17's window is the longest, and the
-    # Sunday history simply slices the newest _SUNDAY_HISTORY_WEEKS from it.
-    recent = store.load_recent_rosters_before(
-        conn, department.id, week_start, _WEEKEND_OFF_WEEKS
-    )
-    if not recent:
-        # Cold start: the streaks entered at onboarding. Zero is the engine's
-        # default for an absent name, so drop zeros — carry_over stays minimal and
-        # a never-onboarded department hands over an empty map, exactly as before.
-        cold = store.load_carry_over_streaks(conn, department.id)
-        return _SeamInputs(
-            carry_over={name: s for name, s in cold.items() if name in current and s},
-            prev_saturday_full={},
-            sunday_history={},
-            prev_weekend_rest={},
-            weekend_off_history={},
-            sunday_cycle_weeks=None,
-            weeks_since_full_sunday={},
-            weekend_off_cycle_weeks=None,
-            weeks_since_weekend_off={},
-        )
-    prior = recent[0]  # newest stored week — the seam week
-    # Only an *immediately preceding* week makes the seam valid: the legal max run
-    # is 6 days (< 7), so a real streak never reaches back past last week. A gap
-    # means the stored streak is stale — and silently trusting it re-opens the
-    # >6-day bug this product exists to close (engine spec H7). Refuse and let the
-    # caller collect a fresh carry-over (spec §10) instead of guessing.
-    if prior.week_start != week_start - datetime.timedelta(days=7):
-        raise CarryOverGapError(
-            last_stored_week=prior.week_start, requested_week=week_start
-        )
-    carry_over = {
-        name: streak for name, streak in prior.ending_streak.items() if name in current
-    }
-    # A nurse the tool has never rostered has no ending streak to carry, and
-    # would otherwise default to 0 — "walks in fresh", the most permissive
-    # assumption there is. Her onboarding answer is the only record of the days
-    # she has already worked, so it is read here too (ruling 2026-08-20,
-    # extending spec §10 from "the very first roster" to "any nurse with no
-    # stored history"). A mid-run transfer is exactly the person who arrives
-    # partway through a run; left at 0 the engine could lawfully add six more
-    # days on top, which is the >6-day failure this product exists to prevent.
-    # Anyone the prior week covers keeps the derived value above: a stored
-    # answer never overrides history the tool itself produced.
-    never_rostered = current - store.names_ever_rostered(conn, department.id)
-    if never_rostered:
-        entered = store.load_carry_over_streaks(conn, department.id)
-        for name in never_rostered - carry_over.keys():
-            if entered.get(name):  # zero is the engine's default for an absent name
-                carry_over[name] = entered[name]
-    # Only True entries are passed; an absent name already means False (spec H9).
+    prior = recent[0] if recent else None
+    seam_week = week_start - datetime.timedelta(days=7)
+    contiguous = prior is not None and prior.week_start == seam_week
+
+    if prior is None:
+        carry_over = {
+            name: s for name, s in entered_streaks.items() if name in current and s
+        }
+    elif contiguous:
+        carry_over = {
+            name: streak
+            for name, streak in prior.ending_streak.items()
+            if name in current
+        }
+        for name in (current - ever_rostered) - carry_over.keys():
+            if entered_streaks.get(name):
+                carry_over[name] = entered_streaks[name]
+    else:
+        carry_over = {}  # a gap: the stored streak is stale, so nothing is known
+
+    seam_grid = prior.grid if prior is not None and contiguous else {}
+    # Only True entries are passed; an absent name already means False (H9).
     prev_saturday_full = {
         name: True
-        for name, states in prior.grid.items()
+        for name, states in seam_grid.items()
         if name in current and states[-1] == ShiftState.FULL
     }
-    # S17's teed-up flag: who ended the prior week with BOTH Fri and Sat off.
-    # Off for any reason counts (engine rest, D(r), leave) — spec S17.
+    # S17's teed-up flag: who ended the prior week with BOTH Fri and Sat off,
+    # off for any reason (engine rest, D(r), leave).
     prev_weekend_rest = {
         name: True
-        for name, states in prior.grid.items()
+        for name, states in seam_grid.items()
         if name in current and not states[5].is_working and not states[6].is_working
     }
     floor_names = {n.name for n in department.nurses if n.rank != Rank.SRN}
-    ever_rostered = store.names_ever_rostered(conn, department.id)
-    # One computation, shared with the view-time path (cadence_facts_for), so a
-    # stored week's warnings can never disagree with what generation produced.
     cadence = _cadence_facts(floor_names, current, recent, ever_rostered)
-    return _SeamInputs(
+    return WeekHistory(
         carry_over=carry_over,
         prev_saturday_full=prev_saturday_full,
         sunday_history=_sunday_history_from(recent[:_SUNDAY_HISTORY_WEEKS], current),
@@ -391,9 +394,9 @@ def _cadence_facts(
     recent: list[store.StoredRoster],
     ever_rostered: set[str],
 ) -> CadenceFacts:
-    """Pure computation shared by generation time (_seam_inputs_for) and
-    view time (cadence_facts_for) — see design 2026-09-09-rotation-fairness-
-    design.md §3-§4."""
+    """Pure computation shared by the week's history (derive_week_history)
+    and the team page (rotation_summary_for) — see design 2026-09-09-
+    rotation-fairness-design.md §3-§4."""
     avg_full = _avg_full_sundays_per_week(recent)
     avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
     return CadenceFacts(
@@ -537,29 +540,6 @@ def _weeks_since_last_weekend_off(
     return checked + 1
 
 
-def cadence_facts_for(
-    conn: store.Connection,
-    department_id: int,
-    nurses: list[Nurse],
-    week_start: datetime.date,
-) -> CadenceFacts:
-    """The overdue-rotation facts for ``week_start``, derived from stored
-    weeks strictly before it (design 2026-09-09-rotation-fairness-design.md
-    §3-§4). Read-only view-time entry point for web.views._week_warnings —
-    mirrors _prev_saturday_full_for's role for the H9 seam flag. ``nurses``
-    comes from the caller's already-resolved team (the same list
-    _week_warnings already has via its ResolvedUnit), so this needs no
-    extra department lookup.
-    """
-    current = {n.name for n in nurses}
-    floor_names = {n.name for n in nurses if n.rank != Rank.SRN}
-    recent = store.load_recent_rosters_before(
-        conn, department_id, week_start, _WEEKEND_OFF_WEEKS
-    )
-    ever_rostered = store.names_ever_rostered(conn, department_id)
-    return _cadence_facts(floor_names, current, recent, ever_rostered)
-
-
 @dataclass(frozen=True)
 class NurseRotationSummary:
     """Structural Sunday/weekend-off fairness facts for one floor nurse, for
@@ -599,8 +579,8 @@ def rotation_summary_for(
     generated week (``latest``). None when nothing has ever been generated —
     cold start, nothing to summarize yet.
 
-    Unlike ``cadence_facts_for`` (used to re-derive a *specific* stored
-    week's own warnings, so it reads history strictly before that week),
+    Unlike ``week_history_for`` (which re-derives a *specific* stored
+    week's own facts, so it reads history strictly before that week),
     this reads "as of right now": ``latest`` itself is folded into the
     lookback by treating the reference point as one week after it, so a
     nurse's most recent roster counts toward her totals and her overdue
