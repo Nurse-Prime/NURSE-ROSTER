@@ -19,6 +19,7 @@ select = ["E", "F", "I"]
 [tool.pytest.ini_options]
 markers = [
     "real_solver: runs the real CP-SAT engine (slow); unmarked tests use tests/fakes.py",
+    "db: needs the local Supabase stack (added automatically from the fixtures a test uses)",
 ]
 
 [tool.mypy]

@@ -529,9 +529,11 @@ the recording after an engine change that alters the seed's answer, run
 
 **Some tests need the local Supabase stack running.** Anything under
 `test_store`, `test_service`, `test_web`, `test_auth` talks to real Postgres, and
-`test_auth` exercises the real GoTrue service. Everything testing `engine/` needs
-nothing but the venv. If the database is unreachable the suite exits early with a
-message telling you to run `supabase start`.
+`test_auth` exercises the real GoTrue service. Every such test is marked `db`
+automatically from the fixtures it uses, so `pytest -m "not db"` runs everything
+that needs nothing but the venv and `pytest -m db` runs the rest. If the
+database is unreachable the suite exits early with a message telling you to run
+`supabase start`.
 
 Each test gets a clean database: the `dsn` fixture truncates the app tables and
 restarts identity sequences, keeping only the dev owner.
@@ -558,9 +560,10 @@ black . && ruff check . && mypy engine/ app/ web/ && pytest
 All four must pass. `mypy` runs in **strict** mode; type hints are used
 throughout and are not optional.
 
-> **Note on CI:** lint, type-check and the dependency audit run on every push;
-> the full suite runs on pull requests (decision 015). A cancelled run is not a
-> green one: merge only on a completed, passing run.
+> **Note on CI:** lint, type-check, the dependency audit and the database-backed
+> tests (`-m db`) run on every push; the engine tests (`-m "not db"`, real
+> solves) run on pull requests, in parallel (decision 017). A cancelled run is
+> not a green one: merge only on a completed, passing run.
 
 ---
 
