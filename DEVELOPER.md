@@ -178,7 +178,13 @@ tiers 1–4 are already provably optimal — only the polish in phase B can deca
 For an **undeclared** facility (the default) tiers 1 and 2 do not exist at all:
 no variables, no solve step.
 
-Total wall clock is capped at 30 seconds (`_SOLVER_TIME_LIMIT_SECONDS`).
+Total wall clock is capped at 30 seconds (`_SOLVER_TIME_LIMIT_SECONDS`). The
+tiers are a table (`_tiers_for`) run by one loop (`_lock_tiers`) against one
+ledger (`_Budget`, decision 021): each tier takes its share of the limit but
+never more than what is left after phase B's one-second floor, and phase B
+takes the rest. So a declared facility's four tiers can no longer add up past
+the limit, and an undeclared facility's two tiers get exactly the slices they
+always did. The infeasibility diagnosis probes share a ledger of their own.
 
 ### The three possible outcomes
 

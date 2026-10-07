@@ -154,6 +154,10 @@ days (rest is closer to the law's spirit). Whenever the search is stopped, tiers
 decays. For an **undeclared** facility — the default — tiers 1 and 2 do not
 exist at all: no variables, no solve step, byte-identical behaviour.
 
+The tiers are data (`_tiers_for`) run by one loop (`_lock_tiers`) against one
+time ledger (`_Budget`; decision 021), so the whole solve stays inside its
+time limit whichever tiers a facility carries.
+
 ---
 
 ## Short-staffed mode
