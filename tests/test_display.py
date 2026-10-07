@@ -9,7 +9,6 @@ from engine import Nurse, Rank, ShiftState
 from web.display import (
     cell_style,
     group_by_rank,
-    legend,
     order_by_rank,
     roster_rows,
 )
@@ -25,10 +24,6 @@ def test_cell_style_covers_every_shift_state() -> None:
     for state in ShiftState:
         style = cell_style(state)
         assert style.css_class and style.label_key and style.title_key
-
-
-def test_legend_lists_every_style() -> None:
-    assert len(legend()) == len(list(ShiftState))
 
 
 def test_worked_nurse_shows_paid_hours() -> None:

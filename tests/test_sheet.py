@@ -7,6 +7,7 @@ create their own facility alongside it.
 """
 
 import datetime
+import re
 import uuid
 
 import pytest
@@ -443,10 +444,268 @@ def test_a_teamless_facility_opens_straight_on_the_sheet(
     assert response.headers["Location"].endswith("/facility/Gobabis/sheet")
 
 
-def test_a_facility_with_a_team_still_opens_on_its_hub(client: FlaskClient) -> None:
-    """The returning-user hub is untouched — only the empty case redirects."""
+def test_a_facility_with_a_team_opens_on_its_register_too(
+    client: FlaskClient,
+) -> None:
+    """The old hub is gone: the facility URL only survives for bookmarks."""
     response = client.get("/facility/Aranos")
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/facility/Aranos/sheet")
+
+
+def test_the_old_week_url_redirects_to_the_sheet_on_that_week(
+    client: FlaskClient,
+) -> None:
+    """A printed or bookmarked roster link still lands on its week — permanently."""
+    response = client.get(f"/facility/Aranos/week/{_SUNDAY}")
+
+    assert response.status_code == 301
+    assert response.headers["Location"].endswith(
+        f"/facility/Aranos/sheet?week={_SUNDAY}"
+    )
+
+
+def test_the_sheet_links_to_everything_around_it(client: FlaskClient, db: str) -> None:
+    """Team, saved weeks and settings are one tap from the register; the team
+    editor only once there is a team. Settings stays reachable on an empty
+    ward — that is where the facility is deleted from."""
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    for path in ("/team", "/weeks", "/settings", "/team/edit"):
+        assert f'href="/facility/Aranos{path}"' in body, path
+
+    _cold_facility(db)
+    empty = client.get("/facility/Gobabis/sheet").get_data(as_text=True)
+    assert 'href="/facility/Gobabis/settings"' in empty
+    assert 'href="/facility/Gobabis/team/edit"' not in empty
+
+
+def test_the_sheet_says_it_builds_the_day_roster(client: FlaskClient) -> None:
+    """v1 rosters the day shift only (night duty is v2) — the page must SAY so.
+
+    Found live 2026-07-13: the first external user marked up her NIGHT team's
+    week and read the refusal as nonsense, because nothing on the page said
+    the tool builds the 07:00–19:00 day roster.
+    """
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert "07:00" in body and "19:00" in body
+    assert "Night duty" in body
+
+    client.get("/language/af")  # sets the language cookie
+    assert "dagrooster" in client.get("/facility/Aranos/sheet").get_data(as_text=True)
+
+
+def test_a_finished_week_offers_print_and_delete(client: FlaskClient) -> None:
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "window.print()" in body
+    assert f"/facility/Aranos/week/{_SUNDAY}/delete" in body
+
+
+# ---------------------------------------------------------------------------
+# The stored week's grid (State 4)
+# ---------------------------------------------------------------------------
+
+
+def test_a_stored_week_labels_every_rank_band(client: FlaskClient) -> None:
+    """Each rank band is named — including the first (topmost) one. The
+    separator used to skip the first group, so the highest rank sat unlabeled
+    (2026-07-14 onboarding critique)."""
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert body.count('class="rank-sep"') == 3  # one label per band: SRN, RN, EN
+    assert ">SRN</div>" in body  # the top band, previously the unlabeled one
+
+
+def test_a_departed_nurse_keeps_her_row_on_the_stored_week(
+    client: FlaskClient, db: str
+) -> None:
+    """Roster rows are snapshots: the week RN1 worked is a record, shown with
+    her row after the current ranks even once she has left the team."""
+    conn = store.connect(db)
+    store.remove_nurse(conn, 1, "RN1")
+    conn.close()
+
+    body = client.get(f"/facility/Aranos/sheet?week={_SUNDAY}").get_data(as_text=True)
+
+    assert 'data-row="RN1"' in body
+    assert body.count('class="rank-sep"') == 4  # SRN, RN, EN, and her band
+    assert 'data-row="RN1"' not in client.get("/facility/Aranos/sheet").get_data(
+        as_text=True
+    )  # but she is not on next week's register
+
+
+def test_each_nurse_has_a_row_select_and_the_marks_offer_requested_off(
+    client: FlaskClient,
+) -> None:
+    """A nurse's name selects her whole week (a week of leave is two taps),
+    keyed by the same name the cells carry; the mark menu offers requested
+    days off alongside the leave types."""
+    body = client.get("/facility/Aranos/sheet").get_data(as_text=True)
+    assert body.count('class="row-select"') == 7  # the seeded team
+    for name in ("SRN1", "RN1", "RN2", "EN1", "EN2", "EN3", "EN4"):
+        assert f'data-row="{name}"' in body
+    assert 'data-type="requested"' in body
+
+
+# ---------------------------------------------------------------------------
+# Every outcome of generating lands back on the sheet (ported from the
+# retired generate page)
+# ---------------------------------------------------------------------------
+
+
+def _saved_weeks(db: str, dept_id: int = 1) -> list[str]:
+    conn = store.connect(db)
+    weeks = store.list_roster_weeks(conn, dept_id)
+    conn.close()
+    return [week.isoformat() for week in weeks]
+
+
+def test_generating_across_a_gap_explains_instead_of_crashing(
+    client: FlaskClient, db: str
+) -> None:
+    """Only the seeded week is stored. Asking for the week after next skips the
+    contiguous one, so the carried streak would be stale: the service refuses
+    (CarryOverGapError) and the sheet says so and moves to the week to do."""
+    response = client.post(
+        "/facility/Aranos/sheet/generate", data={"week": "2026-06-14"}
+    )
+
+    body = response.get_data(as_text=True)
+    assert response.status_code == 200  # nothing saved, no crash
+    assert "week by week" in body  # the honest carry-over-gap explanation
+    assert 'value="2026-06-07"' in body  # the form moved to the contiguous week
+    assert _saved_weeks(db) == [_SUNDAY]
+
+
+def test_generating_before_a_stored_week_explains_and_moves_forward(
+    client: FlaskClient, db: str
+) -> None:
+    """Weeks are planned strictly forward (decision 013)."""
+    response = client.post(
+        "/facility/Aranos/sheet/generate", data={"week": "2026-05-24"}
+    )
+
+    body = response.get_data(as_text=True)
     assert response.status_code == 200
+    assert "weeks are planned in order" in body
+    assert 'value="2026-06-07"' in body
+    assert _saved_weeks(db) == [_SUNDAY]
+
+
+def test_the_seam_holds_across_two_weeks_generated_from_the_sheet(
+    client: FlaskClient,
+) -> None:
+    """Two consecutive weeks both generate through the web layer (the seam
+    loads week N-1's ending streak as week N's carry-over inside the service)."""
+    first = client.post("/facility/Aranos/sheet/generate", data={"week": _SUNDAY2})
+    assert first.status_code == 302
+    second = client.post("/facility/Aranos/sheet/generate", data={"week": "2026-06-14"})
+    assert second.status_code == 302
+    assert "/facility/Aranos/sheet?week=2026-06-14" in second.headers["Location"]
+
+
+def test_a_real_validation_error_is_never_masked_as_already_done(
+    client: FlaskClient, db: str
+) -> None:
+    """InvalidRosterInput is a ValueError; the already-generated branch must not
+    catch it first and tell her the week was done when her input was invalid.
+    A non-Sunday week on a cold ward (no stored week to be contiguous with)
+    reaches the engine's own validation."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+
+    body = client.post(
+        "/facility/Gobabis/sheet/generate", data={"week": "2026-06-01"}
+    ).get_data(as_text=True)
+
+    assert "already done" not in body
+    assert "must be a Sunday" in body  # the actual validation message reached her
+
+
+def test_an_unknown_name_in_the_marks_is_reported_and_the_rest_survive(
+    client: FlaskClient,
+) -> None:
+    """A request naming an unknown nurse is a real InvalidRosterInput: the
+    sheet shows the error — and every valid mark intact."""
+    body = client.post(
+        "/facility/Aranos/sheet/generate",
+        data={
+            "week": _SUNDAY2,
+            "off": ["Ghost|2026-06-08|requested", "RN1|2026-06-08|requested"],
+        },
+    ).get_data(as_text=True)
+    assert "Ghost" in body  # the validation error is shown
+    assert re.search(
+        r'data-nurse="RN1"\s+data-date="2026-06-08"[^>]*data-state="requested"', body
+    )
+
+
+def test_the_refusal_reason_is_translated(client: FlaskClient, db: str) -> None:
+    """An AF reader must not get the engine's English paragraph
+    (first-external-user finding, 2026-07-16)."""
+    dept_id = _cold_facility(db, "Tiny")
+    _save_team(db, dept_id, ("Solo", Rank.EN))
+    client.get("/language/af")  # sets the language cookie
+
+    body = client.post(
+        "/facility/Tiny/sheet/generate", data={"week": _SUNDAY2}
+    ).get_data(as_text=True)
+
+    # A 1-nurse team trips precheck's team_too_small; AF copy from the catalog:
+    assert "Onderbemanning" in body
+    assert "Understaffing" not in body  # the engine's English is gone
+
+
+def test_generating_on_an_empty_team_shows_the_engines_own_error(
+    client: FlaskClient, db: str
+) -> None:
+    """A POST on a teamless ward must reach the engine and show its own
+    validation error, never crash."""
+    _cold_facility(db)
+
+    response = client.post("/facility/Gobabis/sheet/generate", data={"week": _SUNDAY2})
+
+    assert response.status_code == 200
+    assert "nurse pool is empty" in response.get_data(as_text=True)
+
+
+# ---------------------------------------------------------------------------
+# The carry-over cards' write path (ported from the retired carry-over page)
+# ---------------------------------------------------------------------------
+
+
+def test_longer_ago_clamps_to_the_legal_maximum(client: FlaskClient, db: str) -> None:
+    """'Longer ago' (value 7) means at/past the H7 limit — stored as 6."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+
+    client.post(
+        "/facility/Gobabis/sheet/carry-over",
+        data={"last_off:A. Eiman": "7", "last_off:C. Saul": "4"},
+    )
+
+    conn = store.connect(db)
+    assert store.load_carry_over_streaks(conn, dept_id) == {"A. Eiman": 6, "C. Saul": 4}
+    conn.close()
+
+
+def test_an_untouched_card_never_overwrites_a_stored_answer(
+    client: FlaskClient, db: str
+) -> None:
+    """An untouched radio group posts nothing, so answering one nurse never
+    silently zeroes another's stored streak."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    conn = store.connect(db)
+    store.set_carry_over_streaks(conn, dept_id, {"C. Saul": 5})
+    conn.close()
+
+    client.post("/facility/Gobabis/sheet/carry-over", data={"last_off:A. Eiman": "3"})
+
+    conn = store.connect(db)
+    stored = store.load_carry_over_streaks(conn, dept_id)
+    conn.close()
+    assert stored["A. Eiman"] == 3
+    assert stored["C. Saul"] == 5  # untouched group never overwrites her value
 
 
 # ---------------------------------------------------------------------------

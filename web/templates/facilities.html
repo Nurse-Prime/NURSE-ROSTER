@@ -5,9 +5,9 @@
   <h1>{{ t('facilities.title') }}</h1>
   {% if facilities %}
     <ul class="cards">
-      {% for id, name in facilities %}
+      {% for name, is_combined in facilities %}
         <li class="card">
-          <a href="{{ url_for('pages.facility', name=name) }}">
+          <a href="{{ url_for('pages.sheet' if is_combined else 'pages.facility', name=name) }}">
             {{ icon('hospital', 20) }}
             {{ name }}
             <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>

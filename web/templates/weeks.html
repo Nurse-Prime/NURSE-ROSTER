@@ -3,7 +3,7 @@
 {% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('saved_weeks.heading') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.facility', **facility.url_kwargs) }}">
+  <a class="back-link" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
@@ -73,7 +73,7 @@
     <ul class="cards">
       {% for week in weeks %}
         <li class="card">
-          <a href="{{ url_for('pages.roster', week=week.isoformat(), **facility.url_kwargs) }}">
+          <a href="{{ url_for('pages.sheet', week=week.isoformat(), **facility.url_kwargs) }}">
             {{ icon('calendar', 18) }}
             {{ t('week.of') }} {{ week.strftime('%a %d %b %Y') }}
             <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>

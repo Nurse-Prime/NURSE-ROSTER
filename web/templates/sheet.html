@@ -32,6 +32,30 @@
     </dl>
   </header>
 
+  {# v1 rosters the day shift only (night duty is v2) — the sheet must SAY so:
+     found live 2026-07-13, when an in-charge marked up her night team's week. #}
+  <p class="muted no-print">{{ t('generate.day_scope') }}</p>
+
+  {# The sheet is the hub (decision 005): everything around the register is one
+     tap from it. Settings stays reachable even for an empty ward — the
+     short-staffed declaration and the facility delete live there. #}
+  <nav class="section-row sheet-nav no-print" aria-label="{{ t('sheet.title') }}">
+    <a class="quiet-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+      {{ t('team.heading') }}
+    </a>
+    <a class="quiet-link" href="{{ url_for('pages.weeks', **facility.url_kwargs) }}">
+      {{ t('saved_weeks.heading') }}
+    </a>
+    <a class="quiet-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
+      {{ t('settings.title') }}
+    </a>
+    {% if state != 'empty' %}
+      <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+        {{ t('team.edit') }}
+      </a>
+    {% endif %}
+  </nav>
+
   {% if state == 'empty' %}
     <section class="team-entry-instruction" aria-labelledby="team-entry-title">
       {{ icon('users', 22) }}
@@ -40,13 +64,6 @@
         <p>{{ t('sheet.team_entry_instruction') }}</p>
       </div>
     </section>
-  {% else %}
-    <div class="section-row">
-      <span></span>
-      <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
-        {{ t('team.edit') }}
-      </a>
-    </div>
   {% endif %}
 
   {# Cold start only: once a roster exists the streak carries forward and this
@@ -101,7 +118,7 @@
           <div class="hrs-col">{{ t('col.hrs') }}</div>
         </div>
         {% if state != 'empty' %}
-          {{ rank_band_rows(team_groups, days, off_map, cells_for, hours_for) }}
+          {{ rank_band_rows(bands, days, off_map, cells_for, hours_for) }}
         {% endif %}
         {# Entry lines open the sheet, and come back under the saved bands whenever
            a submit was refused — her typing must survive the re-render, or the
@@ -151,6 +168,14 @@
           <button type="button" class="btn btn-secondary no-print" onclick="window.print()">
             {{ icon('printer', 20) }} {{ t('action.print_share') }}
           </button>
+          {# Redo a week: the confirm page explains that every later week goes
+             with it (decision 013). #}
+          <a
+            class="btn danger no-print"
+            href="{{ url_for('pages.roster_delete', week=week.isoformat(), **facility.url_kwargs) }}"
+          >
+            {{ t('week_delete.title') }}
+          </a>
         {% endif %}
       </div>
     </form>

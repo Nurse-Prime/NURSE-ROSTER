@@ -38,23 +38,23 @@
   {% endfor %}
 {% endmacro %}
 
-{% macro rank_band_rows(team_groups, days, off_map=none, cells_for=none, hours_for=none) %}
-  {% for rank, nurses in team_groups %}
+{% macro rank_band_rows(bands, days, off_map=none, cells_for=none, hours_for=none) %}
+  {% for rank, names in bands %}
     {# Rank bands separated by a labelled row, exactly like form 9-1/0037. #}
     <div class="rank-sep">{{ rank }}</div>
-    {% for nurse in nurses %}
+    {% for name in names %}
       <div class="sheet-row">
         <div class="name-col">
           <button
             type="button"
             class="row-select"
-            data-row="{{ nurse.name }}"
-            aria-label="{{ t('bulk.select_row').format(name=nurse.name) }}"
-          ><span class="rank-prefix">{{ rank }}</span> {{ nurse.name }}</button>
+            data-row="{{ name }}"
+            aria-label="{{ t('bulk.select_row').format(name=name) }}"
+          ><span class="rank-prefix">{{ rank }}</span> {{ name }}</button>
         </div>
         {% for day_name, day_num, iso in days %}
-          {% set cell = cells_for.get(nurse.name)[loop.index0] if cells_for and cells_for.get(nurse.name) else none %}
-          {% set preserved = (off_map or {}).get(nurse.name ~ "|" ~ iso) %}
+          {% set cell = cells_for.get(name)[loop.index0] if cells_for and cells_for.get(name) else none %}
+          {% set preserved = (off_map or {}).get(name ~ "|" ~ iso) %}
           {% if cell %}
             {# State 4: the engine's own answer. Never colour alone — every cell
                carries its text label (checklist §11). #}
@@ -68,16 +68,16 @@
             <button
               type="button"
               class="day-col cell io"
-              data-nurse="{{ nurse.name }}"
+              data-nurse="{{ name }}"
               data-date="{{ iso }}"
               data-label="{{ day_name }} {{ day_num }}"
-              aria-label="{{ nurse.name }} — {{ day_name }} {{ day_num }}"
+              aria-label="{{ name }} — {{ day_name }} {{ day_num }}"
               {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
             >&middot;</button>
           {% endif %}
         {% endfor %}
         <div class="hrs-col">
-          {%- set hours = (hours_for or {}).get(nurse.name) -%}
+          {%- set hours = (hours_for or {}).get(name) -%}
           {{ t('hours.office') if hours == 'office' else (hours or '') }}
         </div>
       </div>
