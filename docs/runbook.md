@@ -150,9 +150,11 @@ forward-only and have no down file, so the backup is the rollback. Before mergin
 ## Common breakages
 
 - **`ENV=production` boot failure naming a variable** → that secret is missing in Render. Set it.
-- **Every signed-in page says "something went wrong", public pages fine, right after a deploy**
-  → the code is ahead of the schema: a migration was merged but never pushed. From `main`:
-  `supabase db push` (*Deploy*, step 2). Happened 2026-10-07.
+- **A deploy fails to start with `this database is missing <table.column> …`** → the code is
+  ahead of the schema: a migration was merged but never pushed. From `main`:
+  `supabase db push` (*Deploy*, step 2), then redeploy. Render keeps the previous version
+  serving meanwhile (decision 023). Before that check existed this showed instead as
+  "something went wrong" on every signed-in page while public pages stayed fine — 2026-10-07.
 - **Signed-in pages list no facilities, or a write fails with "violates row-level security
   policy"** → the request's connection is not scoped to its owner. Every connection must go
   through `store.connect(dsn, owner=...)` — the web layer does this in `web/db.py` (decision

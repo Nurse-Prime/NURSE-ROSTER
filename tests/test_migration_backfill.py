@@ -15,14 +15,13 @@ one-time transform of real, stored weeks.
   with unknown rank; the three dead coverage columns go.
 """
 
-import pathlib
 import uuid
 
 import psycopg
 import pytest
-from psycopg.conninfo import make_conninfo
 
-_MIGRATIONS = pathlib.Path(__file__).resolve().parent.parent / "supabase" / "migrations"
+from tests.conftest import apply_migration, scratch_database
+
 _PRE_HIERARCHY = (
     "20260609110900_initial_schema.sql",
     "20260613120000_add_carry_over_streak.sql",
@@ -40,44 +39,10 @@ _IDENTITY = "20261007120000_nurse_identity_by_id.sql"
 _SCRATCH_DB = "roster_backfill_test"
 
 
-def _apply(conn: psycopg.Connection, filename: str) -> None:
-    """Run a whole migration file as one transaction, as Supabase does."""
-    with conn.transaction():
-        conn.execute((_MIGRATIONS / filename).read_text())
-
-
-def _scratch(dsn: str) -> psycopg.Connection:
-    """A fresh scratch database with Supabase's auth scaffolding stubbed.
-
-    The migrations reference ``auth.users`` and ``auth.uid()``; a plain
-    database has neither, so the minimum they touch is stood up. The
-    ``authenticated`` role is cluster-global (created by the local Supabase
-    stack) and is reused.
-    """
-    admin = psycopg.connect(dsn, autocommit=True)
-    admin.execute(f"DROP DATABASE IF EXISTS {_SCRATCH_DB}")
-    admin.execute(f"CREATE DATABASE {_SCRATCH_DB}")
-    admin.close()
-    conn = psycopg.connect(make_conninfo(dsn, dbname=_SCRATCH_DB), autocommit=True)
-    conn.execute("CREATE SCHEMA auth")
-    conn.execute("CREATE TABLE auth.users (id uuid PRIMARY KEY)")
-    conn.execute(
-        "CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'"
-    )
-    return conn
-
-
-def _drop_scratch(dsn: str) -> None:
-    admin = psycopg.connect(dsn, autocommit=True)
-    admin.execute(f"DROP DATABASE IF EXISTS {_SCRATCH_DB}")
-    admin.close()
-
-
 def test_backfill_transforms_legacy_rows(admin_dsn: str) -> None:
-    conn = _scratch(admin_dsn)
-    try:
+    with scratch_database(admin_dsn, _SCRATCH_DB) as (conn, _dsn):
         for migration in _PRE_HIERARCHY:
-            _apply(conn, migration)
+            apply_migration(conn, migration)
 
         # --- legacy data (the old flat model) ---------------------------------
         owner = uuid.uuid4()
@@ -130,7 +95,7 @@ def test_backfill_transforms_legacy_rows(admin_dsn: str) -> None:
         ).fetchall()
 
         # --- the transform under test -----------------------------------------
-        _apply(conn, _HIERARCHY)
+        apply_migration(conn, _HIERARCHY)
 
         # Standalone → one 'combined' facility named after it, with one department.
         combined = conn.execute(
@@ -177,9 +142,6 @@ def test_backfill_transforms_legacy_rows(admin_dsn: str) -> None:
         ).fetchall()
         assert after_nurse == before_nurse
         assert after_cell == before_cell
-    finally:
-        conn.close()
-        _drop_scratch(admin_dsn)
 
 
 def test_identity_migration_keys_stored_weeks_by_nurse_row(admin_dsn: str) -> None:
@@ -190,10 +152,9 @@ def test_identity_migration_keys_stored_weeks_by_nurse_row(admin_dsn: str) -> No
     stored week). Both must come out keyed by a nurse row — Martin by her
     existing one, Naris by a reconstructed inactive row with unknown rank.
     """
-    conn = _scratch(admin_dsn)
-    try:
+    with scratch_database(admin_dsn, _SCRATCH_DB) as (conn, _dsn):
         for migration in _PRE_IDENTITY:
-            _apply(conn, migration)
+            apply_migration(conn, migration)
 
         # --- legacy data: name-keyed weeks, one departed nurse -----------------
         owner = uuid.uuid4()
@@ -235,7 +196,7 @@ def test_identity_migration_keys_stored_weeks_by_nurse_row(admin_dsn: str) -> No
                 )
 
         # --- the transform under test -----------------------------------------
-        _apply(conn, _IDENTITY)
+        apply_migration(conn, _IDENTITY)
 
         # Martin keeps her row; Naris is reconstructed, inactive, rank unknown.
         rows = conn.execute(
@@ -284,9 +245,6 @@ def test_identity_migration_keys_stored_weeks_by_nurse_row(admin_dsn: str) -> No
         conn.execute("DELETE FROM department WHERE id = %s", (did,))
         for table in ("nurse", "roster", "roster_nurse", "roster_cell"):
             assert _one(conn, f"SELECT count(*) FROM {table}") == 0  # noqa: S608
-    finally:
-        conn.close()
-        _drop_scratch(admin_dsn)
 
 
 def _one(conn: psycopg.Connection, query: str) -> int:

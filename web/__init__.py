@@ -165,7 +165,7 @@ def _solver_workers_from_env() -> int | None:
     return value
 
 
-def create_app(dsn: str | None = None) -> Flask:
+def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask:
     """Build the Flask app, wired to a Postgres database (build-plan P2).
 
     The app-factory pattern: each call is an independent app, so a test can spin
@@ -173,6 +173,11 @@ def create_app(dsn: str | None = None) -> Flask:
     ``--db``). The DSN falls back to the ``DATABASE_URL`` environment variable,
     then to the local Supabase stack — the same defaults the CLI uses, so both
     interfaces read and write the same data.
+
+    The database is checked once, here, against the schema this code reads
+    (``verify_database``, decision 023): a deploy whose migration never reached
+    the database fails to start instead of failing every request. A test that
+    builds an app around an unreachable address passes ``False``.
 
     ``OWNER_ID`` is the account every query is scoped to. Until P3 wires real
     Supabase Auth logins it is the fixed dev owner; P3 replaces it with the
@@ -193,6 +198,12 @@ def create_app(dsn: str | None = None) -> Flask:
     app.config["DATABASE_URL"] = (
         dsn or os.environ.get("DATABASE_URL") or store.LOCAL_DSN
     )
+    # Fail at boot, not per request, when the code is ahead of the database.
+    # Under gunicorn --preload this runs in the master before any worker forks,
+    # so a deploy ahead of its migration is marked failed and the host keeps
+    # the previous version serving (decision 023; the 2026-10-07 outage).
+    if verify_database:
+        store.verify_database(app.config["DATABASE_URL"])
     # Solver parallelism cap (2026-07-16 decay finding) — see the parser's why.
     app.config["SOLVER_WORKERS"] = _solver_workers_from_env()
     # The solver the generate handlers hand to app.service.generate_week: the

@@ -84,8 +84,32 @@ LOCAL_ADMIN_DSN = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 FACILITY_KIND_COMBINED = "combined"
 FACILITY_KIND_DEPARTMENTAL = "departmental"
 
-# The tables the migration creates; connect() refuses a database missing any.
-_TABLES = ("facility", "department", "nurse", "roster", "roster_nurse", "roster_cell")
+# Every table and column the queries in this module touch — the shape of the
+# database this code was written against. connect() refuses a database missing
+# any of it, so a migration the code needs but the database never received
+# fails at the first connection, and at boot (web.create_app), instead of on
+# every request (decision 023). Declared once, here, so a new column is added
+# in the same change as the query that reads it.
+_SCHEMA: dict[str, frozenset[str]] = {
+    "facility": frozenset({"id", "owner_id", "name", "kind", "short_staffed"}),
+    "department": frozenset({"id", "facility_id", "name"}),
+    "nurse": frozenset(
+        {
+            "id",
+            "department_id",
+            "name",
+            "rank",
+            "is_midwife",
+            "carry_over_streak",
+            "active",
+        }
+    ),
+    "roster": frozenset({"id", "department_id", "week_start"}),
+    "roster_nurse": frozenset(
+        {"roster_id", "nurse_id", "weekly_hours", "ending_streak"}
+    ),
+    "roster_cell": frozenset({"roster_id", "nurse_id", "day_index", "shift"}),
+}
 
 # The shape of export_owner_data()'s result; bumped when a field is added,
 # dropped or re-keyed, so a reader of an old file knows what it is looking at.
@@ -303,19 +327,43 @@ def ensure_dev_owner(conn: Connection) -> None:
     )
 
 
+def verify_database(dsn: str) -> None:
+    """Open a connection to ``dsn``, verify its schema, and close it again.
+
+    The boot check: :func:`web.create_app` calls this once, so a deploy whose
+    code is ahead of its database fails to start — under gunicorn's preload
+    the host marks the deploy failed and keeps the previous version serving —
+    instead of every signed-in request failing (decision 023).
+    """
+    connect(dsn).close()
+
+
 def _verify_schema(conn: Connection) -> None:
-    """Refuse to run against a database the migration never reached."""
+    """Refuse a database that lacks a table or column this code reads.
+
+    The schema is owned by ``supabase/migrations/``; this only checks that every
+    migration the code depends on (:data:`_SCHEMA`) has reached this database,
+    naming what is missing so the fix — push the migration — is obvious.
+    """
     rows = conn.execute(
-        "SELECT table_name FROM information_schema.tables "
+        "SELECT table_name, column_name FROM information_schema.columns "
         "WHERE table_schema = 'public'"
     ).fetchall()
-    present = {_as_str(r[0]) for r in rows}
-    missing = [t for t in _TABLES if t not in present]
+    present: dict[str, set[str]] = {}
+    for table, column in rows:
+        present.setdefault(_as_str(table), set()).add(_as_str(column))
+    missing: list[str] = []
+    for table, columns in _SCHEMA.items():
+        if table not in present:
+            missing.append(f"table {table}")
+        else:
+            missing.extend(f"{table}.{c}" for c in sorted(columns - present[table]))
     if missing:
         raise RuntimeError(
-            f"this database is missing the tables {missing} — it has not been "
-            "migrated. Apply supabase/migrations/ first (locally: supabase start, "
-            "then supabase db reset)"
+            f"this database is missing {', '.join(missing)} — it has not been "
+            "migrated as far as this code needs: a file in supabase/migrations/ "
+            "never reached it. Production: supabase db push from main "
+            "(docs/runbook.md, Deploy). Locally: supabase db reset"
         )
 
 
