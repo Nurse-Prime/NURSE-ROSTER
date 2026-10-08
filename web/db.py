@@ -3,10 +3,10 @@
 The app holds one connection pool, built by :func:`app.store.open_pool` and
 kept on ``app.extensions``. A request checks a connection out on first use,
 caches it on Flask's request-scoped ``g``, scopes it to the signed-in owner
-for Row-Level Security (:func:`app.store.scope_to_owner`), and returns it at
-teardown; the pool unscopes it on the way back, so an owner's scope can never
-outlive her request or reach another's (decisions 022 and 024). The web layer
-adds no SQL of its own.
+for Row-Level Security (:func:`app.store.scope_to_owner`), and at teardown
+unscopes it (:func:`app.store.clear_scope`) and returns it, so an owner's
+scope can never outlive her request or reach another's (decisions 022 and
+024). The web layer adds no SQL of its own.
 """
 
 from flask import Flask, current_app, g
@@ -53,9 +53,24 @@ def get_connection() -> store.Connection:
 
 
 def close_connection(_exc: BaseException | None = None) -> None:
-    """Return the request's connection to the pool at teardown, if one was taken."""
+    """Unscope the request's connection and return it to the pool at teardown.
+
+    The scope is cleared here, on the request's own thread, before the
+    connection goes back: the pool then has it ready for the next request
+    at once. (The pool's own ``reset`` hook would do the same work on a
+    worker thread, leaving the pool empty for a request arriving right
+    behind this one, which would open a second connection instead.) A
+    connection the reset cannot reach is closed instead, and the pool
+    replaces it on return.
+    """
     conn = g.pop("db", None)
-    if conn is not None:
+    if conn is None:
+        return
+    try:
+        store.clear_scope(conn)
+    except Exception:
+        conn.close()
+    finally:
         _pool(current_app).putconn(conn)
 
 

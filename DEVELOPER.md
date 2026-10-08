@@ -362,10 +362,11 @@ connection pool per process (`store.open_pool`, one connection kept, at most
 four) and `web/db.py` checks a connection out on a request's first use and
 returns it at teardown. The pool is built **closed** and opened on the first
 request, never in the factory: Render preloads the app in the gunicorn master,
-and a socket opened there would be inherited by every forked worker. On every
-return the pool runs `store.clear_scope` (`RESET ALL`), so the owner scope
-below never outlives its request (decision 024). The CLI still opens one
-connection per command with `store.connect`.
+and a socket opened there would be inherited by every forked worker. At
+teardown `web/db.py` runs `store.clear_scope` (`RESET ALL`) before returning
+the connection, so the owner scope below never outlives its request
+(decision 024). The CLI still opens one connection per command with
+`store.connect`.
 
 ### Shape
 
@@ -448,8 +449,8 @@ it is enforced. The app connects as `app_user`, a role that cannot bypass RLS,
 and **every connection is scoped to one owner**: `store.connect(dsn, owner=...)`
 sets the `request.jwt.claims` setting that `auth.uid()` reads, the same channel
 Supabase's own API fills from a user's token. `web/db.py` scopes each request's
-pooled connection to `g.owner_id` and refuses to take one without an owner;
-the pool unscopes it again on return (`tests/test_db_pool.py` proves two
+pooled connection to `g.owner_id` and refuses to take one without an owner,
+and unscopes it again before returning it (`tests/test_db_pool.py` proves two
 owners served by one connection each see only their own rows); the CLI scopes
 to `--owner`.
 

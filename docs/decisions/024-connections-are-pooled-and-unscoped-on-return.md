@@ -25,11 +25,14 @@ guarantees the scope of one never reaches the next?
   fork. A connection opened there would be inherited by every worker, two
   processes writing one socket. The pool therefore never connects in the
   factory; `get_connection()` opens it, which is a no-op once open.
-- **`RESET ALL` on every return.** The pool's reset hook runs
-  `store.clear_scope`, which returns every session setting to its default,
-  the owner claim included: `auth.uid()` is null and the connection sees and
-  writes nothing until the next request scopes it. This happens before the
-  connection is available to anyone else.
+- **`RESET ALL` on every return.** At teardown `web/db.py` runs
+  `store.clear_scope` before handing the connection back, which returns
+  every session setting to its default, the owner claim included:
+  `auth.uid()` is null and the connection sees and writes nothing until the
+  next request scopes it. This happens before the connection is available
+  to anyone else. It runs on the request's own thread, not as the pool's
+  `reset` hook (see the rejected alternatives), so the connection is back
+  in the pool, ready for reuse, when the request ends.
 - **Checked before it is handed out.** A connection the server dropped while
   idle is replaced rather than failing the request that drew it.
 - **Verified once, not per connection.** The schema check of decision 023
@@ -53,6 +56,15 @@ owners served by the same connection each see only their own rows.
   `--preload` for the fork reason above. A `post_fork` hook in
   `gunicorn.conf.py` would also work but ties correctness to the host's
   start command; opening lazily holds everywhere, tests included.
+- **The pool's own `reset` hook for the unscoping** — the obvious home, and
+  the first build used it. With a hook, psycopg_pool hands every return to
+  a worker thread, so a request arriving right behind another found the
+  pool empty and opened a second connection instead of reusing the first;
+  the pool grew to its maximum under ordinary page loads and the reuse the
+  tests state could not be asserted. The invariant held either way (the
+  reset always completes before a connection re-enters the pool), only the
+  cost did not. Clearing at teardown costs one round trip on the request's
+  thread and leaves the pool deterministic.
 - **`DISCARD ALL` instead of `RESET ALL`** — also drops prepared statements
   and temporary objects the app does not use; `RESET ALL` undoes exactly what
   scoping did, and anything else a future session setting might add.

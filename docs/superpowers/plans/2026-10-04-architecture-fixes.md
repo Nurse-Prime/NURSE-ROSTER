@@ -382,7 +382,10 @@ The pool is built *closed* in `create_app` and opened by the first request of
 each worker: Render runs gunicorn with `--preload`, so the factory runs in the
 master, and a connection opened there would be shared by every forked worker.
 The reset decision 022 deferred here is `RESET ALL` on every return
-(`store.clear_scope`), proven by `tests/test_db_pool.py`.
+(`store.clear_scope`), run by `web/db.py` at teardown rather than as the
+pool's `reset` hook (which defers the return to a worker thread and made
+back-to-back requests open a second connection); proven by
+`tests/test_db_pool.py`.
 
 ### 7b: batched reads
 

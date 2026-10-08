@@ -322,8 +322,8 @@ def clear_scope(conn: Connection) -> None:
     ``RESET ALL`` returns every session setting to its default, the owner
     claim included, so ``auth.uid()`` is null and the connection sees and
     writes nothing — fail closed, exactly like one opened without an owner.
-    The pool runs this on every return, before the connection can serve
-    another owner (decision 024).
+    The web layer runs this on every return to the pool, before the
+    connection can serve another owner (decision 024).
     """
     conn.execute("RESET ALL")
 
@@ -337,12 +337,15 @@ def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> Pool:
     there would be shared by every worker. Each worker opens the pool on its
     first request instead (:func:`web.db.get_connection`).
 
-    Every pooled connection is autocommit, as :func:`connect` opens one; is
-    checked before it is handed out, so one the server dropped while idle is
-    replaced rather than failing a request; and is unscoped on return
-    (:func:`clear_scope`), so an owner's scope never outlives her request.
-    The schema is not re-verified per connection: the boot check
-    (:func:`verify_database`) did that once for the process.
+    Every pooled connection is autocommit, as :func:`connect` opens one, and
+    is checked before it is handed out, so one the server dropped while idle
+    is replaced rather than failing a request. Unscoping on return is the
+    caller's step (:func:`clear_scope`), not the pool's ``reset`` hook: with
+    a hook the pool hands every return to a worker thread, so a request
+    arriving right behind another finds the pool empty and opens a second
+    connection instead of reusing the first. The schema is not re-verified
+    per connection: the boot check (:func:`verify_database`) did that once
+    for the process.
     """
     pool: Pool = ConnectionPool(
         dsn,
@@ -351,7 +354,6 @@ def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> Pool:
         max_size=max_size,
         open=False,
         check=ConnectionPool.check_connection,
-        reset=clear_scope,
         name="roster",
     )
     return pool
