@@ -1,13 +1,16 @@
 """Shared pytest fixtures for the nurse-roster test suite."""
 
+import contextlib
 import datetime
 import os
 import uuid
 from collections.abc import Iterator
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from psycopg.conninfo import make_conninfo
 
 from app import service, store
 from engine.config import STATUTORY_LIMITS, LegalLimits
@@ -147,6 +150,48 @@ def admin_conn(dsn: str) -> Iterator[store.Connection]:
     connection = psycopg.connect(ADMIN_DSN, autocommit=True)
     yield connection
     connection.close()
+
+
+# The migrations as files, for the tests that replay them on a scratch database.
+MIGRATIONS = Path(__file__).resolve().parent.parent / "supabase" / "migrations"
+
+
+def apply_migration(conn: psycopg.Connection[Any], filename: str) -> None:
+    """Run a whole migration file as one transaction, as Supabase does."""
+    with conn.transaction():
+        conn.execute((MIGRATIONS / filename).read_text())
+
+
+@contextlib.contextmanager
+def scratch_database(
+    admin_dsn: str, name: str
+) -> Iterator[tuple[psycopg.Connection[Any], str]]:
+    """A fresh database with Supabase's auth scaffolding stubbed, dropped after.
+
+    The migrations reference ``auth.users`` and ``auth.uid()``; a plain database
+    has neither, so the minimum they touch is stood up. The ``authenticated``
+    role is cluster-global (created by the local Supabase stack) and is reused.
+    Yields an admin connection to the scratch database and its DSN.
+    """
+    admin = psycopg.connect(admin_dsn, autocommit=True)
+    admin.execute(f"DROP DATABASE IF EXISTS {name}")
+    admin.execute(f"CREATE DATABASE {name}")
+    admin.close()
+    scratch_dsn = make_conninfo(admin_dsn, dbname=name)
+    conn = psycopg.connect(scratch_dsn, autocommit=True)
+    try:
+        conn.execute("CREATE SCHEMA auth")
+        conn.execute("CREATE TABLE auth.users (id uuid PRIMARY KEY)")
+        conn.execute(
+            "CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql "
+            "AS 'SELECT NULL::uuid'"
+        )
+        yield conn, scratch_dsn
+    finally:
+        conn.close()
+        admin = psycopg.connect(admin_dsn, autocommit=True)
+        admin.execute(f"DROP DATABASE IF EXISTS {name}")
+        admin.close()
 
 
 def ensure_owner(owner: uuid.UUID) -> None:

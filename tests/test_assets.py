@@ -22,7 +22,7 @@ _STATIC = Path(__file__).resolve().parents[1] / "web" / "static"
 
 
 def _app() -> Flask:
-    app = create_app(_OFFLINE_DSN)
+    app = create_app(_OFFLINE_DSN, verify_database=False)
     app.config["LOGIN_DISABLED"] = True
     return app
 

@@ -94,7 +94,7 @@ def _app() -> Flask:
     auth or token plumbing is needed, then adds a ``/boom`` route whose only job is
     to raise an unexpected exception and exercise the global handler.
     """
-    app = create_app(_OFFLINE_DSN)
+    app = create_app(_OFFLINE_DSN, verify_database=False)
     app.config["LOGIN_DISABLED"] = True
     app.config["CSRF_PROTECT"] = False
 
@@ -462,7 +462,7 @@ def test_sentry_labels_a_detected_production_deploy_as_production(
 def test_solver_workers_env_is_parsed(monkeypatch: pytest.MonkeyPatch) -> None:
     """SOLVER_WORKERS=2 in the host environment caps CP-SAT's parallelism."""
     monkeypatch.setenv("SOLVER_WORKERS", "2")
-    app = create_app(_OFFLINE_DSN)
+    app = create_app(_OFFLINE_DSN, verify_database=False)
     assert app.config["SOLVER_WORKERS"] == 2
 
 
@@ -471,7 +471,7 @@ def test_solver_workers_absent_means_library_default(
 ) -> None:
     """Unset locally: a fast dev machine keeps CP-SAT's own default."""
     monkeypatch.delenv("SOLVER_WORKERS", raising=False)
-    app = create_app(_OFFLINE_DSN)
+    app = create_app(_OFFLINE_DSN, verify_database=False)
     assert app.config["SOLVER_WORKERS"] is None
 
 
@@ -480,7 +480,7 @@ def test_solver_workers_garbage_is_ignored_not_fatal(
 ) -> None:
     """A malformed value must not take the app down; it falls back loudly."""
     monkeypatch.setenv("SOLVER_WORKERS", "many")
-    app = create_app(_OFFLINE_DSN)
+    app = create_app(_OFFLINE_DSN, verify_database=False)
     assert app.config["SOLVER_WORKERS"] is None
 
 
@@ -490,7 +490,7 @@ def test_solve_week_is_the_engine_with_the_worker_cap_bound(
     """The handlers' solver is the real engine with this host's cap bound in,
     so the cap reaches CP-SAT without the service knowing about workers."""
     monkeypatch.setenv("SOLVER_WORKERS", "2")
-    app = create_app(_OFFLINE_DSN)
+    app = create_app(_OFFLINE_DSN, verify_database=False)
     solve = app.config["SOLVE_WEEK"]
     assert solve.func is solve_week
     assert solve.keywords == {"num_workers": 2}

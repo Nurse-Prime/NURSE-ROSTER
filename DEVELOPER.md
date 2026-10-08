@@ -350,8 +350,12 @@ requires typing its name or email back.
 
 Supabase Postgres, accessed with psycopg 3. Schema lives in
 `supabase/migrations/` and is **owned by the migrations** — `store.connect()`
-verifies the tables exist and refuses an unmigrated database, but never creates
-schema itself.
+verifies that every table *and column* the store reads exists (`store._SCHEMA`,
+declared once) and refuses a database a migration has not reached, naming what
+is missing; it never creates schema itself. `create_app()` runs that check once
+at boot, so a deploy whose migration was never pushed fails to start and Render
+keeps the previous version serving (decision 023). A test that builds an app
+around an unreachable address passes `verify_database=False`.
 
 ### Shape
 

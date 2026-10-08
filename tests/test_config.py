@@ -9,6 +9,7 @@ import pytest
 
 import web
 from engine.config import STATUTORY_LIMITS, LegalLimits
+from tests.conftest import MIGRATIONS, apply_migration, scratch_database
 from web import create_app
 
 _REQUIRED = (
@@ -97,6 +98,33 @@ def test_production_refuses_the_development_session_key(
     monkeypatch.setenv("SECRET_KEY", web._DEV_SECRET_KEY)
     with pytest.raises(RuntimeError, match="development"):
         create_app()
+
+
+# ---------------------------------------------------------------------------
+# The boot-time schema check (decision 023): a deploy whose migration never
+# reached the database must fail to start, not fail every request.
+# ---------------------------------------------------------------------------
+
+
+def test_boot_refuses_a_database_behind_the_code(admin_dsn: str) -> None:
+    """Under gunicorn --preload the factory runs in the master, so this refusal
+    marks the deploy failed and the host keeps the previous version serving —
+    instead of every signed-in page failing, as on 2026-10-07."""
+    before_identity = sorted(
+        p.name for p in MIGRATIONS.glob("*.sql") if p.name < "20261007"
+    )
+    with scratch_database(admin_dsn, "roster_boot_test") as (conn, scratch_dsn):
+        for migration in before_identity:
+            apply_migration(conn, migration)
+        with pytest.raises(RuntimeError, match="nurse.active"):
+            create_app(scratch_dsn)
+
+
+def test_boot_check_is_an_explicit_opt_out_for_an_offline_database() -> None:
+    """A test building an app around an unreachable address says so; nothing
+    is connected to at boot."""
+    app = create_app("postgresql://nobody@127.0.0.1:1/none", verify_database=False)
+    assert app.config["DATABASE_URL"].endswith("/none")
 
 
 # ---------------------------------------------------------------------------

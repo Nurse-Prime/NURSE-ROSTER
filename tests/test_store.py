@@ -25,7 +25,13 @@ from psycopg.conninfo import make_conninfo
 from app import store
 from engine.config import STATUTORY_LIMITS
 from engine.model import Nurse, Rank, RosterInput, RosterOutput, ShiftState
-from tests.conftest import OTHER_OWNER, OWNER
+from tests.conftest import (
+    MIGRATIONS,
+    OTHER_OWNER,
+    OWNER,
+    apply_migration,
+    scratch_database,
+)
 
 
 def _team() -> list[Nurse]:
@@ -458,6 +464,30 @@ def test_unmigrated_database_is_refused(admin_dsn: str) -> None:
     empty_dsn = make_conninfo(admin_dsn, dbname="roster_unmigrated_test")
     with pytest.raises(RuntimeError, match="has not been migrated"):
         store.connect(empty_dsn)
+
+
+def test_a_database_behind_the_code_is_refused_naming_what_is_missing(
+    admin_dsn: str,
+) -> None:
+    """A migration the code needs but the database never received is refused
+    at the first connection, naming the columns and the fix (decision 023).
+
+    On 2026-10-07 the nurse-identity migration was merged but never pushed;
+    the old check saw every table present and let the code limp into a 500 on
+    every signed-in page. Replaying every migration before that one
+    reproduces that database.
+    """
+    before_identity = sorted(
+        p.name for p in MIGRATIONS.glob("*.sql") if p.name < "20261007"
+    )
+    with scratch_database(admin_dsn, "roster_behind_test") as (conn, scratch_dsn):
+        for migration in before_identity:
+            apply_migration(conn, migration)
+        with pytest.raises(RuntimeError, match="nurse.active") as refused:
+            store.connect(scratch_dsn)
+    message = str(refused.value)
+    assert "roster_nurse.nurse_id" in message and "roster_cell.nurse_id" in message
+    assert "supabase db push" in message
 
 
 # --- Multi-tenancy (P1 schema + P2 owner scoping) ---------------------------
