@@ -53,6 +53,7 @@ from dataclasses import dataclass
 from typing import Any, TypeAlias
 
 import psycopg
+from psycopg_pool import ConnectionPool
 
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 
@@ -61,6 +62,10 @@ from engine.model import Nurse, Rank, RosterOutput, ShiftState
 # psycopg directly — if the driver ever changes, this is the only line that
 # names it.
 Connection: TypeAlias = psycopg.Connection[tuple[Any, ...]]
+
+# A pool of those connections, for a long-running process (the web app). Built
+# by :func:`open_pool`, the one place its driver-specific settings live.
+Pool: TypeAlias = ConnectionPool[Connection]
 
 # P2 scaffolding: the single owner all data belongs to until P3 wires real
 # Supabase Auth logins. Local development only — production data must never be
@@ -303,12 +308,53 @@ def scope_to_owner(conn: Connection, owner: uuid.UUID) -> None:
     The policies in ``supabase/migrations/`` compare a row's owner with
     ``auth.uid()``, which reads the ``sub`` claim of the ``request.jwt.claims``
     setting — the same channel Supabase's own API fills from a user's token.
-    The claim is set for the connection's lifetime, so a scope can never
-    outlive the request that opened the connection (the web layer closes it at
-    teardown); a pooled connection must be reset on return (decision 022).
+    The claim is set for the connection's lifetime. A connection opened for
+    one owner and closed after her (the CLI) can never act for another; a
+    pooled one is unscoped again on return (:func:`clear_scope`, decision 022).
     """
     claims = json.dumps({"sub": str(owner), "role": "authenticated"})
     conn.execute("SELECT set_config('request.jwt.claims', %s, false)", (claims,))
+
+
+def clear_scope(conn: Connection) -> None:
+    """Undo :func:`scope_to_owner`: the connection acts for nobody again.
+
+    ``RESET ALL`` returns every session setting to its default, the owner
+    claim included, so ``auth.uid()`` is null and the connection sees and
+    writes nothing — fail closed, exactly like one opened without an owner.
+    The pool runs this on every return, before the connection can serve
+    another owner (decision 024).
+    """
+    conn.execute("RESET ALL")
+
+
+def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> Pool:
+    """Build the connection pool a long-running process draws on (decision 024).
+
+    The pool is returned **closed**: nothing connects until its first
+    ``open()``. The web app builds it in the factory, which under gunicorn's
+    ``--preload`` runs in the master before the workers fork; a socket opened
+    there would be shared by every worker. Each worker opens the pool on its
+    first request instead (:func:`web.db.get_connection`).
+
+    Every pooled connection is autocommit, as :func:`connect` opens one; is
+    checked before it is handed out, so one the server dropped while idle is
+    replaced rather than failing a request; and is unscoped on return
+    (:func:`clear_scope`), so an owner's scope never outlives her request.
+    The schema is not re-verified per connection: the boot check
+    (:func:`verify_database`) did that once for the process.
+    """
+    pool: Pool = ConnectionPool(
+        dsn,
+        kwargs={"autocommit": True},
+        min_size=min_size,
+        max_size=max_size,
+        open=False,
+        check=ConnectionPool.check_connection,
+        reset=clear_scope,
+        name="roster",
+    )
+    return pool
 
 
 def ensure_dev_owner(conn: Connection) -> None:

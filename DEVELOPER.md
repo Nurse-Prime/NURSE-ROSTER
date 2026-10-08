@@ -110,7 +110,7 @@ means:
 | `web/__init__.py` | `create_app()` — the Flask factory, middleware chain, security headers. |
 | `web/views.py` | Every page and endpoint. |
 | `web/auth.py` | Supabase Auth (GoTrue) client + Flask session plumbing. |
-| `web/db.py` | One Postgres connection per request, on Flask's `g`, scoped to the signed-in owner for RLS. |
+| `web/db.py` | One Postgres connection per request, drawn from the app's pool onto Flask's `g`, scoped to the signed-in owner for RLS and unscoped on return. |
 | `web/display.py` | `ShiftState` → cell colour and label. |
 | `web/i18n.py` | English/Afrikaans catalog. No dependency. |
 | `web/directory.py` | Namibia's Master Facility List, for the facility-name typeahead. |
@@ -357,6 +357,16 @@ at boot, so a deploy whose migration was never pushed fails to start and Render
 keeps the previous version serving (decision 023). A test that builds an app
 around an unreachable address passes `verify_database=False`.
 
+The web app does not open a connection per request. `create_app()` builds one
+connection pool per process (`store.open_pool`, one connection kept, at most
+four) and `web/db.py` checks a connection out on a request's first use and
+returns it at teardown. The pool is built **closed** and opened on the first
+request, never in the factory: Render preloads the app in the gunicorn master,
+and a socket opened there would be inherited by every forked worker. On every
+return the pool runs `store.clear_scope` (`RESET ALL`), so the owner scope
+below never outlives its request (decision 024). The CLI still opens one
+connection per command with `store.connect`.
+
 ### Shape
 
 ```
@@ -438,8 +448,10 @@ it is enforced. The app connects as `app_user`, a role that cannot bypass RLS,
 and **every connection is scoped to one owner**: `store.connect(dsn, owner=...)`
 sets the `request.jwt.claims` setting that `auth.uid()` reads, the same channel
 Supabase's own API fills from a user's token. `web/db.py` scopes each request's
-connection to `g.owner_id` and refuses to open one without an owner; the CLI
-scopes to `--owner`.
+pooled connection to `g.owner_id` and refuses to take one without an owner;
+the pool unscopes it again on return (`tests/test_db_pool.py` proves two
+owners served by one connection each see only their own rows); the CLI scopes
+to `--owner`.
 
 **Two layers, one boundary.** Application-level scoping stays the working
 control and the only one that can answer with a friendly 404: every query that

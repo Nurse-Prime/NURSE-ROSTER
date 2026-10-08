@@ -1,27 +1,36 @@
-"""Per-request Postgres connection management for the web interface.
+"""Per-request Postgres connections for the web interface, drawn from one pool.
 
-Each request opens its own connection — cached on Flask's request-scoped ``g``
-and closed on teardown — so requests never share transaction state, and the
-owner scope Row-Level Security reads (:func:`app.store.scope_to_owner`) can
-never outlive the request that set it. Both the connection and the schema
-check come from :func:`app.store.connect`; the web layer adds no SQL of its
-own. (A connection pool is a deliberate later step — architecture fix 7a — and
-must reset that scope when a connection is returned; see decision 022.)
+The app holds one connection pool, built by :func:`app.store.open_pool` and
+kept on ``app.extensions``. A request checks a connection out on first use,
+caches it on Flask's request-scoped ``g``, scopes it to the signed-in owner
+for Row-Level Security (:func:`app.store.scope_to_owner`), and returns it at
+teardown; the pool unscopes it on the way back, so an owner's scope can never
+outlive her request or reach another's (decisions 022 and 024). The web layer
+adds no SQL of its own.
 """
 
-from flask import current_app, g
+from flask import Flask, current_app, g
 
 from app import store
 
+# Where the factory keeps the pool on the app (``app.extensions``).
+POOL_KEY = "db_pool"
+
 
 def get_connection() -> store.Connection:
-    """Return this request's database connection, opening it once on first use.
+    """Return this request's database connection, checking one out on first use.
 
     The connection is scoped to the signed-in owner, ``g.owner_id``, which the
     login wall in :func:`web.create_app` sets before any view runs. A request
     with no owner must not touch the database at all: that would be a public
     page reaching for data, a programming error, so it fails loudly here
     rather than silently seeing nothing.
+
+    The pool is opened here, on a process's first request, never in the
+    factory: under gunicorn's ``--preload`` the factory runs in the master
+    before the workers fork, and a connection opened there would be shared by
+    every worker. Opening an open pool is a no-op, so this is cheap after the
+    first time.
     """
     if "db" not in g:
         owner = getattr(g, "owner_id", None)
@@ -29,13 +38,38 @@ def get_connection() -> store.Connection:
             raise RuntimeError(
                 "get_connection() needs a signed-in owner (g.owner_id is not set)"
             )
-        g.db = store.connect(str(current_app.config["DATABASE_URL"]), owner=owner)
-    conn: store.Connection = g.db
-    return conn
+        pool = _pool(current_app)
+        if pool.closed:
+            pool.open(wait=True)
+        conn = pool.getconn()
+        try:
+            store.scope_to_owner(conn, owner)
+        except BaseException:
+            pool.putconn(conn)
+            raise
+        g.db = conn
+    scoped: store.Connection = g.db
+    return scoped
 
 
 def close_connection(_exc: BaseException | None = None) -> None:
-    """Close the request's connection at teardown, if one was opened."""
+    """Return the request's connection to the pool at teardown, if one was taken."""
     conn = g.pop("db", None)
     if conn is not None:
-        conn.close()
+        _pool(current_app).putconn(conn)
+
+
+def close_pool(app: Flask) -> None:
+    """Close the app's pool and every connection it holds.
+
+    For a process that is finishing with its app on purpose: the test suite's
+    fixtures, so one test's connections do not outlive it. A closed pool cannot
+    be reopened; a request after this fails rather than connecting afresh.
+    """
+    _pool(app).close()
+
+
+def _pool(app: Flask) -> store.Pool:
+    """The app's pool, as the factory stored it."""
+    pool: store.Pool = app.extensions[POOL_KEY]
+    return pool

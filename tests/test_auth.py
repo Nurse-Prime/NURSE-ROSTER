@@ -8,6 +8,7 @@ one signed-in owner can never see another owner's facilities.
 """
 
 import uuid
+from collections.abc import Iterator
 
 import pytest
 from flask import Flask, session
@@ -15,6 +16,7 @@ from flask.testing import FlaskClient
 
 from app import cli, store
 from web import auth, create_app, views
+from web.db import close_pool
 
 # Local GoTrue accepts any syntactically valid address (confirmations are off).
 _PASSWORD = "a-fine-password"
@@ -31,11 +33,12 @@ def _fresh_email() -> str:
 
 
 @pytest.fixture
-def app(dsn: str) -> Flask:
+def app(dsn: str) -> Iterator[Flask]:
     """The real app: login wall ON; CSRF off so tests can POST directly."""
     application = create_app(dsn)
     application.config["CSRF_PROTECT"] = False
-    return application
+    yield application
+    close_pool(application)
 
 
 @pytest.fixture

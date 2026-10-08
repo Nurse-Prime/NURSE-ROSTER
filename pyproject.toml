@@ -2,7 +2,7 @@
 name = "nurse-roster"
 version = "0.1.0"
 requires-python = ">=3.14"
-dependencies = ["ortools>=9.15", "flask>=3.1", "psycopg[binary]>=3.3.6", "httpx>=0.28", "python-dotenv>=1.2.3", "gunicorn>=26.2.0"]
+dependencies = ["ortools>=9.15", "flask>=3.1", "psycopg[binary,pool]>=3.3.6", "httpx>=0.28", "python-dotenv>=1.2.3", "gunicorn>=26.2.0"]
 
 [tool.black]
 line-length = 88

@@ -377,6 +377,13 @@ kept on `app.extensions`; `web/db.py` checks a connection out per request, appli
 the fix 6 scope, returns it at teardown. New dependency `psycopg[pool]` recorded in
 `requirements.txt`.
 
+**Built 2026-10-08 (decision 024), with one addition the plan did not say.**
+The pool is built *closed* in `create_app` and opened by the first request of
+each worker: Render runs gunicorn with `--preload`, so the factory runs in the
+master, and a connection opened there would be shared by every forked worker.
+The reset decision 022 deferred here is `RESET ALL` on every return
+(`store.clear_scope`), proven by `tests/test_db_pool.py`.
+
 ### 7b: batched reads
 
 `load_recent_rosters_before` becomes three queries (rosters, all summaries with
