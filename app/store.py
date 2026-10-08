@@ -24,11 +24,18 @@ separately. Everything below the facility (nurses, rosters) hangs off a
 Multi-tenancy (P1 schema): every facility belongs to an **owner**
 (``auth.users.id``) and facility names are unique *per owner*, so the
 owner-aware functions take that id explicitly. A department's name is unique
-*within its facility*, and its ownership derives through the facility. Until P3
-wires Supabase Auth, callers pass :data:`DEV_OWNER_ID`. Row-Level Security is
-enabled in the schema but only bites once P3 connects as an authenticated role —
-a superuser/dev connection bypasses it, so app-level scoping here is the working
-control.
+*within its facility*, and its ownership derives through the facility. The web
+layer passes the signed-in account; the CLI passes :data:`DEV_OWNER_ID` unless
+told otherwise.
+
+Two layers enforce that boundary (architecture fix 6, decision 022). The
+application layer scopes every query by owner id, as above. Beneath it, the
+database's Row-Level Security policies compare each row's owner with the owner
+a **connection** is scoped to: :func:`connect` takes the owner and hands it to
+the policies through :func:`scope_to_owner`, and the app connects as a role
+that cannot bypass them. A function here that takes a bare id — a department,
+a roster — therefore returns nothing for another owner's row even if a bug
+above it forgot to check; an unscoped connection returns nothing at all.
 
 Nurse identity is the ``nurse.id`` row (architecture fix 4, decision 020). A
 stored week references the id, so a rename is one UPDATE and a departed nurse is
@@ -40,6 +47,7 @@ which stays sound because it only ever sees the active team.
 """
 
 import datetime
+import json
 import uuid
 from dataclasses import dataclass
 from typing import Any, TypeAlias
@@ -60,8 +68,16 @@ Connection: TypeAlias = psycopg.Connection[tuple[Any, ...]]
 DEV_OWNER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 # The DSN used when no DATABASE_URL is configured: the local Supabase stack
-# (`supabase start`). Production always supplies DATABASE_URL explicitly (P4).
-LOCAL_DSN = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
+# (`supabase start`), as the application role — subject to Row-Level Security
+# exactly as in production. Its local password is set by supabase/seed.sql.
+# Production always supplies DATABASE_URL explicitly (P4).
+LOCAL_DSN = "postgresql://app_user:app_user@127.0.0.1:54322/postgres"
+
+# The local stack's superuser, for the few things the application role may
+# not do: creating the dev owner in ``auth.users`` (:func:`ensure_dev_owner`)
+# and the test suite's truncation between tests. Never the app's own
+# connection — it bypasses Row-Level Security.
+LOCAL_ADMIN_DSN = "postgresql://postgres:postgres@127.0.0.1:54322/postgres"
 
 # The two facility kinds (schema check constraint mirrors this). A clinic is
 # 'combined' (one implicit department); a hospital is 'departmental'.
@@ -229,8 +245,15 @@ class StoredRoster:
 # ---------------------------------------------------------------------------
 
 
-def connect(dsn: str) -> Connection:
-    """Open a connection to the Postgres database at ``dsn`` and verify its schema.
+def connect(dsn: str, *, owner: uuid.UUID | None = None) -> Connection:
+    """Open a connection to ``dsn``, verify its schema, and scope it to ``owner``.
+
+    ``owner`` is the account every query on this connection acts for. It is
+    handed to the database's Row-Level Security (:func:`scope_to_owner`), so
+    the connection can see and change that owner's rows and nobody else's.
+    Left out, the connection is unscoped: under the application role that
+    means no rows at all — fail closed — and only the admin role, which
+    bypasses RLS, has a use for one (the dev-owner row, test truncation).
 
     ``autocommit=True`` means a plain read never holds a transaction open (no
     idle-in-transaction sessions from the web layer); the multi-statement writes
@@ -242,10 +265,26 @@ def connect(dsn: str) -> Connection:
     conn = psycopg.connect(dsn, autocommit=True)
     try:
         _verify_schema(conn)
+        if owner is not None:
+            scope_to_owner(conn, owner)
     except BaseException:
         conn.close()
         raise
     return conn
+
+
+def scope_to_owner(conn: Connection, owner: uuid.UUID) -> None:
+    """Make Row-Level Security treat ``owner`` as the caller on this connection.
+
+    The policies in ``supabase/migrations/`` compare a row's owner with
+    ``auth.uid()``, which reads the ``sub`` claim of the ``request.jwt.claims``
+    setting — the same channel Supabase's own API fills from a user's token.
+    The claim is set for the connection's lifetime, so a scope can never
+    outlive the request that opened the connection (the web layer closes it at
+    teardown); a pooled connection must be reset on return (decision 022).
+    """
+    claims = json.dumps({"sub": str(owner), "role": "authenticated"})
+    conn.execute("SELECT set_config('request.jwt.claims', %s, false)", (claims,))
 
 
 def ensure_dev_owner(conn: Connection) -> None:
@@ -253,8 +292,10 @@ def ensure_dev_owner(conn: Connection) -> None:
 
     **Local development only** (P2 scaffolding): ``facility.owner_id`` references
     ``auth.users``, so the dev owner must exist before any facility can be saved.
-    In production the app's role cannot write the ``auth`` schema, so a misuse
-    fails loudly instead of fabricating users. Removed when P3 brings real logins.
+    ``auth.users`` is Supabase's table, which the application role may not
+    write, so this needs the stack's admin connection (:data:`LOCAL_ADMIN_DSN`);
+    in production the same refusal means a misuse fails loudly instead of
+    fabricating users.
     """
     conn.execute(
         "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
@@ -338,7 +379,14 @@ def save_department(
             _insert_nurses(conn, department_id, nurses)
     except psycopg.errors.UniqueViolation as exc:
         raise ValueError(_unique_message(name, exc)) from exc
-    except psycopg.errors.ForeignKeyViolation as exc:
+    except (
+        psycopg.errors.ForeignKeyViolation,
+        # Row-Level Security runs before the foreign key is checked: a facility
+        # outside this connection's owner is refused by the policy whether it
+        # exists or not. Same answer either way — an id-keyed message must never
+        # confirm that another owner's row exists.
+        psycopg.errors.InsufficientPrivilege,
+    ) as exc:
         raise ValueError(f"no facility with id {facility_id}") from exc
     return department_id
 

@@ -139,11 +139,21 @@ def test_duplicate_facility_is_a_clean_error(
 
 
 def test_init_dev_owner_runs_and_is_idempotent(
+    admin_dsn: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Creating the dev owner writes ``auth.users``, so it runs as the admin role."""
+    assert _run(admin_dsn, "init-dev-owner") == 0
+    assert _run(admin_dsn, "init-dev-owner") == 0  # second run is a harmless no-op
+    assert "ready" in capsys.readouterr().out
+
+
+def test_init_dev_owner_explains_when_given_the_app_connection(
     db: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    assert _run(db, "init-dev-owner") == 0
-    assert _run(db, "init-dev-owner") == 0  # second run is a harmless no-op
-    assert "ready" in capsys.readouterr().out
+    """The application role may not write ``auth.users``: a clear hint, not a
+    traceback and not a silently missing owner."""
+    assert _run(db, "init-dev-owner") == 2
+    assert "admin" in capsys.readouterr().err
 
 
 def test_show_missing_week_is_a_clean_error(

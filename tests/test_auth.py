@@ -294,7 +294,7 @@ def test_account_deletion_removes_data_and_signs_out(app: Flask, dsn: str) -> No
         data={"name": "Aranos HC", "target": "4", "floor": "3"},
         follow_redirects=False,
     )
-    conn = store.connect(dsn)
+    conn = store.connect(dsn, owner=owner_id)
     assert [n for _i, n, _g in store.list_facilities(conn, owner_id)] == ["Aranos HC"]
 
     # Re-typing the exact account email confirms the irreversible action.
@@ -303,7 +303,7 @@ def test_account_deletion_removes_data_and_signs_out(app: Flask, dsn: str) -> No
     assert "deleted" in resp.get_data(as_text=True).lower()
 
     # Her data is gone, and she is signed out (a protected page → login).
-    assert store.list_facilities(store.connect(dsn), owner_id) == []
+    assert store.list_facilities(store.connect(dsn, owner=owner_id), owner_id) == []
     after = client.get("/facility/new")
     assert after.status_code == 302 and "/login" in after.headers["Location"]
 
@@ -324,7 +324,6 @@ def test_account_deletion_needs_the_matching_email(app: Flask, dsn: str) -> None
     assert "match" in resp.get_data(as_text=True).lower()
 
     # Nothing deleted; still signed in (the facility list still loads).
-    assert [n for _i, n, _g in store.list_facilities(store.connect(dsn), owner_id)] == [
-        "Keep"
-    ]
+    conn = store.connect(dsn, owner=owner_id)
+    assert [n for _i, n, _g in store.list_facilities(conn, owner_id)] == ["Keep"]
     assert client.get("/facility/new").status_code == 200

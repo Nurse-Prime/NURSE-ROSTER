@@ -354,6 +354,18 @@ scope set sees no rows (fail closed). The test DSN for the application suite use
 moderate on the ops side; the local stack reproduces the production roles, which
 is the mitigation.
 
+**Built 2026-10-08 (decision 022), with two approved deviations.** No
+`SET LOCAL ROLE`: membership of `authenticated` with inherit already carries
+the privileges, so the code only sets the owner claim — which also keeps new
+code working against the old `postgres` URL while Render's variable is
+switched. And the scope is set on the per-request connection rather than
+inside a request-long transaction, so a thirty-second solve never sits in an
+open transaction; fix 7a's pool must reset it on return. Migrations reach
+production by `supabase db push` from the developer's Mac — the GitHub
+integration is not on the free plan — pushed from the PR branch *before*
+merging, because Render deploys on merge: the fix 4 migration was found
+unapplied on 2026-10-08, a day after its code went live.
+
 ---
 
 ## Fix 7: per-request cost

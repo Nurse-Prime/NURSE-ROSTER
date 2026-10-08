@@ -25,7 +25,7 @@ from psycopg.conninfo import make_conninfo
 from app import store
 from engine.config import STATUTORY_LIMITS
 from engine.model import Nurse, Rank, RosterInput, RosterOutput, ShiftState
-from tests.conftest import OWNER
+from tests.conftest import OTHER_OWNER, OWNER
 
 
 def _team() -> list[Nurse]:
@@ -443,73 +443,77 @@ def test_update_nurse_clears_midwife_flag(conn: store.Connection) -> None:
 # --- Schema ownership (P2): the store verifies, the migration creates ------
 
 
-def test_unmigrated_database_is_refused(dsn: str) -> None:
+def test_unmigrated_database_is_refused(admin_dsn: str) -> None:
     """A database the migration never reached is refused, never half-used.
 
     The Postgres analogue of the old SQLite schema-version check: the schema is
     owned by supabase/migrations/, so connect() must fail loudly on a database
     without the tables rather than limp along and corrupt nothing-in-particular.
+    (Creating the scratch database takes the admin role.)
     """
-    admin = psycopg.connect(dsn, autocommit=True)
+    admin = psycopg.connect(admin_dsn, autocommit=True)
     admin.execute("DROP DATABASE IF EXISTS roster_unmigrated_test")
     admin.execute("CREATE DATABASE roster_unmigrated_test")
     admin.close()
-    empty_dsn = make_conninfo(dsn, dbname="roster_unmigrated_test")
+    empty_dsn = make_conninfo(admin_dsn, dbname="roster_unmigrated_test")
     with pytest.raises(RuntimeError, match="has not been migrated"):
         store.connect(empty_dsn)
 
 
 # --- Multi-tenancy (P1 schema + P2 owner scoping) ---------------------------
 
-_OTHER_OWNER = uuid.UUID("00000000-0000-0000-0000-000000000002")
-
-
-def _ensure_other_owner(conn: store.Connection) -> None:
-    """A second account to prove owner scoping against (local auth.users row)."""
-    conn.execute(
-        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
-        (_OTHER_OWNER,),
-    )
+# Each account's rows are written and read through a connection scoped to that
+# account (``conn`` for OWNER, ``other_conn`` for OTHER_OWNER): under Row-Level
+# Security that is the only connection the rows exist for (tests/test_rls.py).
 
 
 def test_two_owners_can_each_have_a_facility_with_the_same_name(
-    conn: store.Connection,
+    conn: store.Connection, other_conn: store.Connection
 ) -> None:
     """Facility names are unique per owner, not globally — two 'Aranos' may exist."""
-    _ensure_other_owner(conn)
     store.save_combined_facility(conn, OWNER, "Aranos HC", _team())
-    store.save_combined_facility(conn, _OTHER_OWNER, "Aranos HC", _team())
+    store.save_combined_facility(other_conn, OTHER_OWNER, "Aranos HC", _team())
 
     assert store.load_facility_by_name(conn, OWNER, "Aranos HC").name == "Aranos HC"
     assert (
-        store.load_facility_by_name(conn, _OTHER_OWNER, "Aranos HC").name == "Aranos HC"
+        store.load_facility_by_name(other_conn, OTHER_OWNER, "Aranos HC").name
+        == "Aranos HC"
     )
 
 
-def test_listing_is_scoped_to_the_owner(conn: store.Connection) -> None:
+def test_listing_is_scoped_to_the_owner(
+    conn: store.Connection, other_conn: store.Connection
+) -> None:
     """An owner's list never shows another owner's facilities."""
-    _ensure_other_owner(conn)
     store.save_combined_facility(conn, OWNER, "Mine", _team())
-    store.save_combined_facility(conn, _OTHER_OWNER, "Theirs", _team())
+    store.save_combined_facility(other_conn, OTHER_OWNER, "Theirs", _team())
 
     assert [name for _id, name, _kind in store.list_facilities(conn, OWNER)] == ["Mine"]
 
 
 def test_load_by_name_cannot_reach_another_owners_facility(
-    conn: store.Connection,
+    conn: store.Connection, other_conn: store.Connection
 ) -> None:
     """Looking up another owner's facility by name is a KeyError, not a leak."""
-    _ensure_other_owner(conn)
-    store.save_combined_facility(conn, _OTHER_OWNER, "Theirs", _team())
+    store.save_combined_facility(other_conn, OTHER_OWNER, "Theirs", _team())
     with pytest.raises(KeyError):
         store.load_facility_by_name(conn, OWNER, "Theirs")
 
 
-def test_unknown_owner_is_a_clear_error(conn: store.Connection) -> None:
-    """Saving under a nonexistent owner names the problem (and the fix)."""
+def test_unknown_owner_is_a_clear_error(dsn: str) -> None:
+    """Saving under a nonexistent owner names the problem (and the fix).
+
+    The connection is scoped to that owner, as the CLI's would be before
+    ``init-dev-owner`` has run: the policy lets her write her own rows, and it
+    is the foreign key to ``auth.users`` that then refuses, with the hint.
+    """
     ghost = uuid.UUID("00000000-0000-0000-0000-00000000dead")
-    with pytest.raises(ValueError, match="does not exist"):
-        store.save_combined_facility(conn, ghost, "F", _team())
+    conn = store.connect(dsn, owner=ghost)
+    try:
+        with pytest.raises(ValueError, match="does not exist"):
+            store.save_combined_facility(conn, ghost, "F", _team())
+    finally:
+        conn.close()
 
 
 # --- rename_nurse (review #3): the seam must survive a rename --------------
@@ -654,15 +658,14 @@ def test_export_carries_all_departments_of_a_departmental_facility(
 
 
 def test_export_returns_only_the_requested_owners_data(
-    conn: store.Connection,
+    conn: store.Connection, other_conn: store.Connection
 ) -> None:
     """Two owners' data never bleeds across — the export is strictly owner-scoped."""
-    _ensure_other_owner(conn)
     store.save_combined_facility(conn, OWNER, "Mine", _team())
-    store.save_combined_facility(conn, _OTHER_OWNER, "Theirs", _team())
+    store.save_combined_facility(other_conn, OTHER_OWNER, "Theirs", _team())
 
     mine = store.export_owner_data(conn, OWNER)
-    theirs = store.export_owner_data(conn, _OTHER_OWNER)
+    theirs = store.export_owner_data(other_conn, OTHER_OWNER)
 
     assert [f["name"] for f in mine["facilities"]] == ["Mine"]
     assert [f["name"] for f in theirs["facilities"]] == ["Theirs"]
@@ -678,20 +681,21 @@ def test_export_of_an_owner_with_nothing_is_empty_not_an_error(
     assert export["facilities"] == []
 
 
-def test_delete_removes_only_the_owners_data(conn: store.Connection) -> None:
+def test_delete_removes_only_the_owners_data(
+    conn: store.Connection, other_conn: store.Connection
+) -> None:
     """Deleting one owner's data leaves another owner's facilities untouched."""
-    _ensure_other_owner(conn)
     store.save_combined_facility(conn, OWNER, "Mine", _team())
-    store.save_combined_facility(conn, _OTHER_OWNER, "Theirs", _team())
+    store.save_combined_facility(other_conn, OTHER_OWNER, "Theirs", _team())
 
     removed = store.delete_all_owner_data(conn, OWNER)
 
     assert removed == 1
     assert store.list_facilities(conn, OWNER) == []
     # The other owner's facility (and its team) survive.
-    assert [name for _id, name, _kind in store.list_facilities(conn, _OTHER_OWNER)] == [
-        "Theirs"
-    ]
+    assert [
+        name for _id, name, _kind in store.list_facilities(other_conn, OTHER_OWNER)
+    ] == ["Theirs"]
 
 
 def test_delete_cascades_through_department_team_and_rosters(
@@ -772,16 +776,17 @@ def test_delete_facility_removes_only_that_facility(conn: store.Connection) -> N
         assert count is not None and count[0] == 0, table
 
 
-def test_delete_facility_is_owner_scoped(conn: store.Connection) -> None:
+def test_delete_facility_is_owner_scoped(
+    conn: store.Connection, other_conn: store.Connection
+) -> None:
     """One owner cannot delete another owner's facility — it raises and survives."""
-    _ensure_other_owner(conn)
     theirs_fid, _did = store.save_combined_facility(
-        conn, _OTHER_OWNER, "Theirs", _team()
+        other_conn, OTHER_OWNER, "Theirs", _team()
     )
     with pytest.raises(KeyError):
         store.delete_facility(conn, OWNER, theirs_fid)
     # Still there for its real owner — the cross-account delete was refused.
-    assert store.load_facility(conn, theirs_fid).name == "Theirs"
+    assert store.load_facility(other_conn, theirs_fid).name == "Theirs"
 
 
 def test_delete_unknown_facility_raises(conn: store.Connection) -> None:
