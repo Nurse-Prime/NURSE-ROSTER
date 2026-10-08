@@ -23,7 +23,7 @@ from werkzeug.wrappers import Response as WerkzeugResponse
 from app import store
 from engine import solve_week
 from web import assets, auth, i18n, logging_config, observability
-from web.db import close_connection
+from web.db import POOL_KEY, close_connection
 from web.views import bp
 
 _LANG_COOKIE = "lang"
@@ -204,6 +204,11 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
     # the previous version serving (decision 023; the 2026-10-07 outage).
     if verify_database:
         store.verify_database(app.config["DATABASE_URL"])
+    # The pool every request draws its connection from (web.db, decision 024).
+    # Built closed: under --preload this is still the master process, and a
+    # connection opened here would be shared by every forked worker. Each
+    # worker opens it on its first request.
+    app.extensions[POOL_KEY] = store.open_pool(app.config["DATABASE_URL"])
     # Solver parallelism cap (2026-07-16 decay finding) — see the parser's why.
     app.config["SOLVER_WORKERS"] = _solver_workers_from_env()
     # The solver the generate handlers hand to app.service.generate_week: the

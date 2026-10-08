@@ -256,14 +256,16 @@ def db(dsn: str) -> str:
 
 
 @pytest.fixture
-def client(db: str) -> "FlaskClient":
+def client(db: str) -> Iterator["FlaskClient"]:
     """A Flask test client wired to the seeded database.
 
     CSRF token enforcement is off here so tests can POST without first fetching a
     token; the token mechanism has its own dedicated tests. The Origin guard stays
-    on (it does not depend on this flag).
+    on (it does not depend on this flag). The app's connection pool is closed
+    after the test, so its connections never outlive the test that opened them.
     """
     from web import create_app
+    from web.db import close_pool
 
     app = create_app(db)
     app.config["CSRF_PROTECT"] = False
@@ -271,7 +273,8 @@ def client(db: str) -> "FlaskClient":
     # No CP-SAT search behind the pages: the recorded seed week is replayed and
     # any other input gets the deterministic template (tests/fakes.py).
     app.config["SOLVE_WEEK"] = fakes.replay_solver
-    return app.test_client()
+    yield app.test_client()
+    close_pool(app)
 
 
 # ---------------------------------------------------------------------------
