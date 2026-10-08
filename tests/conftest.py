@@ -2,6 +2,7 @@
 
 import datetime
 import os
+import uuid
 from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
@@ -34,7 +35,9 @@ os.environ.setdefault("ROSTER_SOLVER_DETERMINISTIC", "1")
 # marked ``db`` at collection so CI can run the rest — the engine suite — with
 # no Supabase stack at all (decision 017). Derived from the fixtures, never
 # listed by file, so a new test lands in the right job by construction.
-_DB_FIXTURES = frozenset({"dsn", "conn", "db", "client"})
+_DB_FIXTURES = frozenset(
+    {"dsn", "conn", "db", "client", "admin_dsn", "admin_conn", "other_conn"}
+)
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
@@ -48,11 +51,21 @@ def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
 # Database fixtures (P2: Postgres, served by the local Supabase stack)
 # ---------------------------------------------------------------------------
 
-# Override with ROSTER_TEST_DSN to point the suite at a different database.
+# The URL the application itself connects with: the application role, subject to
+# Row-Level Security (decision 022). Override with ROSTER_TEST_DSN to point the
+# suite at a different database.
 TEST_DSN = os.environ.get("ROSTER_TEST_DSN", store.LOCAL_DSN)
 
-# The owner every test writes under (matches what the CLI and web use until P3).
+# The stack's admin role, for the two things the application role may not do:
+# rows in Supabase's ``auth.users`` (the dev owner, a second account) and the
+# truncation between tests. Never handed to the code under test.
+ADMIN_DSN = os.environ.get("ROSTER_TEST_ADMIN_DSN", store.LOCAL_ADMIN_DSN)
+
+# The owner every test writes under (what the CLI and the web client act as).
 OWNER = store.DEV_OWNER_ID
+
+# A second account, for the tests that prove one owner cannot reach another's.
+OTHER_OWNER = uuid.UUID("00000000-0000-0000-0000-000000000002")
 
 
 @pytest.fixture(scope="session")
@@ -60,38 +73,97 @@ def _database() -> str:
     """Reach the test database once per run, failing with a friendly hint.
 
     The schema is owned by supabase/migrations/ and must already be applied —
-    store.connect verifies that and refuses an unmigrated database.
+    store.connect verifies that and refuses an unmigrated database. Both roles
+    are tried: the admin one creates the dev owner, the application one is what
+    every test then connects with (its local password comes from
+    supabase/seed.sql, so a stack started before that file existed needs a
+    ``supabase db reset``).
     """
     try:
-        conn = store.connect(TEST_DSN)
+        admin = store.connect(ADMIN_DSN)
     except psycopg.OperationalError:
         pytest.exit(
             "the test database is not reachable — start the local Supabase stack "
             "first:  colima start && supabase start",
             returncode=4,
         )
-    store.ensure_dev_owner(conn)
-    conn.close()
+    store.ensure_dev_owner(admin)
+    admin.close()
+    try:
+        store.connect(TEST_DSN).close()
+    except psycopg.OperationalError:
+        pytest.exit(
+            "the application role cannot connect — the local stack predates "
+            "supabase/seed.sql; run:  supabase db reset",
+            returncode=4,
+        )
     return TEST_DSN
 
 
 @pytest.fixture
 def dsn(_database: str) -> str:
     """A clean database per test: all app tables truncated, the dev owner kept."""
-    conn = psycopg.connect(_database, autocommit=True)
+    admin = psycopg.connect(ADMIN_DSN, autocommit=True)
     # facility CASCADEs through department -> nurse/roster/roster_nurse/roster_cell
     # via FKs; truncating department too resets its identity so ids stay stable.
-    conn.execute("TRUNCATE TABLE facility, department RESTART IDENTITY CASCADE")
-    conn.close()
+    admin.execute("TRUNCATE TABLE facility, department RESTART IDENTITY CASCADE")
+    admin.close()
     return _database
 
 
 @pytest.fixture
+def admin_dsn(dsn: str) -> str:
+    """The admin role's URL for the same clean database (scratch databases,
+    rows in ``auth.users``) — for test plumbing only, never the code under test."""
+    return ADMIN_DSN
+
+
+@pytest.fixture
 def conn(dsn: str) -> Iterator[store.Connection]:
-    """An open store connection to the clean per-test database."""
-    connection = store.connect(dsn)
+    """An open store connection to the clean per-test database, as the dev owner."""
+    connection = store.connect(dsn, owner=OWNER)
     yield connection
     connection.close()
+
+
+@pytest.fixture
+def other_conn(dsn: str) -> Iterator[store.Connection]:
+    """A store connection scoped to a second account (``OTHER_OWNER``).
+
+    Under Row-Level Security a facility can only be created by a connection
+    scoped to its owner, so a test that needs "someone else's" data writes it
+    through this connection and reads it back through the same one.
+    """
+    ensure_owner(OTHER_OWNER)
+    connection = store.connect(dsn, owner=OTHER_OWNER)
+    yield connection
+    connection.close()
+
+
+@pytest.fixture
+def admin_conn(dsn: str) -> Iterator[store.Connection]:
+    """A connection as the stack's admin role — it bypasses RLS, so it is the
+    one place a test may look at every owner's rows at once."""
+    connection = psycopg.connect(ADMIN_DSN, autocommit=True)
+    yield connection
+    connection.close()
+
+
+def ensure_owner(owner: uuid.UUID) -> None:
+    """Give ``owner`` an ``auth.users`` row, through the admin role.
+
+    That table is Supabase's — GoTrue fills it on sign-up — and the application
+    role may not write it, so the tests that need a second account create it
+    here, the same way :func:`app.store.ensure_dev_owner` creates the first.
+    """
+    admin = psycopg.connect(ADMIN_DSN, autocommit=True)
+    try:
+        admin.execute(
+            "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
+            (owner,),
+        )
+    finally:
+        admin.close()
 
 
 # ---------------------------------------------------------------------------
@@ -125,7 +197,7 @@ def db(dsn: str) -> str:
     assert _run(dsn, "add-facility", "Aranos") == 0
     for name, rank in _TEAM:
         assert _run(dsn, "add-nurse", "Aranos", name, "--rank", rank) == 0
-    conn = store.connect(dsn)
+    conn = store.connect(dsn, owner=OWNER)
     try:
         facility = store.load_facility_by_name(conn, OWNER, "Aranos")
         [(department_id, _name)] = store.list_departments(conn, facility.id)
@@ -170,9 +242,30 @@ def _dsn_of(where: "str | FlaskClient") -> str:
     return dsn
 
 
+def someone_elses_ward(
+    where: "str | FlaskClient", team: list[Nurse] | None = None
+) -> tuple[uuid.UUID, int]:
+    """A facility belonging to a different account, for cross-tenant probes.
+
+    Returns that owner's id and the department id. The facility is created
+    through a connection scoped to *that* owner — under Row-Level Security no
+    other connection could create it — so a test reading it back must do the
+    same: ``store.connect(dsn, owner=other)``.
+    """
+    ensure_owner(OTHER_OWNER)
+    conn = store.connect(_dsn_of(where), owner=OTHER_OWNER)
+    try:
+        _facility_id, department_id = store.save_combined_facility(
+            conn, OTHER_OWNER, "Theirs", team or []
+        )
+    finally:
+        conn.close()
+    return OTHER_OWNER, department_id
+
+
 def facility_path(where: "str | FlaskClient", facility: str) -> str:
     """``/f/<id>`` for one of the dev owner's facilities, looked up by name."""
-    conn = store.connect(_dsn_of(where))
+    conn = store.connect(_dsn_of(where), owner=OWNER)
     try:
         return f"/f/{store.load_facility_by_name(conn, OWNER, facility).id}"
     finally:
@@ -184,7 +277,7 @@ def unit_path(
 ) -> str:
     """``/d/<id>`` for a roster unit: a combined facility's sole department, or
     the named ward of a departmental one."""
-    conn = store.connect(_dsn_of(where))
+    conn = store.connect(_dsn_of(where), owner=OWNER)
     try:
         facility_row = store.load_facility_by_name(conn, OWNER, facility)
         departments = store.list_departments(conn, facility_row.id)

@@ -110,7 +110,7 @@ means:
 | `web/__init__.py` | `create_app()` — the Flask factory, middleware chain, security headers. |
 | `web/views.py` | Every page and endpoint. |
 | `web/auth.py` | Supabase Auth (GoTrue) client + Flask session plumbing. |
-| `web/db.py` | One Postgres connection per request, on Flask's `g`. |
+| `web/db.py` | One Postgres connection per request, on Flask's `g`, scoped to the signed-in owner for RLS. |
 | `web/display.py` | `ShiftState` → cell colour and label. |
 | `web/i18n.py` | English/Afrikaans catalog. No dependency. |
 | `web/directory.py` | Namibia's Master Facility List, for the facility-name typeahead. |
@@ -429,14 +429,32 @@ roster, so it is shown once at generation and never stored.
 ### Row-Level Security
 
 RLS is enabled on every table, with policies scoping rows to
-`owner_id = auth.uid()` through the facility.
+`owner_id = auth.uid()` through the facility — and since fix 6 (decision 022)
+it is enforced. The app connects as `app_user`, a role that cannot bypass RLS,
+and **every connection is scoped to one owner**: `store.connect(dsn, owner=...)`
+sets the `request.jwt.claims` setting that `auth.uid()` reads, the same channel
+Supabase's own API fills from a user's token. `web/db.py` scopes each request's
+connection to `g.owner_id` and refuses to open one without an owner; the CLI
+scopes to `--owner`.
 
-**But RLS is the backstop, not the working control.** The app connects with a
-privileged role that bypasses RLS, so **application-level scoping is what
-actually protects tenants**. Every query that could cross accounts goes through
-`web/views.py::_owner()`, the single authorization funnel. If you add a store
-function that takes an `owner_id`, route it through `_owner()` — do not trust a
-value from the client.
+**Two layers, one boundary.** Application-level scoping stays the working
+control and the only one that can answer with a friendly 404: every query that
+could cross accounts goes through `web/views.py::_owner()`, the single
+authorization funnel, and the id-keyed resolvers check the facility's owner
+explicitly. If you add a store function that takes an `owner_id`, route it
+through `_owner()` — do not trust a value from the client. RLS is the backstop
+that now actually runs: a store function handed another owner's id returns
+nothing (`KeyError`), a write for her is refused by the database
+(`InsufficientPrivilege`), and an unscoped connection sees no rows at all — even
+if a view forgot its check. `tests/test_rls.py` holds the proof.
+
+What the app role may not do — write Supabase's `auth.users`, create
+databases, truncate tables — goes through the stack's admin role
+(`store.LOCAL_ADMIN_DSN`): `init-dev-owner` defaults to it, and the test suite
+uses it for the truncation between tests and for its second account
+(`ROSTER_TEST_ADMIN_DSN`). The app role's local password comes from
+`supabase/seed.sql`; a stack started before that file existed needs
+`supabase db reset`.
 
 ### Migrations
 
@@ -603,7 +621,7 @@ fresh checkout runs with no setup.
 | Variable | Default | Purpose |
 |---|---|---|
 | `ENV` | `development` | Set to `production` to enable the boot guard and secure cookies |
-| `DATABASE_URL` | local stack (`…@127.0.0.1:54322/postgres`) | Postgres connection |
+| `DATABASE_URL` | local stack as `app_user` (`app_user:app_user@127.0.0.1:54322/postgres`) | Postgres connection, always as the app role (decision 022) |
 | `SECRET_KEY` | a known dev value | Signs the session cookie |
 | `SUPABASE_URL` | `http://127.0.0.1:54321` | Auth service base URL |
 | `SUPABASE_ANON_KEY` | local demo key | Public key for sign-in/sign-up |
@@ -614,7 +632,8 @@ fresh checkout runs with no setup.
 | `WEB_HOST` / `WEB_PORT` | `127.0.0.1` / `5000` | Dev server binding |
 | `WEB_CONCURRENCY` | `2` | Gunicorn workers |
 | `PORT` | `8000` | Gunicorn bind port (Render injects this) |
-| `ROSTER_TEST_DSN` | local stack | Database the test suite uses |
+| `ROSTER_TEST_DSN` | local stack as `app_user` | Database the test suite uses, as the app role |
+| `ROSTER_TEST_ADMIN_DSN` | local stack as `postgres` | The suite's admin role: truncation between tests, `auth.users` rows |
 
 **With `ENV=production`, the app refuses to boot** unless `SECRET_KEY`,
 `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, and

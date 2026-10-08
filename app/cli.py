@@ -20,10 +20,13 @@ Commands::
 
 A facility is referred to by name. The database is Postgres (build-plan P2):
 ``--db`` takes a connection URL, defaulting to ``$DATABASE_URL`` and then to the
-local Supabase stack. Until P3 wires real logins, all data belongs to the fixed
-dev owner (``store.DEV_OWNER_ID``) — create it once with ``init-dev-owner``.
-Pass ``--owner UUID`` to act as a different account (e.g. a real signed-up
-user, for admin or test seeding).
+local Supabase stack. The CLI has no login of its own: it acts as the fixed
+dev owner (``store.DEV_OWNER_ID``) — create it once with ``init-dev-owner`` —
+or as whatever ``--owner UUID`` names (e.g. a real signed-up user, for admin
+or test seeding). The connection is scoped to that owner, so the database's
+Row-Level Security shows the CLI her rows and nobody else's (decision 022).
+``init-dev-owner`` alone defaults to the local stack's admin connection: it
+writes ``auth.users``, Supabase's table, which the application role may not.
 
 Exit codes: 0 success; 1 the week is infeasible (a valid answer, no roster
 produced); 2 a usage/data error the user can fix; 3 the solver timed out (the
@@ -67,7 +70,7 @@ def main(argv: list[str] | None = None) -> int:
     """Parse arguments, run one command, and return a process exit code."""
     args = _build_parser().parse_args(argv)
     try:
-        conn = store.connect(args.db)
+        conn = store.connect(_dsn_for(args), owner=args.owner)
     except (psycopg.OperationalError, RuntimeError) as exc:
         # OperationalError: the server is unreachable / refused the connection.
         # RuntimeError: the database was never migrated (store._verify_schema).
@@ -99,6 +102,22 @@ def main(argv: list[str] | None = None) -> int:
         return _INTERNAL
     finally:
         conn.close()
+
+
+def _dsn_for(args: argparse.Namespace) -> str:
+    """The database URL a command runs against.
+
+    ``--db`` wins, then ``$DATABASE_URL``, then the local stack as the
+    application role. ``init-dev-owner`` is the one exception: it writes
+    ``auth.users``, which only the stack's admin role may, so with no ``--db``
+    it goes straight to :data:`store.LOCAL_ADMIN_DSN` — local scaffolding never
+    needs a production URL from the environment.
+    """
+    if args.db:
+        return str(args.db)
+    if args.command == "init-dev-owner":
+        return store.LOCAL_ADMIN_DSN
+    return os.environ.get("DATABASE_URL", store.LOCAL_DSN)
 
 
 def _dispatch(conn: store.Connection, args: argparse.Namespace) -> int:
@@ -145,9 +164,19 @@ def _cmd_init_dev_owner(conn: store.Connection) -> int:
     Local development only. Real users get a Supabase Auth account through the
     web sign-up; the CLI is a dev/admin tool with no login of its own, so it
     acts as one fixed owner id unless ``--owner`` names another. Idempotent —
-    safe to re-run against an already-seeded database.
+    safe to re-run against an already-seeded database. Runs on the stack's
+    admin connection by default (see :func:`_dsn_for`).
     """
-    store.ensure_dev_owner(conn)
+    try:
+        store.ensure_dev_owner(conn)
+    except psycopg.errors.InsufficientPrivilege:
+        print(
+            "Error: init-dev-owner writes auth.users, which the application role "
+            "may not; run it on the local stack's admin connection "
+            f"(--db {store.LOCAL_ADMIN_DSN}).",
+            file=sys.stderr,
+        )
+        return _USER_ERROR
     print(f"Dev owner {store.DEV_OWNER_ID} is ready.")
     return _OK
 
@@ -506,9 +535,10 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--db",
-        default=os.environ.get("DATABASE_URL", store.LOCAL_DSN),
-        help="Postgres connection URL (default: $DATABASE_URL, "
-        "else the local Supabase stack)",
+        default=None,
+        help="Postgres connection URL (default: $DATABASE_URL, else the local "
+        "Supabase stack as the app role; init-dev-owner defaults to its admin "
+        "connection)",
     )
     parser.add_argument(
         "--owner",

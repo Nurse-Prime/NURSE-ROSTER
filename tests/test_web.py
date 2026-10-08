@@ -35,7 +35,14 @@ from engine import (
     SolverTimedOut,
     SolveStats,
 )
-from tests.conftest import _TEAM, OWNER, _run, facility_path, unit_path
+from tests.conftest import (
+    _TEAM,
+    OWNER,
+    _run,
+    facility_path,
+    someone_elses_ward,
+    unit_path,
+)
 from web import auth, create_app, i18n, logging_config
 from web.views import (
     _last_off_chips,
@@ -58,7 +65,7 @@ def _save_extra_week(db: str, week: str) -> None:
     test_removing_a_nurse_leaves_past_rosters_intact in test_roster_store), so
     a minimal one-nurse grid is enough for list/delete flows.
     """
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.save_roster(
         conn,
         1,  # the seeded facility's department id (TRUNCATE ... RESTART IDENTITY)
@@ -286,7 +293,7 @@ def test_week_history_for_reads_the_prior_week(db: str) -> None:
     the derivation directly; the seam warning path itself is asserted against
     a real solved grid in tests/test_forced_pairs.py::test_seam_pair_is_warned_by_name.
     """
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     dept_id = _department_id(conn, "Aranos")
     department = store.load_department(conn, dept_id)
     sunday = datetime.date.fromisoformat(_SUNDAY)
@@ -367,7 +374,7 @@ def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
     so no nurse is judged overdue), and calibrated from the team's own
     observed rate once weeks accumulate.
     """
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     dept_id = _seed_cadence_facility(conn, weeks=0)
     department = store.load_department(conn, dept_id)
     first = datetime.date.fromisoformat(_SUNDAY)
@@ -411,7 +418,7 @@ def test_the_overdue_sunday_warning_reaches_the_sheet(
     3-week observed cadence (past the 1.5x margin), so the last week's sheet
     must name them.
     """
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     _seed_cadence_facility(conn, weeks=6)
     conn.close()
 
@@ -440,7 +447,7 @@ def _grid_week(
 
 def test_rotation_summary_empty_when_no_weeks_stored(db: str) -> None:
     """Cold start: nothing generated yet, nothing to summarize."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     dept_id = _seed_cadence_facility(conn, weeks=0)
     assert (
         service.rotation_summary_for(conn, store.load_department(conn, dept_id), None)
@@ -456,7 +463,7 @@ def test_rotation_summary_shows_raw_counts_when_on_track(db: str) -> None:
     Structural facts only: rendering them into a sentence is web.i18n's job
     (see tests/test_i18n.py), so the strings live and stay correct in both
     languages instead of only English."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     dept_id = _seed_cadence_facility(conn, weeks=1)
     latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
 
@@ -483,7 +490,7 @@ def test_rotation_summary_flags_sunday_overdue_with_no_claimed_cause(
     """B and C never take a full Sunday across 6 lopsided weeks — overdue past
     the 3-week observed cadence — but every one of those Sundays was engine-
     chosen rest (never her own request), so no cause is claimed."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     dept_id = _seed_cadence_facility(conn, weeks=6)
     last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
     latest = store.load_roster(conn, dept_id, last)
@@ -503,7 +510,7 @@ def test_rotation_summary_flags_sunday_overdue_with_self_requested_cause(
 ) -> None:
     """B is overdue on full Sundays, and 3 of her last 4 Sundays were her own
     D(r)/leave pin, not the roster's doing — the note must say so."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     first = datetime.date.fromisoformat(_SUNDAY)
     _facility_id, dept_id = store.save_combined_facility(
         conn, OWNER, "SelfCause", _CADENCE_TEAM
@@ -557,7 +564,7 @@ def test_rotation_summary_flags_weekend_off_overdue_not_teed_up(db: str) -> None
     (avg 1/week -> 3-week cadence for 3 floor nurses); B never rests a
     weekend day at all, including the latest week, so she's overdue and not
     mid-block."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     first = datetime.date.fromisoformat(_SUNDAY)
     _facility_id, dept_id = store.save_combined_facility(
         conn, OWNER, "WeekendOverdue", _CADENCE_TEAM
@@ -591,7 +598,7 @@ def test_rotation_summary_names_the_open_block_when_teed_up(db: str) -> None:
     """B never rests a weekend day for 4 weeks, then rests Fri+Sat in the
     latest week — overdue, but mid-block, so the wording names the open
     block instead of just the gap."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     first = datetime.date.fromisoformat(_SUNDAY)
     _facility_id, dept_id = store.save_combined_facility(
         conn, OWNER, "WeekendTeedUp", _CADENCE_TEAM
@@ -635,7 +642,7 @@ def test_rotation_summary_names_the_open_block_when_teed_up(db: str) -> None:
 def test_rotation_summary_excludes_the_srn(db: str) -> None:
     """The SRN's schedule is fixed (4-7, off weekends) and outside S16/S17 —
     she never appears in the rotation summary."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     team = _CADENCE_TEAM + [Nurse("Chief", Rank.SRN)]
     dept_id = _seed_cadence_facility_with_team(conn, weeks=1, team=team)
     latest = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY))
@@ -653,7 +660,7 @@ def test_team_page_shows_rotation_summary_for_overdue_nurse(
 ) -> None:
     """The Team page surfaces the same fairness facts as the roster-page
     warning, but in plain English with the raw counts alongside."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     _seed_cadence_facility(conn, weeks=6)
     conn.close()
 
@@ -672,7 +679,7 @@ def test_team_page_shows_rotation_summary_in_afrikaans(
     switching to Afrikaans must translate it too, not just the page chrome
     around it (the 2026-09-10 feature shipped this English-only; see
     tests/test_i18n.py for the rendering unit tests this gap prompted)."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     _seed_cadence_facility(conn, weeks=6)
     conn.close()
     client.set_cookie("lang", "af")
@@ -690,7 +697,7 @@ def test_team_page_has_no_rotation_summary_before_any_week_is_generated(
 ) -> None:
     """Cold start: a team with no stored weeks yet renders cleanly, with
     nothing to summarize — no crash, no fabricated badge."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.save_combined_facility(conn, OWNER, "NoWeeksYet", _CADENCE_TEAM)
     conn.close()
 
@@ -910,7 +917,7 @@ def _post_team(client: FlaskClient, base: str, team: list[tuple[str, str]]) -> N
 
 def _saved_weeks(client: FlaskClient) -> list[str]:
     """The seeded facility's stored weeks, newest first, as ISO dates."""
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     weeks = store.list_roster_weeks(conn, _department_id(conn, "Aranos"))
     conn.close()
     return [week.isoformat() for week in weeks]
@@ -1286,7 +1293,7 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     assert "EN1" in review_body
     assert "Late RN" in review_body
 
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     department_id = _department_id(conn, "Aranos")
     before_names = {n.name for n in store.load_department(conn, department_id).nurses}
     conn.close()
@@ -1302,7 +1309,7 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     assert "Late RN" in saved_body
     assert "EN1" not in saved_body
 
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     department_id = _department_id(conn, "Aranos")
     current_names = {n.name for n in store.load_department(conn, department_id).nurses}
     historical_names = set(
@@ -1360,7 +1367,7 @@ def test_bulk_team_editor_can_replace_a_nurse_with_a_namesake_in_one_save(
         as_text=True
     )
 
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     members = [m for m in store.load_department(conn, 1).members if m.name == "EN1"]
     stored = store.load_roster(conn, 1, datetime.date.fromisoformat(_SUNDAY))
     rostered = store.names_ever_rostered(conn, 1)
@@ -1568,7 +1575,7 @@ def test_cross_origin_write_is_rejected(client: FlaskClient) -> None:
         headers={"Origin": "http://evil.example"},
     )
     assert resp.status_code == 403
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     with pytest.raises(KeyError):
         store.load_facility_by_name(conn, OWNER, "Evil")  # not created
 
@@ -1662,7 +1669,7 @@ def _seed_teamed_facility(dsn: str, name: str) -> int:
 
     Returns the department id (the roster unit) — carry-over lives there.
     """
-    conn = store.connect(dsn)
+    conn = store.connect(dsn, owner=OWNER)
     _facility_id, department_id = store.save_combined_facility(
         conn,
         OWNER,
@@ -1763,7 +1770,7 @@ def test_settings_toggle_flips_short_staffed(client: FlaskClient) -> None:
     assert i18n._CATALOG["short_staffed.state_on"]["en"] in body
     assert i18n._CATALOG["flash.short_staffed_on"]["en"] in body
 
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     assert store.load_facility_by_name(conn, OWNER, "Aranos").short_staffed is True
 
     resp2 = client.post(
@@ -1793,7 +1800,7 @@ def test_short_staffed_toggle_works_on_the_departmental_url(
         f"{unit_path(client, 'KH', 'ICU')}/settings"
     )
 
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     assert store.load_facility_by_name(conn, OWNER, "KH").short_staffed is True
 
 
@@ -1801,17 +1808,14 @@ def test_short_staffed_toggle_is_owner_scoped(client: FlaskClient) -> None:
     """POSTing the toggle for a facility owned by someone else 404s through the
     resolver — the same tenant-isolation pattern every other unit route relies
     on (security audit 2026-07-13), never a leaked or accidental write."""
-    conn = store.connect(client.application.config["DATABASE_URL"])
-    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
-    conn.execute(
-        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
-        (other,),
-    )
-    _facility_id, dept_id = store.save_combined_facility(conn, other, "Theirs", [])
+    other, dept_id = someone_elses_ward(client)
 
     resp = client.post(f"/d/{dept_id}/settings/short-staffed", data={"enabled": "1"})
     assert resp.status_code == 404
+    # Read it back as its real owner — the only connection RLS shows it to.
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=other)
     assert store.load_facility_by_name(conn, other, "Theirs").short_staffed is False
+    conn.close()
 
 
 def test_short_staffed_nudge_appears_only_for_teams_that_need_it(
@@ -1838,7 +1842,7 @@ def test_nudge_disappears_once_short_staffed_mode_is_already_on(
     it again is noise, not a subtle suggestion."""
     dsn = client.application.config["DATABASE_URL"]
     _seed_teamed_facility(dsn, "Fresh")
-    conn = store.connect(dsn)
+    conn = store.connect(dsn, owner=OWNER)
     facility = store.load_facility_by_name(conn, OWNER, "Fresh")
     store.set_short_staffed(conn, facility.id, True)
 
@@ -1871,7 +1875,7 @@ def _declare_short_staffed(db: str, facility: str) -> None:
     what the *refusal page* does once a facility has declared, and the toggle
     itself is covered by its own test.
     """
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     fac = store.load_facility_by_name(conn, OWNER, facility)
     store.set_short_staffed(conn, fac.id, True)
 
@@ -2007,12 +2011,7 @@ def test_export_downloads_only_the_owners_data(client: FlaskClient) -> None:
     The seeded ``client`` runs as the dev owner with one facility (Aranos) and a
     team; a second owner's facility must never appear in the download.
     """
-    conn = store.connect(client.application.config["DATABASE_URL"])
-    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
-    conn.execute(
-        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING", (other,)
-    )
-    store.save_combined_facility(conn, other, "Theirs", [])
+    someone_elses_ward(client)
 
     resp = client.get("/account/export")
     assert resp.status_code == 200
@@ -2048,7 +2047,7 @@ def test_delete_rejects_a_wrong_typed_email(client: FlaskClient) -> None:
     assert resp.status_code == 200  # the confirm page is re-shown, with an error
     assert "match" in resp.get_data(as_text=True).lower()
     # The owner's facility is untouched.
-    conn = store.connect(client.application.config["DATABASE_URL"])
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     assert [n for _i, n, _g in store.list_facilities(conn, OWNER)] == ["Aranos"]
 
 

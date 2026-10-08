@@ -322,7 +322,9 @@ def create_app(dsn: str | None = None) -> Flask:
 
         Registered after the CSRF guard, so the login/signup forms are still
         CSRF-protected. ``g.owner_id`` is the account every query is scoped to —
-        the app-level authorization control (RLS remains the backstop).
+        the app-level authorization control, and what :func:`web.db.get_connection`
+        scopes the request's database connection to, so Row-Level Security
+        enforces the same boundary beneath it (decision 022).
         """
         if app.config["LOGIN_DISABLED"]:  # tests only — never a real run
             g.owner_id = app.config["OWNER_ID"]

@@ -23,7 +23,7 @@ the in-repo development `SECRET_KEY` outright (it names what's wrong — see
 |---|---|---|
 | `ENV=production` | yes | Declares production. Render is detected even without it, but keep it set — it is how every other host is told. |
 | `SECRET_KEY` | yes | Signs the session cookie |
-| `DATABASE_URL` | yes | Supabase Postgres connection string |
+| `DATABASE_URL` | yes | Supabase Postgres, **session pooler** (port 5432), **as the app role**: `postgresql://app_user.<project ref>:<password>@aws-1-<region>.pooler.supabase.com:5432/postgres`. Never the `postgres` role — it bypasses Row-Level Security (decision 022; set-up below). |
 | `SUPABASE_URL` | yes | GoTrue base URL |
 | `SUPABASE_ANON_KEY` | yes | Public client key |
 | `SUPABASE_SERVICE_ROLE_KEY` | **yes (new)** | Admin key for in-app account deletion. Supabase → Settings → API → `service_role`. Secret; server-side only. |
@@ -34,19 +34,65 @@ the in-repo development `SECRET_KEY` outright (it names what's wrong — see
 
 Secrets live **only** in Render's secret store, never in the repo (`.env.example` documents each).
 
+## The app's database role (one-time; decision 022)
+
+The app connects as `app_user`, a role that cannot bypass Row-Level Security and gets its
+table access by membership of `authenticated`. The migration
+`20261008120000_app_user_role.sql` creates the role **without a password**; the password is
+set once, by hand, and never committed:
+
+1. Generate it on your Mac: `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+2. Supabase → SQL Editor: `alter role app_user with password '<generated>';`
+3. Prove RLS bites before switching. From the Mac, with the new URL (the current one with
+   `app_user` in place of `postgres` in the username, same project ref, and the new password):
+
+   ```bash
+   ./venv/bin/python -c "import psycopg; c = psycopg.connect('<new url>'); print(c.execute('select current_user, (select count(*) from facility)').fetchone())"
+   ```
+
+   It must print `app_user` and `0` even though facilities exist — an unscoped connection
+   sees nothing. Anything else: stop, the role is not set up as the migration intends.
+4. Render → Environment → `DATABASE_URL` = the new URL. Render redeploys on its own.
+5. Log in and open a facility.
+
+Rollback is the previous `DATABASE_URL`: the `postgres` role still works with this code.
+Rotating the password is steps 2 and 4 again.
+
 ## Deploy
 
-Auto-deploy on push to `main`. To ship:
+Auto-deploy on push to `main`: Render builds the moment `main` changes, so anything the new
+code needs in the database must already be there. To ship:
 
-1. Run the full test suite locally and confirm it passes (`colima start && supabase start`,
-   then `./venv/bin/python -m pytest -q`, ~40 min) — CI does not run yet (see above).
-   Then merge the PR to `main`.
-2. **If the change includes a new DB migration** in `supabase/migrations/`, apply it to the
-   hosted database **before** the app code that needs it goes live:
-   `supabase db push` (the CLI is linked + logged in).
+1. CI must be green on the PR — lint, application tests, engine tests. Never merge with a
+   cancelled run.
+2. **If the change includes a new DB migration** in `supabase/migrations/`, push it to the
+   hosted database **from the PR branch, before merging**:
+
+   ```bash
+   git checkout <the PR branch> && git pull
+   supabase db push --dry-run     # must list exactly the new file(s), nothing else
+   supabase db push
+   ```
+
+   The CLI on your Mac is linked to the project and logged in. The free plan has no GitHub
+   integration, so this push is the only way a migration reaches production. Merging first
+   deploys code against the old schema: on 2026-10-07 the nurse-identity migration was merged
+   without this push and every signed-in page failed until it was pushed the next day. A
+   migration that *drops* something the running code still reads costs a short outage either
+   way — push, then merge straight away.
    Gotcha: changing the Render **Start Command** redeploys *current* `main` immediately —
    merge the code first, then touch settings.
-3. Watch Render → Events for a green deploy. Free tier cold-starts (~50s) after inactivity — expected, not a bug.
+3. Merge the PR. Watch Render → Events for a green deploy. Free tier cold-starts (~50s) after
+   inactivity — expected, not a bug.
+
+If `supabase db push` refuses with **"Remote migration versions not found in local migrations
+directory"**, the hosted history table names a version the repo does not have — a file that
+was renamed after it was pushed. Repair the bookkeeping, never the schema:
+`supabase migration repair --status reverted <remote version>` for the orphan entry,
+`supabase migration repair --status applied <local version>` for the file in git that made the
+same change (check with the SQL editor that its columns exist first), then
+`supabase db push --dry-run` must list only what is genuinely new. Done once, 2026-10-08, for
+the short-staffed migration.
 
 ## Roll back a bad release
 
@@ -74,11 +120,18 @@ forward-only and have no down file, so the backup is the rollback. Before mergin
    and applies the new file as one transaction (the way Supabase does). It must pass —
    it is what caught the 2026-10-07 file failing only on a database *with* rows.
 2. **Take a snapshot you can restore.** Supabase → Database → Backups: note the time of
-   the latest backup (or trigger one / take a PITR point on a plan that has it). If the
-   project has no backup on its plan, run `pg_dump` against `DATABASE_URL` from a
-   machine with the Supabase CLI and keep the file until the migration has been
-   verified. Write the backup time in the PR before merging.
-3. **Merge; the migration applies** (`supabase db push`, as in *Deploy*).
+   the latest backup (or trigger one / take a PITR point on a plan that has it). On the
+   free plan, dump from the Mac (Colima running) and keep the files **outside the repo**
+   until the migration has been verified:
+
+   ```bash
+   supabase db dump --data-only -f ~/Desktop/nurse-roster-<date>-data.sql
+   supabase db dump -f ~/Desktop/nurse-roster-<date>-schema.sql
+   ```
+
+   Write the backup time in the PR before merging.
+3. **Push the migration from the PR branch, then merge** (*Deploy*, step 2). Render deploys
+   the code the moment `main` changes, so the schema must be there first.
 4. **Verify the counts right away**, from the SQL editor:
 
    ```sql
@@ -97,6 +150,13 @@ forward-only and have no down file, so the backup is the rollback. Before mergin
 ## Common breakages
 
 - **`ENV=production` boot failure naming a variable** → that secret is missing in Render. Set it.
+- **Every signed-in page says "something went wrong", public pages fine, right after a deploy**
+  → the code is ahead of the schema: a migration was merged but never pushed. From `main`:
+  `supabase db push` (*Deploy*, step 2). Happened 2026-10-07.
+- **Signed-in pages list no facilities, or a write fails with "violates row-level security
+  policy"** → the request's connection is not scoped to its owner. Every connection must go
+  through `store.connect(dsn, owner=...)` — the web layer does this in `web/db.py` (decision
+  022). An unscoped connection sees nothing by design.
 - **Generate returns a 500 but the roster is saved on reload** → the gunicorn worker timeout
   collided with the solver. Fixed by `gunicorn.conf.py` (120s). Confirm the Start Command uses `-c gunicorn.conf.py`.
 - **Login/confirmation/reset emails point at the wrong host** → set Supabase Auth **Site URL**

@@ -145,6 +145,9 @@ the remaining discipline:
   P2 store API); RLS stays enabled for any non-app access path. The gold-plated
   alternative (per-request authenticated role carrying the user's JWT) was offered and
   declined as more moving parts than a solo-maintained server-rendered app needs.
+  *Amended 2026-10-08 (architecture fix 6, decision 022):* the backstop now runs. The app
+  connects as `app_user`, a role RLS applies to, and each request's connection is scoped
+  to the signed-in owner; app-level scoping stays the working control.
 - **`web/auth.py`** is a thin client over four GoTrue REST endpoints (sign-up, password
   sign-in, refresh, sign-out) via httpx — Supabase does all password handling; we never
   see a hash ("no DIY auth", checklist §5). Upstream errors map to `error.auth.*` i18n

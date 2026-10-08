@@ -73,8 +73,8 @@ def _drop_scratch(dsn: str) -> None:
     admin.close()
 
 
-def test_backfill_transforms_legacy_rows(dsn: str) -> None:
-    conn = _scratch(dsn)
+def test_backfill_transforms_legacy_rows(admin_dsn: str) -> None:
+    conn = _scratch(admin_dsn)
     try:
         for migration in _PRE_HIERARCHY:
             _apply(conn, migration)
@@ -179,10 +179,10 @@ def test_backfill_transforms_legacy_rows(dsn: str) -> None:
         assert after_cell == before_cell
     finally:
         conn.close()
-        _drop_scratch(dsn)
+        _drop_scratch(admin_dsn)
 
 
-def test_identity_migration_keys_stored_weeks_by_nurse_row(dsn: str) -> None:
+def test_identity_migration_keys_stored_weeks_by_nurse_row(admin_dsn: str) -> None:
     """The 2026-10-07 migration on name-keyed data (fix 4, decision 020).
 
     A ward of two: 'A. Martin' still on the team, 'B. Naris' removed before
@@ -190,7 +190,7 @@ def test_identity_migration_keys_stored_weeks_by_nurse_row(dsn: str) -> None:
     stored week). Both must come out keyed by a nurse row — Martin by her
     existing one, Naris by a reconstructed inactive row with unknown rank.
     """
-    conn = _scratch(dsn)
+    conn = _scratch(admin_dsn)
     try:
         for migration in _PRE_IDENTITY:
             _apply(conn, migration)
@@ -286,7 +286,7 @@ def test_identity_migration_keys_stored_weeks_by_nurse_row(dsn: str) -> None:
             assert _one(conn, f"SELECT count(*) FROM {table}") == 0  # noqa: S608
     finally:
         conn.close()
-        _drop_scratch(dsn)
+        _drop_scratch(admin_dsn)
 
 
 def _one(conn: psycopg.Connection, query: str) -> int:

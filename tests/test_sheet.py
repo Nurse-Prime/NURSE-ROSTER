@@ -8,21 +8,20 @@ create their own facility alongside it.
 
 import datetime
 import re
-import uuid
 
 import pytest
 from flask.testing import FlaskClient
 
 from app import service, store
 from engine import Nurse, Rank, RosterOutput, ShiftState
-from tests.conftest import OWNER, facility_path, unit_path
+from tests.conftest import OWNER, facility_path, someone_elses_ward, unit_path
 
 _SUNDAY2 = "2026-06-07"  # the Sunday after the seeded week
 
 
 def _cold_facility(db: str, name: str = "Gobabis") -> int:
     """A second facility with no team and no roster; returns its department id."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     _, department_id = store.save_combined_facility(conn, OWNER, name, [])
     conn.close()
     return department_id
@@ -62,7 +61,7 @@ def test_posting_the_whole_team_saves_every_nurse_in_one_go(
     )
 
     assert response.status_code == 200
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     names = [n.name for n in store.load_department(conn, dept_id).nurses]
     conn.close()
     assert names == ["A. Eiman", "C. Saul"]
@@ -81,7 +80,7 @@ def test_a_line_with_a_name_but_no_rank_is_reshown_not_dropped(
 
     body = response.get_data(as_text=True)
     assert "A. Eiman" in body  # her typing survived
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert store.load_department(conn, dept_id).nurses == []  # nothing saved
     conn.close()
 
@@ -109,7 +108,7 @@ def test_a_duplicate_name_is_reported_and_nothing_is_saved(
     body = response.get_data(as_text=True)
     assert "A. Eiman" in body  # the collision is named
     assert "C. Saul" in body  # and the line that was fine is still typed in
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     names = [n.name for n in store.load_department(conn, dept_id).nurses]
     conn.close()
     assert names == ["A. Eiman"]  # C. Saul rolled back with the failure
@@ -121,7 +120,7 @@ def test_a_duplicate_name_is_reported_and_nothing_is_saved(
 
 
 def _save_team(db: str, dept_id: int, *nurses: tuple[str, Rank]) -> None:
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.add_nurses(conn, dept_id, [Nurse(name=n, rank=r) for n, r in nurses])
     conn.close()
 
@@ -151,7 +150,7 @@ def test_a_tapped_chip_stores_the_documented_streak(
         follow_redirects=True,
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, dept_id)["A. Eiman"] == 3
     conn.close()
 
@@ -166,7 +165,7 @@ def test_a_late_carry_over_post_cannot_overwrite_derived_history(
     client: FlaskClient, db: str
 ) -> None:
     """Once a week is stored the streak is derived; a stale POST must not win."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     before = store.load_carry_over_streaks(conn, 1)
     conn.close()
 
@@ -176,7 +175,7 @@ def test_a_late_carry_over_post_cannot_overwrite_derived_history(
         follow_redirects=True,
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, 1) == before
     conn.close()
 
@@ -347,7 +346,7 @@ def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -
         },
         follow_redirects=True,
     )
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert len(store.load_department(conn, dept_id).nurses) == len(team)
     conn.close()
 
@@ -357,7 +356,7 @@ def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -
         data={f"last_off:{name}": "2" for name, _ in team},
         follow_redirects=True,
     )
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, dept_id)["RN1"] == 2
     conn.close()
 
@@ -410,7 +409,7 @@ def test_a_declared_facility_is_never_told_it_is_too_thin(
 ) -> None:
     """The whole point of the declaration is that a 1-RN + 3-EN ward may try
     (spec H4's declared-facility exemption) — the bar must not withhold it."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     facility_id, dept_id = store.save_combined_facility(conn, OWNER, "Bethanie", [])
     store.set_short_staffed(conn, facility_id, True)
     conn.close()
@@ -467,7 +466,7 @@ def test_the_name_keyed_urls_of_earlier_releases_redirect(
         assert response.status_code == 301, old
         assert response.headers["Location"].endswith("/d/1/sheet"), old
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     facility_id = store.save_facility(conn, OWNER, "KH", kind="departmental")
     icu = store.save_department(conn, facility_id, "ICU", [])
     conn.close()
@@ -478,7 +477,7 @@ def test_the_name_keyed_urls_of_earlier_releases_redirect(
     assert ward.status_code == 301
     assert ward.headers["Location"].endswith(f"/d/{icu}/sheet")
 
-    _someone_elses_ward(db)
+    someone_elses_ward(db)
     assert client.get("/facility/Theirs").status_code == 404
     assert client.get("/facility/Nope/team").status_code == 404
 
@@ -547,7 +546,7 @@ def test_a_departed_nurse_keeps_her_row_on_the_stored_week(
 ) -> None:
     """Roster rows are snapshots: the week RN1 worked is a record, shown with
     her row after the current ranks even once she has left the team."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.remove_nurse(conn, 1, "RN1")
     conn.close()
 
@@ -566,7 +565,7 @@ def test_a_namesake_does_not_claim_a_departed_nurses_stored_week(
     """RN1 leaves and a new RN1 joins: the stored week is still the old RN1's
     record, so her row stays in the label-less departed band rather than
     moving under the newcomer's rank (decision 020)."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.remove_nurse(conn, 1, "RN1")
     store.add_nurse(conn, 1, Nurse("RN1", Rank.RN))
     conn.close()
@@ -597,7 +596,7 @@ def test_each_nurse_has_a_row_select_and_the_marks_offer_requested_off(
 
 
 def _saved_weeks(db: str, dept_id: int = 1) -> list[str]:
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     weeks = store.list_roster_weeks(conn, dept_id)
     conn.close()
     return [week.isoformat() for week in weeks]
@@ -725,7 +724,7 @@ def test_longer_ago_clamps_to_the_legal_maximum(client: FlaskClient, db: str) ->
         data={"last_off:A. Eiman": "7", "last_off:C. Saul": "4"},
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, dept_id) == {"A. Eiman": 6, "C. Saul": 4}
     conn.close()
 
@@ -737,7 +736,7 @@ def test_an_untouched_card_never_overwrites_a_stored_answer(
     silently zeroes another's stored streak."""
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.set_carry_over_streaks(conn, dept_id, {"C. Saul": 5})
     conn.close()
 
@@ -745,7 +744,7 @@ def test_an_untouched_card_never_overwrites_a_stored_answer(
         f"{unit_path(db, 'Gobabis')}/sheet/carry-over", data={"last_off:A. Eiman": "3"}
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     stored = store.load_carry_over_streaks(conn, dept_id)
     conn.close()
     assert stored["A. Eiman"] == 3
@@ -757,35 +756,23 @@ def test_an_untouched_card_never_overwrites_a_stored_answer(
 # ---------------------------------------------------------------------------
 
 
-def _someone_elses_ward(db: str) -> tuple[uuid.UUID, int]:
-    """A facility belonging to a different account, for cross-tenant probes."""
-    conn = store.connect(db)
-    other = uuid.UUID("00000000-0000-0000-0000-000000000002")
-    conn.execute(
-        "INSERT INTO auth.users (id) VALUES (%s) ON CONFLICT (id) DO NOTHING",
-        (other,),
-    )
-    _, dept_id = store.save_combined_facility(conn, other, "Theirs", [])
-    conn.close()
-    return other, dept_id
-
-
 def test_the_sheet_never_renders_another_owners_ward(
     client: FlaskClient, db: str
 ) -> None:
-    _, dept_id = _someone_elses_ward(db)
+    _, dept_id = someone_elses_ward(db)
     assert client.get(f"/d/{dept_id}/sheet").status_code == 404
 
 
 def test_a_cross_tenant_team_post_writes_nothing(client: FlaskClient, db: str) -> None:
-    _, dept_id = _someone_elses_ward(db)
+    other, dept_id = someone_elses_ward(db)
 
     response = client.post(
         f"/d/{dept_id}/sheet", data={"name-0": "Intruder", "rank-0": "RN"}
     )
 
     assert response.status_code == 404
-    conn = store.connect(db)
+    # Read it back as its real owner — the only connection RLS shows it to.
+    conn = store.connect(db, owner=other)
     assert store.load_department(conn, dept_id).nurses == []
     conn.close()
 
@@ -793,17 +780,14 @@ def test_a_cross_tenant_team_post_writes_nothing(client: FlaskClient, db: str) -
 def test_a_cross_tenant_carry_over_post_writes_nothing(
     client: FlaskClient, db: str
 ) -> None:
-    other, dept_id = _someone_elses_ward(db)
-    conn = store.connect(db)
-    store.add_nurses(conn, dept_id, [Nurse(name="Their RN", rank=Rank.RN)])
-    conn.close()
+    other, dept_id = someone_elses_ward(db, team=[Nurse(name="Their RN", rank=Rank.RN)])
 
     response = client.post(
         f"/d/{dept_id}/sheet/carry-over", data={"last_off:Their RN": "5"}
     )
 
     assert response.status_code == 404
-    conn = store.connect(db)
+    conn = store.connect(db, owner=other)
     assert not store.load_carry_over_streaks(conn, dept_id).get("Their RN")
     conn.close()
 
@@ -811,12 +795,12 @@ def test_a_cross_tenant_carry_over_post_writes_nothing(
 def test_a_cross_tenant_generate_post_solves_nothing(
     client: FlaskClient, db: str
 ) -> None:
-    _, dept_id = _someone_elses_ward(db)
+    other, dept_id = someone_elses_ward(db)
 
     response = client.post(f"/d/{dept_id}/sheet/generate", data={"week": _SUNDAY2})
 
     assert response.status_code == 404
-    conn = store.connect(db)
+    conn = store.connect(db, owner=other)
     assert store.list_roster_weeks(conn, dept_id) == []
     conn.close()
 
@@ -853,7 +837,7 @@ def test_marks_ride_a_second_no_js_submit_into_the_engine(
         follow_redirects=True,
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     stored = store.load_roster(conn, dept_id, datetime.date.fromisoformat(_SUNDAY2))
     conn.close()
     assert stored.grid["RN1"][0] is ShiftState.LEAVE  # Sunday is her leave day
@@ -868,7 +852,7 @@ def test_a_nurse_added_after_the_first_week_is_still_asked(
     client: FlaskClient, db: str
 ) -> None:
     """The seeded Aranos ward already has a week; a transfer-in has no history."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     conn.close()
 
@@ -881,7 +865,7 @@ def test_a_nurse_added_after_the_first_week_is_still_asked(
 def test_the_joiners_answer_is_stored_on_a_ward_that_has_weeks(
     client: FlaskClient, db: str
 ) -> None:
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     conn.close()
 
@@ -891,7 +875,7 @@ def test_the_joiners_answer_is_stored_on_a_ward_that_has_weeks(
         follow_redirects=True,
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, 1)["Late Joiner"] == 4
     conn.close()
 
@@ -900,7 +884,7 @@ def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
     client: FlaskClient, db: str
 ) -> None:
     """Derived history is the tool's own record — a hand answer never wins."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     before = store.load_carry_over_streaks(conn, 1)["RN1"]
     conn.close()
@@ -911,7 +895,7 @@ def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
         follow_redirects=True,
     )
 
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     after = store.load_carry_over_streaks(conn, 1)
     conn.close()
     assert after["RN1"] == before  # untouched
@@ -923,7 +907,7 @@ def test_an_unanswered_joiner_is_named_in_the_warnings(
 ) -> None:
     """The 'assumed fresh' warning must reach warm wards too — before this it
     only ever rendered at cold start, so a skipped joiner was silent."""
-    conn = store.connect(db)
+    conn = store.connect(db, owner=OWNER)
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     conn.close()
 
