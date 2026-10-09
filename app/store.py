@@ -1191,9 +1191,9 @@ def load_recent_rosters_before(
         "ORDER BY week_start DESC LIMIT %s",
         (department_id, week_start, limit),
     ).fetchall()
-    return [
-        _build_stored_roster(conn, _as_int(row[0]), _as_date(row[1])) for row in rows
-    ]
+    return _build_stored_rosters(
+        conn, [(_as_int(row[0]), _as_date(row[1])) for row in rows]
+    )
 
 
 def list_roster_weeks(conn: Connection, department_id: int) -> list[datetime.date]:
@@ -1354,39 +1354,67 @@ def _load_nurses(conn: Connection, department_id: int) -> list[Nurse]:
 def _build_stored_roster(
     conn: Connection, roster_id: int, week_start: datetime.date
 ) -> StoredRoster:
-    """Reassemble a StoredRoster from its summary and cell rows.
+    """Reassemble one StoredRoster from its summary and cell rows."""
+    return _build_stored_rosters(conn, [(roster_id, week_start)])[0]
 
-    Names come from the nurse rows the week references, so a renamed nurse
-    reads back under her current name in every week she appears in.
+
+def _build_stored_rosters(
+    conn: Connection, weeks: list[tuple[int, datetime.date]]
+) -> list[StoredRoster]:
+    """Reassemble several stored weeks, in the order given, in two queries.
+
+    The summaries of every week come in one query and the cells in another
+    (``roster_id = ANY(...)``), so reading a 26-week history costs the same
+    two round trips as reading one week, not two per week. Names come from
+    the nurse rows the weeks reference, so a renamed nurse reads back under
+    her current name in every week she appears in.
     """
-    summary = conn.execute(
-        "SELECT n.name, n.id, rn.weekly_hours, rn.ending_streak "
+    if not weeks:
+        return []
+    ids = [roster_id for roster_id, _week in weeks]
+    summaries: dict[int, list[tuple[Any, ...]]] = {}
+    for r in conn.execute(
+        "SELECT rn.roster_id, n.name, n.id, rn.weekly_hours, rn.ending_streak "
         "FROM roster_nurse rn JOIN nurse n ON n.id = rn.nurse_id "
-        "WHERE rn.roster_id = %s ORDER BY n.name, n.id",
-        (roster_id,),
-    ).fetchall()
-    nurse_ids = {_as_str(r[0]): _as_int(r[1]) for r in summary}
-    weekly_hours = {_as_str(r[0]): _as_int(r[2]) for r in summary}
-    ending_streak = {_as_str(r[0]): _as_int(r[3]) for r in summary}
-
+        "WHERE rn.roster_id = ANY(%s) ORDER BY rn.roster_id, n.name, n.id",
+        (ids,),
+    ).fetchall():
+        summaries.setdefault(_as_int(r[0]), []).append(r[1:])
     # ORDER BY (name, day) means each nurse's cells arrive in Sun..Sat order,
     # so appending rebuilds the 7-element grid list without per-cell sorting.
-    cells = conn.execute(
-        "SELECT n.name, rc.day_index, rc.shift "
+    cells: dict[int, list[tuple[Any, ...]]] = {}
+    for r in conn.execute(
+        "SELECT rc.roster_id, n.name, rc.day_index, rc.shift "
         "FROM roster_cell rc JOIN nurse n ON n.id = rc.nurse_id "
-        "WHERE rc.roster_id = %s ORDER BY n.name, n.id, rc.day_index",
-        (roster_id,),
-    ).fetchall()
+        "WHERE rc.roster_id = ANY(%s) "
+        "ORDER BY rc.roster_id, n.name, n.id, rc.day_index",
+        (ids,),
+    ).fetchall():
+        cells.setdefault(_as_int(r[0]), []).append(r[1:])
+    return [
+        _assemble_stored_roster(
+            week_start, summaries.get(roster_id, []), cells.get(roster_id, [])
+        )
+        for roster_id, week_start in weeks
+    ]
+
+
+def _assemble_stored_roster(
+    week_start: datetime.date,
+    summary: list[tuple[Any, ...]],
+    cells: list[tuple[Any, ...]],
+) -> StoredRoster:
+    """One week from its ``(name, id, hours, streak)`` summary rows and its
+    ``(name, day, shift)`` cell rows."""
     grid: dict[str, list[ShiftState]] = {}
     for r in cells:
         grid.setdefault(_as_str(r[0]), []).append(ShiftState(_as_str(r[2])))
-
     return StoredRoster(
         week_start=week_start,
         grid=grid,
-        weekly_hours=weekly_hours,
-        ending_streak=ending_streak,
-        nurse_ids=nurse_ids,
+        weekly_hours={_as_str(r[0]): _as_int(r[2]) for r in summary},
+        ending_streak={_as_str(r[0]): _as_int(r[3]) for r in summary},
+        nurse_ids={_as_str(r[0]): _as_int(r[1]) for r in summary},
     )
 
 

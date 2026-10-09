@@ -742,7 +742,8 @@ def _sheet_context(
     )
 
     answered = store.load_carry_over_streaks(conn, fac.id) if fac.nurses else {}
-    unanswered = _nurses_without_history(conn, fac, answered)
+    rostered = store.names_ever_rostered(conn, fac.id) if fac.nurses else set()
+    unanswered = _nurses_without_history(fac, answered, rostered)
     seam = _seam_saturday(datetime.date.today())
 
     return {
@@ -866,7 +867,7 @@ def _more_nurses_needed(fac: ResolvedUnit) -> int:
 
 
 def _nurses_without_history(
-    conn: store.Connection, fac: ResolvedUnit, answered: dict[str, int]
+    fac: ResolvedUnit, answered: dict[str, int], rostered: set[str]
 ) -> list[Nurse]:
     """Nurses with neither a stored streak nor an appearance in any stored week.
 
@@ -876,9 +877,6 @@ def _nurses_without_history(
     2026-08-20). At cold start nothing is rostered, so this is simply everyone
     unanswered, identical to the behaviour before the ruling.
     """
-    if not fac.nurses:
-        return []
-    rostered = store.names_ever_rostered(conn, fac.id)
     return [
         n for n in fac.nurses if not answered.get(n.name) and n.name not in rostered
     ]

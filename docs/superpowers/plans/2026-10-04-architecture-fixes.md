@@ -395,6 +395,15 @@ back-to-back requests open a second connection); proven by
 sheet view with 26 stored weeks and asserts a ceiling (about 12, down from about
 70).
 
+**Built 2026-10-09.** One assembly path (`_build_stored_rosters`) serves the
+single-week loaders and the history loader alike. Measured at the driver, a
+sheet view of a stored week with a 26-week history runs 20 statements, down
+from about 70: the plan's "about 12" did not count the store's existence
+guards (one per `load_carry_over_streaks` / `names_ever_rostered` call, each
+read twice: once by the sheet, once by the service's history loader) or the
+pool's per-request plumbing (liveness check, owner scope, reset). The test's
+ceiling is 24; a per-week read would add 26 and fail it at once.
+
 ### 7c: background solve, only on a trigger
 
 Not built now. Revisit when any of these is measured: p95 generate latency above

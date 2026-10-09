@@ -916,3 +916,51 @@ def test_an_unanswered_joiner_is_named_in_the_warnings(
     warning = body.split("assumed to start fresh")[0][-200:]
     assert "Late Joiner" in warning
     assert "RN1" not in warning  # she has real history; nothing is assumed
+
+
+# ---------------------------------------------------------------------------
+# A long history does not make the sheet slower to read (fix 7b)
+# ---------------------------------------------------------------------------
+
+# What one sheet view of a stored week runs today, counted at the driver:
+# resolving the unit (3), the week itself (3), the carry-over answers and the
+# ever-rostered names for the cards (2 + 2), the week's history for its
+# warnings (3 for the 26-week lookback, plus 2 + 2 for the same two facts
+# read by the service's own loader), and the pool's per-request plumbing
+# (liveness check, owner scope, reset: 3). 20 in all; the ceiling leaves a
+# little room, and a per-week read would add 26 and fail it at once.
+_SHEET_QUERY_CEILING = 24
+
+
+def test_the_sheet_reads_a_26_week_history_in_a_bounded_number_of_queries(
+    client: FlaskClient, db: str, query_log: list[str]
+) -> None:
+    """Viewing a stored week re-derives its warnings from the 26 weeks before
+    it (S17's lookback). Before fix 7b that cost two queries per stored week,
+    about 70 for the page; now the history is three queries whatever its
+    length, so the page's cost no longer grows with the ward's age."""
+    conn = store.connect(db, owner=OWNER)
+    try:
+        seed = store.load_roster(conn, 1, datetime.date.fromisoformat(_SUNDAY))
+        weeks = [seed.week_start + datetime.timedelta(days=7 * i) for i in range(1, 27)]
+        for week in weeks:
+            store.save_roster(
+                conn,
+                1,
+                RosterOutput(
+                    week_start=week,
+                    grid=seed.grid,
+                    weekly_hours=seed.weekly_hours,
+                    ending_streak=seed.ending_streak,
+                    coverage=[],
+                    warnings=[],
+                ),
+            )
+    finally:
+        conn.close()
+
+    query_log.clear()
+    page = client.get(f"/d/1/sheet?week={weeks[-1].isoformat()}")
+
+    assert page.status_code == 200
+    assert len(query_log) <= _SHEET_QUERY_CEILING, "\n".join(query_log)
