@@ -2,7 +2,7 @@ ortools==9.15.6755
 flask==3.1.3
 psycopg[binary,pool]==3.3.6
 httpx==0.28.1
-python-dotenv==1.2.3
+python-dotenv==1.2.4
 gunicorn==26.2.0
 # Optional, production-only error tracking (P6, §8). Inert unless SENTRY_DSN is
 # set; the import in web/observability.py is lazy so local runs and CI don't need
