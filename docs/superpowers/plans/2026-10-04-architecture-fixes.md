@@ -448,6 +448,16 @@ function, class and module, including one-line helpers, and that floor is
 most of the gap; reaching 20% means relaxing 003, which is the user's call
 before the `app/` and `web/` PRs.
 
+**App layer built 2026-10-10.** The user kept decision 003 as is. The guard
+now scans `app/` too. Dated citations in `app/`: 19 to 0; prose share 40% to
+36%, the same token-stream proof as the engine layer. The one example in
+`app/cli.py` that quoted a valid date beside the invalid one was reworded to
+describe the message instead of showing it, since a valid date in prose is
+exactly what the guard forbids. Rulings cited route to decisions 008 (the
+joiner), 010 (the Team-page summary), 016 (the injected solver), 020, 026
+and 027; two stale narratives (the CLI owner "until P3 logins", the
+carry-over "read only for the first week") now state what the code does.
+
 **Estimate:** 3 sessions, 3 to 4 PRs. **Risk:** none to behaviour; review-heavy.
 
 ---
