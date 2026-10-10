@@ -474,8 +474,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Start typing and pick yours from the list, or enter your own name.",
         "af": "Begin tik en kies joune uit die lys, of voer jou eie naam in.",
     },
-    # --- Phase 2: combined vs departmental facility type. All Afrikaans below
-    # are first drafts awaiting Primus's review (departments spec, 2026-07-09). ---
+    # --- combined vs departmental facility type. All Afrikaans below are
+    # first drafts awaiting Primus's review. ---
     "new_facility.kind.legend": {
         "en": "How is this facility rostered?",
         "af": "Hoe word hierdie fasiliteit geskeduleer?",
@@ -732,9 +732,9 @@ _CATALOG: dict[str, dict[str, str]] = {
     "team_edit.save": {"en": "Save team changes", "af": "Stoor spanveranderinge"},
     # --- generate flow ---
     "generate.title": {"en": "Generate roster", "af": "Skep rooster"},
-    # v1 scope, said plainly: the first external user (2026-07-13) marked up her
-    # NIGHT team's week and found the capacity banner baffling — nothing on the
-    # page said the tool builds the 07:00–19:00 day roster. Night duty is v2.
+    # v1 scope, said plainly: nothing else on the page says the tool builds the
+    # 07:00–19:00 day roster, and an in-charge marking up a night team's week
+    # found the capacity banner baffling without it. Night duty is v2.
     "generate.day_scope": {
         "en": (
             "This builds the day roster — shifts between 07:00 and 19:00. "
@@ -778,8 +778,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- settings ---
     "settings.title": {"en": "Settings", "af": "Instellings"},
-    # The team-facts card (design §6, 2026-07-14 standard-week ruling): read-only
-    # since the coverage target was removed and the floor became fixed law.
+    # The team-facts card: read-only, since the floor is fixed law and there is
+    # no coverage target (decision 026).
     "settings.team_fact": {
         "en": (
             "Your team of {n} nurses ({rn} RNs) staffs about {s} per shift on "
@@ -792,7 +792,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "verpleegsters, insluitend minstens 2 GVs."
         ),
     },
-    # --- short-staffed mode (rulings D2/D3, 2026-07-18): a standing settings-page
+    # --- short-staffed mode (decision 027): a standing settings-page
     # declaration, never a default and never a per-week button.
     "short_staffed.title": {
         "en": "Short-staffed mode",
@@ -1071,7 +1071,7 @@ _CATALOG: dict[str, dict[str, str]] = {
             "afdag, of eskaleer om personeel te leen."
         ),
     },
-    # --- the sheet: the off-duty register as the interface (design 2026-08-20) ---
+    # --- the sheet: the off-duty register as the interface (decision 005) ---
     "sheet.title": {"en": "Off Duty Register", "af": "Afdiensregister"},  # review
     "sheet.institution": {"en": "Institution", "af": "Instelling"},  # review
     "sheet.branch": {"en": "Branch", "af": "Tak"},  # review
@@ -1685,9 +1685,7 @@ def infeasible_reason(result: "InfeasibleResult", lang: str) -> str:
 
 @dataclass(frozen=True)
 class RotationSummaryText:
-    """The Team page's per-nurse rotation-fairness sentences, in one reader's
-    language — the rendering of ``app.service.NurseRotationSummary``'s
-    structural facts (see :func:`rotation_summary_text`)."""
+    """The Team page's per-nurse rotation sentences in one reader's language."""
 
     sunday_line: str
     sunday_note: str | None
@@ -1698,15 +1696,11 @@ class RotationSummaryText:
 def rotation_summary_text(
     summary: "NurseRotationSummary", lang: str
 ) -> RotationSummaryText:
-    """Render one nurse's Sunday/weekend-off fairness facts into the reader's
-    language.
+    """Render one nurse's Sunday and weekend-off facts into the reader's language.
 
-    ``app.service.rotation_summary_for`` deliberately hands back facts, not
-    sentences, so this — not the app layer — owns the words, the same split
-    :func:`infeasible_reason` already uses for the engine's
-    ``InfeasibleResult``. Fixes a 2026-09-10 gap where this feature's
-    sentences were built as English-only f-strings in ``app.service``,
-    invisible to every other language the rest of the app supports.
+    ``app.service.rotation_summary_for`` hands back facts, not sentences, so
+    this module owns the words (decision 010), the same split
+    :func:`infeasible_reason` uses for the engine's ``InfeasibleResult``.
     """
     sunday_line = translate("team.rotation.sunday_line", lang).format(
         weeks=summary.sunday_window_weeks,

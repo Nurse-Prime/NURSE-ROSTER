@@ -1,4 +1,4 @@
-"""Supabase Auth integration for the web interface (build-plan P3).
+"""Supabase Auth integration for the web interface.
 
 Authentication is **Supabase's job** — this module is a thin HTTP client over
 its GoTrue REST endpoints (sign-up, password sign-in, token refresh, sign-out)
@@ -6,15 +6,13 @@ plus the Flask session plumbing around them. We never see, store, or hash a
 password ourselves beyond forwarding it to Supabase over the wire: the
 checklist's "do not roll your own authentication" rule (§5 T1).
 
-Authorization model (locked 2026-06-10): **app-scoped**. The app keeps its own
-server database connection and scopes every query by the logged-in owner's id
-(the P2 store API); Postgres Row-Level Security stays enabled as a backstop for
-any non-app access path. The logged-in user's identity therefore lives in
-Flask's *signed* session cookie — tamper-proof under ``SECRET_KEY`` — holding
-the Supabase user id plus the access/refresh token pair. When the access token
-expires (~1 hour) the next request refreshes it transparently, which also
-re-validates the account against Supabase; a revoked user is signed out at that
-point rather than keeping a forever-cookie.
+Authorization is app-scoped: the app scopes every query by the signed-in
+owner's id, and Postgres Row-Level Security enforces the same boundary beneath
+it (decision 022). The signed-in identity lives in Flask's signed session
+cookie, holding the Supabase user id plus the access and refresh tokens. When
+the access token expires the next request refreshes it transparently, which
+also re-validates the account against Supabase; a revoked user is signed out
+at that point rather than keeping a forever-cookie.
 
 Error texts are returned as i18n *keys* (``error.auth.*``) so the templates
 can show them in the nurse's language.

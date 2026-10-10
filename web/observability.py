@@ -1,25 +1,10 @@
-"""Wiring for observability and friendly error handling (build-plan P6).
+"""Observability and friendly error handling (checklist §7, §8, decision 002).
 
-This module owns three things that :func:`web.create_app` switches on, kept here
-so the app factory stays a thin assembly:
-
-1. **Error handlers** (§7 [T1], §11) — a nurse must never see a stack trace or
-   developer jargon. We register handlers for 404 / 403 / 500 and a catch-all
-   ``Exception``; each logs the full traceback *server-side* (tagged with the
-   request id, so it ties back to the request log line) and renders a calm,
-   plain-language, translated page. The 500 page reassures and links home.
-
-2. **A per-request id and request log** (§8) — a short id minted at the start of
-   each request and emitted, with method/path/status/latency and the owner id
-   when known, after the response. The same id is attached to any error
-   traceback, so one incident is reconstructable from the logs.
-
-3. **Sentry** (§8 [T2]) — *opt-in*. If ``SENTRY_DSN`` is set we initialise the
-   SDK; if it is unset this is completely inert (and the SDK need not even be
-   installed). The import is lazy and guarded so type-checking and a normal local
-   run never require the package. Exceptions reach Sentry through *one* explicit
-   call (:func:`_capture_to_sentry`) rather than an integration hook — see that
-   function for why the Flask integration alone would never fire here.
+Three things :func:`web.create_app` switches on: translated error pages in
+place of stack traces, each 500 logged server-side under a request id; a
+per-request id and request log; and opt-in Sentry, inert without
+``SENTRY_DSN`` and reached through one explicit call
+(:func:`_capture_to_sentry`).
 """
 
 import os
@@ -52,15 +37,12 @@ _SENTRY_HEADERS_KEPT = frozenset(
 
 
 def init_sentry(production: bool = False) -> bool:
-    """Initialise Sentry iff ``SENTRY_DSN`` is set; otherwise do nothing (§8 [T2]).
+    """Initialise Sentry iff ``SENTRY_DSN`` is set; otherwise do nothing (§8).
 
-    Returns ``True`` when Sentry was initialised, ``False`` when it stayed inert
-    (no DSN, or the SDK is not installed). The import lives *inside* the ``dsn``
-    branch so neither type-checking nor a normal run needs ``sentry-sdk`` present
-    — it is an optional production dependency the host installs and enables.
-    ``production`` comes from the app factory's own detection (passed in rather
-    than imported, which would be circular), so a deploy detected without
-    ``ENV`` is still filed under "production".
+    Returns whether Sentry was initialised. The import lives inside the
+    ``dsn`` branch so neither type-checking nor a normal run needs the
+    optional package. ``production`` is passed in from the factory's own
+    detection (decision 012) rather than imported, which would be circular.
     """
     dsn = os.environ.get("SENTRY_DSN", "").strip()
     if not dsn:
@@ -174,13 +156,10 @@ def register_request_logging(app: Flask) -> None:
 
 
 def register_error_handlers(app: Flask) -> None:
-    """Friendly, translated error pages instead of tracebacks (§7 [T1], §11).
+    """Friendly, translated error pages instead of tracebacks (§7, §11).
 
-    404 / 403 get a calm "not found" / "not allowed" page; 500 and any
-    uncaught exception get a reassuring "something went wrong" page that links
-    home. Every 500-class error logs its full traceback server-side, tagged with
-    the request id, so the cause is recoverable from the logs without ever showing
-    a nurse a stack trace.
+    Every 500-class error logs its full traceback server-side, tagged with the
+    request id, so the cause is recoverable without showing a nurse a trace.
     """
 
     @app.errorhandler(404)
@@ -223,10 +202,8 @@ def register_error_handlers(app: Flask) -> None:
 def _log_traceback(error: BaseException) -> None:
     """Record a 500's full traceback server-side, tied to the request id (§8).
 
-    The traceback is for us, never the user. ``exc_info`` makes the JSON
-    formatter attach the rendered traceback to the log line; ``request_id`` lets
-    us join it to the request log entry for the same request. The same exception
-    is then forwarded to Sentry, so a crash raises an alert as well as a log line.
+    The traceback is for us, never the user; the same exception then goes to
+    Sentry, so a crash raises an alert as well as a log line.
     """
     logging_config.logger.error(
         "unhandled exception",
@@ -241,20 +218,12 @@ def _log_traceback(error: BaseException) -> None:
 
 
 def _capture_to_sentry(error: BaseException) -> None:
-    """Forward a 500's exception to Sentry explicitly (§8 [T2]).
+    """Forward a 500's exception to Sentry explicitly (§8, decision 002).
 
-    This call is deliberate, not redundant. Sentry's ``FlaskIntegration`` learns
-    about crashes by subscribing to Flask's ``got_request_exception`` signal, and
-    Flask does **not** send that signal for an exception that has a registered
-    error handler — which is exactly what :func:`register_error_handlers`
-    installs. So the integration alone would never see a real bug here, and
-    installing a DSN would buy silence. Capturing at the one place we already
-    catch is the honest fix.
-
-    Safe in every configuration: with no ``SENTRY_DSN`` the SDK holds a
-    non-recording client and both calls below are no-ops, and with the optional
-    package absent we return before touching it. Never raises — a failure to
-    report an error must not become a second error inside the error handler.
+    Flask does not send ``got_request_exception`` for an exception that has a
+    registered error handler, so the Flask integration alone would never see
+    a real bug here. Safe in every configuration: without a DSN both calls
+    are no-ops, without the package it returns early, and it never raises.
     """
     try:
         import sentry_sdk
@@ -273,14 +242,11 @@ def _capture_to_sentry(error: BaseException) -> None:
 
 
 def _render_error(message_key: str, status: int) -> str:
-    """Render the friendly error page, defensively (§7 [T1], §11).
+    """Render the friendly error page, defensively (§7, §11).
 
-    The page must appear even when the failure happened *before* the normal
-    request context was fully set up, so rendering is wrapped: if the template or
-    its context globals are themselves broken, we fall back to a hard-coded,
-    bilingual plain-text page rather than letting the error handler error. The
-    request id is surfaced (small, muted) so a nurse who reports a problem can
-    quote it and we can find the exact traceback.
+    If the template or its context globals are themselves broken, fall back to
+    a hard-coded bilingual page rather than let the error handler error. The
+    request id is surfaced so a reported problem can be matched to its trace.
     """
     request_id = getattr(g, _REQUEST_ID_ATTR, "")
     try:

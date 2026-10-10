@@ -27,10 +27,7 @@ def get_connection() -> store.Connection:
     rather than silently seeing nothing.
 
     The pool is opened here, on a process's first request, never in the
-    factory: under gunicorn's ``--preload`` the factory runs in the master
-    before the workers fork, and a connection opened there would be shared by
-    every worker. Opening an open pool is a no-op, so this is cheap after the
-    first time.
+    factory (decision 024). Opening an open pool is a no-op.
     """
     if "db" not in g:
         owner = getattr(g, "owner_id", None)
@@ -55,13 +52,9 @@ def get_connection() -> store.Connection:
 def close_connection(_exc: BaseException | None = None) -> None:
     """Unscope the request's connection and return it to the pool at teardown.
 
-    The scope is cleared here, on the request's own thread, before the
-    connection goes back: the pool then has it ready for the next request
-    at once. (The pool's own ``reset`` hook would do the same work on a
-    worker thread, leaving the pool empty for a request arriving right
-    behind this one, which would open a second connection instead.) A
-    connection the reset cannot reach is closed instead, and the pool
-    replaces it on return.
+    Cleared on the request's own thread, not in a pool hook, so the pool has
+    the connection ready for the next request at once (decision 024). A
+    connection the reset cannot reach is closed, and the pool replaces it.
     """
     conn = g.pop("db", None)
     if conn is None:

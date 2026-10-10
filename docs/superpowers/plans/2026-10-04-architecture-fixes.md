@@ -458,6 +458,16 @@ joiner), 010 (the Team-page summary), 016 (the injected solver), 020, 026
 and 027; two stale narratives (the CLI owner "until P3 logins", the
 carry-over "read only for the first week") now state what the code does.
 
+**Web layer built 2026-10-10; fix 8 complete.** The guard now scans every
+source root. Dated citations in `web/`: 28 to 0; prose share 31% to 29%,
+same token-stream proof. The security-audit and first-external-user notes
+became plain invariant statements with no record of their own; the
+sheet-design citations route to decisions 004, 005, 006, 007 and 008, the
+solver-decay ones to 028, the standard-week and declaration ones to 026 and
+027, and the logging ones to 002. Across all three layers: 101 dated
+citations to 0, prose share 35% to 31%. The optional build-plan history
+split remains unbuilt.
+
 **Estimate:** 3 sessions, 3 to 4 PRs. **Risk:** none to behaviour; review-heavy.
 
 ---
