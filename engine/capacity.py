@@ -1,18 +1,10 @@
 """Pre-solve refusal checks, plus the read-only team-facts arithmetic.
 
-``precheck_week`` is the front door (design §6): necessary-condition arithmetic
-that refuses a provably-impossible week before CP-SAT ever runs, with a plain-
-language, escalation-ready message. It can only ever say "definitely
-impossible" — a week it passes still goes to the solver, which remains the
-only source of a "definitely possible" answer (or the generic diagnosis when
-a subtler arrangement collision makes an arithmetically-fine week infeasible
-anyway).
-
-``team_summary`` is the settings-card fact (design §6, 2026-07-14): now that
-the coverage target is gone and the floor is fixed law, there is nothing left
-to advise on — only plain facts about the team to show (size, RN count, what
-it sustains). Neither function can make a week legal; the solver alone proves
-that. The web layer must never re-derive these numbers.
+``precheck_week`` refuses a provably impossible week before CP-SAT runs, with
+an escalation-ready message. It is necessary-condition arithmetic only: it can
+say "definitely impossible", never "definitely possible", so a week it passes
+still goes to the solver. ``team_summary`` is the settings card's facts about
+the team. The web layer never re-derives these numbers.
 """
 
 import datetime
@@ -22,11 +14,9 @@ from dataclasses import dataclass
 from engine.constraints import H10_COUNTS_BY_WORKABLE_DAYS
 from engine.model import DayOffRequest, InfeasibleResult, LeaveEntry, Nurse, Rank
 
-# Best achievable block-presences on a <=40h, rule-respecting week with w
-# workable days (spec H10). Derived from H10's own (fulls, halves) table so
-# the two can never drift apart — precheck_week's soundness rests on this
-# staying in sync with the hard constraint the solver actually enforces
-# (Task 3 review finding, 2026-07-14: this used to be a second literal copy).
+# Best achievable block-presences on a rule-respecting week of w workable days,
+# derived from H10's own table so the precheck can never drift from the hard
+# constraint the solver enforces.
 _PRESENCES_BY_WORKABLE_DAYS = {
     w: 2 * fulls + halves for w, (fulls, halves) in H10_COUNTS_BY_WORKABLE_DAYS.items()
 }
@@ -37,7 +27,7 @@ _DAYS_PER_WEEK = 7
 
 @dataclass(frozen=True)
 class TeamSummary:
-    """The read-only team facts the settings card shows (design §6)."""
+    """The read-only team facts the settings card shows."""
 
     team_size: int  # floor nurses, SRN excluded
     rn_count: int
@@ -54,11 +44,10 @@ def precheck_week(
     *,
     allow_short_staffed: bool = False,
 ) -> InfeasibleResult | None:
-    """Refuse provably-impossible weeks before the solver runs (design §6).
+    """Refuse a provably impossible week before the solver runs.
 
-    Necessary-condition arithmetic only — every message here is a certainty,
-    phrased so the in-charge can forward it to HR/matron. Anything subtler
-    (arrangement collisions) stays the solver's job via its own diagnosis.
+    Every message here is a certainty, phrased for forwarding to HR or the
+    matron. Arrangement collisions stay the solver's job (its own diagnosis).
     """
     off = _off_days_in_week(week_start, requests, leave)
     floor_nurses = [n for n in nurses if n.rank is not Rank.SRN]
@@ -68,11 +57,9 @@ def precheck_week(
         return _presences(_DAYS_PER_WEEK - len(off.get(nurse.name, set())))
 
     if allow_short_staffed:
-        # Rulings D2/D3: the declaration relaxes H3/H4, so only two
-        # certainties remain. (1) Zero-RN facilities: refused, always —
-        # declaration or not (design §0). (2) Fewer than 14 block-presences
-        # cannot put even one body on every block — the F2 absolute floor
-        # (>= 1 staff, a ward open 07:00-19:00 is never scheduled empty).
+        # Under the declaration (decision 027) only two certainties remain: a
+        # team with no RN is refused regardless, and fewer than 14 block-
+        # presences cannot put one body on every block (F2, H4's remnant).
         if not any(n.rank is Rank.RN for n in floor_nurses):
             return InfeasibleResult(
                 reason=(
@@ -164,12 +151,7 @@ def precheck_week(
 
 
 def team_summary(nurses: Sequence[Nurse], floor: int) -> TeamSummary:
-    """The settings-card facts for a team (design §6): size, RN depth, what it
-    sustains at standard weeks, and the smallest legal team for this floor.
-
-    Nothing here is advice or a choice — the floor is fixed law, so there is
-    no target to compare against anymore, only what the team's own numbers are.
-    """
+    """Team size, RN depth, what standard weeks sustain, the smallest legal team."""
     floor_nurses = [n for n in nurses if n.rank is not Rank.SRN]
     return TeamSummary(
         team_size=len(floor_nurses),
@@ -182,13 +164,10 @@ def team_summary(nurses: Sequence[Nurse], floor: int) -> TeamSummary:
 def _presences(workable_days: int) -> int:
     """Block-presences a nurse can supply on a legal week of ``workable_days``.
 
-    "Presence" is a body in one half-day block, so a 7-7 counts twice and a
-    half counts once — the unit the coverage floor is measured in. The lookup
-    is H10's own table (see ``_PRESENCES_BY_WORKABLE_DAYS``), so this is the
-    *most* a rule-respecting week can contribute, never an estimate. An
-    out-of-range count falls back to the full standard week, which keeps the
-    precheck conservative: it can only ever over-state supply, so it never
-    refuses a week that was actually staffable.
+    A 7-7 counts twice and a half once. The lookup is H10's own table, so this
+    is the most a rule-respecting week can contribute. An out-of-range count
+    falls back to the full standard week: the precheck can only over-state
+    supply, so it never refuses a staffable week.
     """
     return _PRESENCES_BY_WORKABLE_DAYS.get(workable_days, _STANDARD_PRESENCES)
 

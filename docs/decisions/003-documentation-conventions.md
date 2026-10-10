@@ -34,6 +34,8 @@ to ask me anything.
    is conservative (it can only over-state supply, so the precheck can never
    refuse a week that was actually staffable). Where a rule exists because of
    something that happened, the docstring says so and dates it.
+   *Amended by decision 025: the docstring says so by citing a decision
+   record or spec rule id; the date lives in the record, never in code.*
 
 3. **Tests get docstrings selectively, not uniformly.** A test whose name
    already says everything — `test_h5_no_nurse_exceeds_weekly_hours_cap` — is

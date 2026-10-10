@@ -1,9 +1,8 @@
 """Hard constraint implementations (H1–H10) for the CP-SAT model.
 
-One function per constraint. Each mutates the model in place and returns None,
-except add_h9 which returns its RN adjacent-full pair indicator vars for the
-solver's phase-A objective (spec H9 amendment, 2026-07-14).
-Constraint IDs reference docs/nurse-roster-engine-v1-spec_2.md §3 — the rule source.
+One function per constraint, mutating the model in place. H3, H4, H8 and H9
+return the indicator variables of their exemptions for the solver's phase A
+(spec §5). Constraint ids reference the engine spec §3, the rule source.
 """
 
 import datetime
@@ -66,14 +65,12 @@ def add_h3(
     *,
     allow_short: bool = False,
 ) -> list[cp_model.IntVar]:
-    """H3: >= 1 RN per block — hard, unless the facility's standing
-    short-staffed declaration relaxes it (ruling D2, 2026-07-17).
+    """H3: at least one RN per block; relaxed only by the standing declaration.
 
-    Relaxed: each block gets an rn_less indicator that MUST be 1 when no RN
-    covers the block (sum + indicator >= 1); the solver tiers minimise and
-    lock the count (spec §5), so an RN-less block exists only when forced.
-    Warnings read the grid, never these vars.  Returns the indicators
-    (empty when hard) for the solver's structural tier.
+    Relaxed (decision 027): each block gets an ``rn_less`` indicator that must
+    be 1 when no RN covers it; the solver minimises and locks the count
+    (spec §5), so an RN-less block exists only when forced. Warnings read the
+    grid, never these vars. Returns the indicators, empty when hard.
     """
     rn_indices = [i for i, n in enumerate(nurses) if n.rank == Rank.RN]
     rn_less: list[cp_model.IntVar] = []
@@ -100,11 +97,12 @@ def add_h4(
     *,
     allow_short: bool = False,
 ) -> list[cp_model.IntVar]:
-    """H4: >= coverage_floor staff per block — hard, unless declared
-    short-staffed (ruling D3).  Relaxed: per-block shortfall in
-    [0, floor-1], minimised and locked by the solver tier; the absolute
-    remnant >= 1 staff per block NEVER bends (flag F2 — a ward open
-    07:00-19:00 is never scheduled empty). Returns shortfalls ([] when hard).
+    """H4: >= coverage_floor staff per block, relaxed only by the declaration.
+
+    Relaxed (decision 027): a per-block shortfall in [0, floor-1], minimised
+    and locked by the solver. The remnant of one staff per block never bends
+    (F2): a ward open 07:00–19:00 is never scheduled empty. Returns the
+    shortfalls, empty when hard.
     """
     num_nurses = len(nurses)
     shortfalls: list[cp_model.IntVar] = []
@@ -209,23 +207,15 @@ def add_h8(
     leave: list[LeaveEntry],
     week_start: datetime.date,
 ) -> list[cp_model.IntVar]:
-    """H8: each nurse's off days form one consecutive block — split only when forced.
+    """H8: each nurse's off days form one consecutive block; split only when forced.
 
-    In the model every off day IS the REST state (H2 forces REST on D(r)/leave
-    cells; the requested/leave distinction is re-applied at extraction), so the
-    rule is a cap on the number of REST-blocks. The cap honours the nurse's own
-    pins: the engine may never create MORE off-blocks than her D(r)+leave days
-    already form (her split request stands; the engine adds no new split). With
-    no pins the cap is one block.
-
-    Forced-split exemption (design 2026-07-17, ruling D1): each nurse carries a
-    split IntVar that widens her cap, and the solver's phase A minimizes total
-    splits lexicographically above RN adjacent-full pairs, locking the optimum
-    as a phase-B bound — so an extra off-block exists only when the week has no
-    legal arrangement without it, no matter when a slow host stops the search
-    (the same decay-proofing as H9's forced-pairs exemption). One rest day
-    still gives the legal 36 continuous hours (spec H7): a split bends our
-    comfort rule, never the Labour Act.
+    Every off day is the REST state in the model (H2 forces it on pinned
+    cells), so the rule caps the number of REST-blocks at the number her own
+    pins already form, or one: the engine never opens a split, hers stand.
+    Forced-split exemption (decision 027): a per-nurse split variable widens
+    the cap; phase A minimises total splits above RN pairs and locks the
+    optimum, so an extra off-block exists only when no legal arrangement
+    avoids it. One rest day still gives the legal 36 continuous hours (H7).
     """
     pins = pinned_cells(requests, leave, nurses, week_start)
 
@@ -263,17 +253,13 @@ def add_h9(
     nurses: list[Nurse],
     prev_saturday_full: dict[str, bool],
 ) -> list[cp_model.IntVar]:
-    """H9: no 7-7 on adjacent days — absolute for ENs, minimized for RNs.
+    """H9: no 7-7 on adjacent days; absolute for ENs, minimised for RNs.
 
-    The adjacency ban is our comfort rule, not the Labour Act (19:00 -> 07:00
-    is exactly the 12h legal rest). Under hard H10 a 2-RN ward has no legal
-    week without RN pairs: covering the other RN's consecutive rest days takes
-    two adjacent fulls. Ruling 2026-07-14 (spec H9 amendment): EN pairs stay
-    hard-banned; RN pairs become indicator variables that phase A minimizes to
-    their forced minimum — provably 0 whenever RN supply has slack — and every
-    realized pair is warned on the roster. The seam case (stored previous
-    Saturday full, this Sunday full) counts as a pair the same way. Returns
-    the RN pair vars for the solver's phase A objective.
+    Adjacency is our comfort rule, not law (19:00 to 07:00 is the 12h H6
+    rest). Under hard H10 a 2-RN ward has no legal week without RN pairs, so
+    RN pairs are indicators phase A minimises and locks (decision 026); every
+    realised pair is warned. A stored Saturday full followed by a Sunday full
+    is the seam pair. Returns the RN pair variables.
     """
     pair_vars: list[cp_model.IntVar] = []
     for n_idx, nurse in enumerate(nurses):
@@ -304,10 +290,8 @@ def add_h9(
     return pair_vars
 
 
-# H10 exact weekly counts by workable days (spec H10, promoted from soft S2 on
-# 2026-07-14). Derived from 11f + 6h <= 40 and f + h <= min(workable, 5) at
-# maximum presence — the same table engine/capacity.py used as advice before
-# the promotion. (fulls, halves) per workable-day count.
+# H10 exact weekly counts by workable days: (fulls, halves). Derived from
+# 11f + 6h <= 40 and f + h <= min(workable, 5) at maximum presence (spec H10).
 H10_COUNTS_BY_WORKABLE_DAYS: dict[int, tuple[int, int]] = {
     0: (0, 0),
     1: (1, 0),
@@ -330,11 +314,10 @@ def add_h10(
 ) -> None:
     """H10: each nurse works exactly the standard week her workable days allow.
 
-    2F + 3H (40h) on a free week, pro-rated by the table above when D(r) pins
-    or leave shorten it. Hard on purpose: extra hours at an MoHSS facility are
-    unpaid, so the engine may never trade anyone's standard count against
-    coverage (spec H10; design doc 2026-07-14). Understaffing surfaces as an
-    honest refusal instead (engine/capacity.py precheck + solver diagnosis).
+    2F + 3H (40h) on a free week, pro-rated by the table above when pins or
+    leave shorten it. Hard because extra hours at an MoHSS facility are unpaid
+    (decision 026): the engine never trades a standard count against coverage,
+    and understaffing is refused instead (capacity precheck, solver diagnosis).
     """
     pins = pinned_cells(requests, leave, nurses, week_start)
     for n_idx, nurse in enumerate(nurses):

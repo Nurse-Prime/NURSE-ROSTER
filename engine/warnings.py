@@ -6,8 +6,7 @@ from the solved grid, hours, and coverage data — no solver logic here.
 
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
 
-# H10 standard week (a free week's workable-days row): 2 full (22h) + 3 half
-# (18h) = 40h — see spec H10 (promoted from soft S2 on 2026-07-14).
+# H10 standard week: 2 full (22h) + 3 half (18h) = 40h (spec H10).
 _STANDARD_HOURS: int = 40
 _STANDARD_FULLS: int = 2
 _STANDARD_HALVES: int = 3
@@ -15,10 +14,9 @@ _STANDARD_HALVES: int = 3
 # Working-day gap (from team average) that triggers a fairness flag.
 _FAIRNESS_THRESHOLD: float = 2.0
 
-# How far past a team's own derived cadence a nurse must be before she's
-# flagged overdue (design 2026-09-09-rotation-fairness-design.md §3) — a
-# proposed default; validate against real stored data and adjust if it
-# fires too eagerly or too rarely in practice.
+# How far past a team's own derived cadence a nurse must be before she is
+# flagged overdue (the S16/S17 overdue warnings). A proposed default: adjust if
+# it fires too eagerly or too rarely against real stored data.
 OVERDUE_MARGIN: float = 1.5
 
 _DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
@@ -33,14 +31,10 @@ def coverage_summary(
 ) -> list[tuple[BlockCoverage, BlockCoverage]]:
     """Per-day (morning, afternoon) staff counts + RN presence from a grid (spec §7).
 
-    The one place the coverage summary is computed: the solver builds
-    ``RosterOutput.coverage`` with it at generate time, and the web recomputes
-    it from a stored grid at view time — coverage is derivable, so it is never
-    persisted (see ``app.store.StoredRoster``). The SRN sits outside the floor
-    count (spec §1); a name no longer in ``rn_names`` (a nurse who has since
-    left) still counts as staff, just not toward RN presence. ``floor`` is the
-    legal staffing minimum (H4, fixed law since the 2026-07-14 standard-week
-    ruling — ``STATUTORY_LIMITS.coverage_floor`` for a real caller).
+    The one place coverage is computed: the solver at generate time and the
+    web from a stored grid at view time, so it is never persisted. The SRN
+    sits outside the floor count (spec §1); a name no longer in ``rn_names``
+    still counts as staff, just not toward RN presence.
     """
     coverage: list[tuple[BlockCoverage, BlockCoverage]] = []
     for d in range(NUM_DAYS):
@@ -90,18 +84,14 @@ def generate_warnings(
     *,
     history: WeekHistory | None = None,
 ) -> list[str]:
-    """Produce human-readable advisory messages from a solved roster. See spec §7.
+    """Produce human-readable advisory messages from a solved roster (spec §7).
 
-    ``rn_names`` is required (not defaulted): every caller knows its RN set,
-    and a silently-empty set would suppress the H9 pair warnings without
-    saying so (Task 3 of the 2026-07-14 standard-week-law plan dropped the
-    old ``config`` param and the previous ``None`` default with it).
-
-    ``history`` is what the stored weeks contribute (spec §1): its H9 seam
-    flag is needed to warn a Saturday-to-Sunday pair, and its four cadence
-    facts drive the two overdue-rotation warnings (design 2026-09-09-
-    rotation-fairness-design.md §3-§4). Absent, the cold-start state applies
-    and neither kind of warning can fire.
+    ``rn_names`` is required, not defaulted: a silently empty set would
+    suppress the H9 pair warnings without saying so. ``history`` is what the
+    stored weeks contribute (spec §1): its H9 seam flag is needed to warn a
+    Saturday-to-Sunday pair, and its cadence facts drive the two
+    overdue-rotation warnings (S16/S17). Absent, the cold-start state applies
+    and neither kind can fire.
     """
     history = history or WeekHistory()
     warnings: list[str] = []
@@ -135,17 +125,12 @@ def _warn_split_rest(
     grid: dict[str, list[ShiftState]],
     srn_name: str,
 ) -> None:
-    """Name every engine-created rest split (H8 forced-split exemption,
-    design 2026-07-17).
+    """Name every engine-created rest split (H8's forced-split exemption, decision 027).
 
-    Derivable from the grid alone: the stored states distinguish engine rest
-    (REST) from the nurse's own pins (REST_REQUESTED, LEAVE), so a split is
-    simply more off-blocks than her pins already form — exactly the allowance
-    ``add_h8`` enforces. Phase A proves the count minimal, so each warning is
-    a fact the in-charge must see: this nurse's rest is split because no other
-    legal arrangement of the week existed. Her OWN split requests are her
-    choice (H2 wins) and are never warned. The SRN's fixed Sun/Sat rest is
-    not a decision and is skipped.
+    Derivable from the grid alone: a split is more off-blocks than the nurse's
+    own pins form, exactly the allowance ``add_h8`` enforces. Her own split
+    requests are her choice (H2) and are never warned; the SRN's fixed
+    Sun/Sat rest is not a decision.
     """
     off_states = (ShiftState.REST, ShiftState.REST_REQUESTED, ShiftState.LEAVE)
     pin_states = (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
@@ -175,13 +160,11 @@ def _warn_floor_blocks(
     warnings: list[str],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
 ) -> None:
-    """Flag blocks sitting at the legal staffing minimum (spec H4, amended 2026-07-14).
+    """Flag blocks sitting at the legal staffing minimum (H4).
 
-    The coverage TARGET is gone (S1 deleted, design 2026-07-14) — there is no
-    "below target" to report anymore, only the fact that a block is running at
-    the legal floor (H4, fixed law) with zero slack. ``coverage`` already
-    carries each block's ``at_floor`` fact (computed against the floor by
-    :func:`coverage_summary`), so this needs no floor value of its own.
+    There is no coverage target (decision 026), only the fact that a block is
+    running at the floor with zero slack. ``coverage`` already carries each
+    block's ``at_floor`` fact, so this needs no floor value of its own.
     """
     for d, (morning, afternoon) in enumerate(coverage):
         if morning.at_floor:
@@ -202,17 +185,10 @@ def _warn_full_pairs(
     rn_names: set[str],
     prev_saturday_full: dict[str, bool],
 ) -> None:
-    """Name every RN back-to-back full pair, in-week and across the seam
-    (spec H9 amendment, 2026-07-14).
+    """Name every RN back-to-back full pair, in-week and across the seam (spec H9).
 
-    Pairs exist only when the RN floor forced them (phase A minimises them to
-    the provable minimum), so each one is a fact the in-charge must see: this
-    nurse carries two 11h days in a row because no other legal cover existed.
-    A seam pair — the previous week's Saturday 7-7 followed by this week's
-    Sunday 7-7 (the case ``add_h9`` already counts, see engine/constraints.py)
-    — is invisible in this grid alone, so ``prev_saturday_full`` carries it in;
-    an RN flagged True there whose Sunday (index 0) is FULL gets the seam
-    wording instead of silence.
+    A seam pair (last Saturday's 7-7 followed by this Sunday's) is invisible
+    in this grid alone, so ``prev_saturday_full`` carries it in.
     """
     for name in sorted(rn_names & grid.keys()):
         schedule = grid[name]
@@ -252,11 +228,10 @@ def _warn_nonstandard_week(
 ) -> None:
     """Flag any worked week that is not the standard 2-full/3-half mix (spec H10/§7).
 
-    H10 is hard now (design 2026-07-14): the solver can never distort a
-    nurse's count for coverage or laziness, so a deviation here is always
-    *forced* — by D(r) pins or leave shortening her workable days (spec H10's
-    pro-rated table) — never a shortfall being absorbed into her hours. Zero-
-    work weeks are skipped: an all-leave row already explains itself.
+    H10 is hard (decision 026), so a deviation here is always forced by D(r)
+    pins or leave shortening her workable days, never a shortfall absorbed
+    into her hours. Zero-work weeks are skipped: an all-leave row already
+    explains itself.
     """
     for name, schedule in sorted(grid.items()):
         if name == srn_name:
@@ -317,10 +292,11 @@ def _warn_rn_less_blocks(
     warnings: list[str],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
 ) -> None:
-    """Every block with no RN — possible only for a declared short-staffed
-    facility (H3 is hard otherwise). The instruction names what the
-    in-charge must ARRANGE, not just the gap — Primus's approval condition
-    (rulings D2, 2026-07-17/18); it must reach the printed sheet."""
+    """Every block with no RN, possible only for a declared facility (decision 027).
+
+    The instruction names what the in-charge must arrange, not just the gap,
+    and must reach the printed sheet the matron signs.
+    """
     for d, day in enumerate(coverage):
         for block, cov in zip(_BLOCK_NAMES, day):
             if cov.staff_count and not cov.rn_present:
@@ -336,8 +312,8 @@ def _warn_short_blocks(
     warnings: list[str],
     coverage: list[tuple[BlockCoverage, BlockCoverage]],
 ) -> None:
-    """Every block below the legal floor — again only reachable via the
-    standing declaration (ruling D3). Counts, not judgement."""
+    """Every block below the legal floor, reachable only under the declaration
+    (decision 027). Counts, not judgement."""
     for d, day in enumerate(coverage):
         for block, cov in zip(_BLOCK_NAMES, day):
             if cov.below_floor:
@@ -354,15 +330,13 @@ def _warn_overdue_sunday(
     cycle_weeks: int | None,
     weeks_since: dict[str, int],
 ) -> None:
-    """Flag a nurse who has gone well past this team's own Sunday rotation
-    cadence without a full Sunday (design 2026-09-09-rotation-fairness-
-    design.md §3).
+    """Flag a nurse well past this team's own Sunday cadence without a full Sunday.
 
-    ``cycle_weeks`` is None when there's no basis to judge yet (cold start,
-    or no full Sundays ever observed) — nothing is flagged. A nurse getting
-    a full Sunday THIS week is never flagged even if she was overdue walking
-    in: ``weeks_since`` reflects prior weeks only, so her own grid is
-    checked directly to catch that reset.
+    ``cycle_weeks`` is None when there is no basis to judge yet (cold start,
+    or no full Sundays ever observed), and nothing is flagged. A nurse getting
+    a full Sunday this week is never flagged even if she was overdue walking
+    in: ``weeks_since`` reflects prior weeks only, so her own grid is checked
+    directly (spec S16).
     """
     if cycle_weeks is None:
         return
@@ -387,15 +361,12 @@ def _warn_overdue_weekend_off(
     cycle_weeks: int | None,
     weeks_since: dict[str, int],
 ) -> None:
-    """Flag a nurse who has gone well past this team's own weekend-off
-    rotation cadence without a completed weekend off (design 2026-09-09-
-    rotation-fairness-design.md §4).
+    """Flag a nurse well past this team's own cadence without a completed weekend off.
 
-    Same cadence/suppression rules as ``_warn_overdue_sunday``, but a
-    completed block can never be confirmed from THIS week's grid alone (it
-    needs next week's Sun+Mon too, per S17), so unlike the Sunday warning
-    there is no this-week reset check here — ``weeks_since`` is trusted as
-    computed.
+    Same cadence and suppression rules as ``_warn_overdue_sunday``, but a
+    completed block can never be confirmed from this week's grid alone (it
+    needs next week's Sun+Mon too, spec S17), so there is no this-week reset
+    check here; ``weeks_since`` is trusted as computed.
     """
     if cycle_weeks is None:
         return
