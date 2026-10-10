@@ -2,7 +2,7 @@
 
 An engine that automatically generates a fair, legally-compliant weekly day-shift roster for a nurse-in-charge at a Namibian MoHSS health facility. It takes a nurse pool, requested days off, and approved leave as inputs, and returns either a complete 7-day roster that provably satisfies every hard rule, or a clear statement of which day is impossible and why.
 
-**Status:** v1 engine complete (all seven T0 gates met), plus an application layer (A1–A4) that persists facilities and rosters to **Supabase Postgres** (productization P1–P2) and drives the engine from a command line — so each week automatically inherits the previous week's consecutive-day streaks. A mobile-first **web interface** (build-plan W1–W4) now does the whole job in a phone browser — build a team, generate a week (marking who is off), and read the colour-coded grid — and is an installable PWA you can add to a phone home screen. We are mid-productization (P0–P6): the database is Postgres with per-owner Row-Level Security, and the web app now requires a **Supabase Auth** sign-in — every nurse-in-charge has her own account and sees only her own facilities. Secrets via env vars (P4) and hosting (P5) come next. Payments remain deferred. See [docs/build-plan.md](docs/build-plan.md).
+**Status:** live at off-on-duty.com. The v1 engine is complete (all seven T0 gates met); an application layer persists facilities and rosters to **Supabase Postgres**, so each week inherits the previous week's consecutive-day streaks; a mobile-first **web interface** does the whole job in a phone browser and installs as a PWA; every nurse-in-charge signs in with **Supabase Auth** and sees only her own facilities, with Row-Level Security beneath the app. Payments remain deferred. [DEVELOPER.md](DEVELOPER.md) is the guide to the code; [docs/build-plan.md](docs/build-plan.md) lists what is next and [docs/history/build-log.md](docs/history/build-log.md) how it was built.
 
 ---
 
@@ -117,7 +117,7 @@ nurse-roster/
 │   └── build_facility_directory.py  # Regenerate the bundled facility directory
 ├── supabase/        # Database schema: SQL migrations + local-stack config
 ├── tests/           # 539 tests: engine, persistence, service, CLI, web, auth
-├── docs/            # Source-of-truth documents, rule-index.md, build-plan.md
+├── docs/            # Source-of-truth documents, rule-index.md, decisions/, build-plan.md
 ├── pyproject.toml   # Tool config (black, ruff, mypy)
 ├── requirements.txt         # Runtime: ortools, flask, psycopg
 └── requirements-dev.txt     # Dev: black, ruff, mypy, pytest, pytest-cov

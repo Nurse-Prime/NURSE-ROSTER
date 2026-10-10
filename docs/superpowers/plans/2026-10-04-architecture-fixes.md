@@ -465,8 +465,13 @@ became plain invariant statements with no record of their own; the
 sheet-design citations route to decisions 004, 005, 006, 007 and 008, the
 solver-decay ones to 028, the standard-week and declaration ones to 026 and
 027, and the logging ones to 002. Across all three layers: 101 dated
-citations to 0, prose share 35% to 31%. The optional build-plan history
-split remains unbuilt.
+citations to 0, prose share 35% to 31%.
+
+**The optional history split built 2026-10-10.** `docs/build-plan.md` now
+holds only what is next, grouped by what each item waits on; the old plan
+moved verbatim to `docs/history/build-log.md`. The README's status paragraph,
+which still said hosting and secrets "come next", now describes the live
+product and points at `DEVELOPER.md`.
 
 **Estimate:** 3 sessions, 3 to 4 PRs. **Risk:** none to behaviour; review-heavy.
 
