@@ -1,37 +1,18 @@
 """Soft constraints as penalty terms in the CP-SAT objective (spec §4–§5).
 
-S4 is a no-op in v1 — all requests are hard D(r) pins enforced by H2, and there is
-no separate soft-preference input type in the current data model.
-
-S5 (rests together) and S6 (fulls apart) were promoted to hard constraints H8/H9
-on 2026-07-04 and no longer appear here — see engine/constraints.py. Soft quality
-decays when the solver times out on a slow host; those two rules must not.
-
-S1 (coverage-target deficit) and S2 (2F/3H/2R weekly-count deviation) left the
-objective on 2026-07-14 (design doc 2026-07-14-standard-week-law-design.md):
-S2 is promoted to hard H10 (the standard week is now exact, not a target to
-approach), and S1 is deleted outright — with the count-vs-coverage trade
-banned, a configured "target" above the fixed floor (H4) has no function.
-The old lexicographic phase A (S1+S2) is replaced by the H9 amendment's
-RN-pair-minimizing phase A (see engine/constraints.py add_h9, engine/solver.py).
-
-Priority order (spec §5, strongest first, post-2026-07-14 ruling):
+S4 is a no-op in v1: every request is a hard D(r) pin (H2). S5/S6 are the
+hard rules H8/H9, and S1/S2 are gone or hard H10 (decision 026), so none of
+them appear here. Priority order (spec §5, strongest first):
 
     RN depth (S14) ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
     + kind week-ending (S12) > Sunday halves (S15) + Sunday rotation (S16)
     + weekend-off rotation (S17)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
-S13/S14/S15 were added 2026-07-05 from first-user feedback: the guardrails
-(S1's floor/target) said nothing about where a large team's surplus presence
-lands, so the solver clumped it — see each function's docstring and spec §4.
-With H10 fixing every nurse's total presence, S13 is now the primary shaper
-of where that fixed supply lands across the week.
-
-Weights are tuned to preserve this ordering. AM/PM balance (S10 + S11) ranks
-above the other arrangement rules — it must override the structural
-morning-bias of S7/S9 — while never distorting the H10-fixed weekly count: it
-only chooses Am vs Pm among the half-days H10 already counts.
+Weights preserve this ordering. H10 fixes every nurse's weekly counts, so no
+term here can distort a total, only where the fixed total lands; AM/PM
+balance outranks the other arrangement rules so it overrides the structural
+morning-bias of S7/S9.
 """
 
 from ortools.sat.python import cp_model
@@ -39,35 +20,26 @@ from ortools.sat.python import cp_model
 from engine.constraints import ShiftVars
 from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
 
-# LEXICOGRAPHIC GUARD (2026-07-06, was "LIMITATION review #11"; repurposed
-# 2026-07-14 for the H9 amendment): the top tier is now solved exactly — phase
-# A minimizes the RN adjacent-full pair count alone (engine/constraints.py
-# add_h9), and the solver locks that value in as a hard bound before phase B
-# minimises the full sum below (see engine/solver.py). The tiers in this
-# module remain a single weighted sum, calibrated so the spec's "≫" priority
-# holds at real Aranos scale (~18 nurses); a much larger team could in
-# principle let many small lower-tier penalties outweigh one higher-tier unit
-# within phase B. Extending the hierarchy further is deferred until a real
-# facility shows the need.
+# The structural tiers (the exemption counts) are solved exactly in phase A
+# and locked as hard bounds before phase B minimises the weighted sum below
+# (spec §5, engine/solver.py). Within phase B the tiers remain one weighted
+# sum, calibrated for real ward size (~18 nurses); a much larger team could
+# let many lower-tier penalties outweigh one higher-tier unit. Extending the
+# hierarchy is deferred until a real facility shows the need.
 
-# Phase B keeps the phase-A tier in its objective so the solver may still
-# REDUCE forced RN pairs below the locked bound while polishing; the weight
-# dominates every arrangement tier so no cosmetic gain ever buys a pair.
+# Phase B keeps each phase-A count in its objective so the solver may still
+# reduce it below the locked bound while polishing; the weights dominate every
+# arrangement tier so no cosmetic gain ever buys an exemption.
 _W_FORCED_PAIR: int = 5000
 FORCED_PAIR_WEIGHT = _W_FORCED_PAIR  # exported for engine/solver.py's phase B
 
-# Forced rest splits sit ABOVE forced pairs inside the structural tier
-# (design 2026-07-17, flag F1 approved): rest is closer to the law's spirit
-# than heavy days, so no pair saving may ever buy a split.
+# Splits sit above pairs (decision 027): rest is closer to the law's spirit.
 _W_FORCED_SPLIT: int = 50_000
 FORCED_SPLIT_WEIGHT = _W_FORCED_SPLIT  # exported for engine/solver.py's phase B
 
-# Declared-mode shortfalls sit ABOVE the comfort exemptions: an RN-less or
-# below-minimum block bends the SAFETY tier (H3/H4, design §1), worse than
-# any rest split or heavy pair. RN-less outranks body-short (D2 above D3:
-# supervision is the sharper risk). Like the tiers below, phase A locks the
-# proven minima as hard bounds — these weights only let phase B keep
-# reducing an unproven incumbent, never trade tiers against each other.
+# Declared-mode shortfalls sit above the comfort exemptions: an RN-less or
+# below-minimum block bends the safety tier H3/H4 (decision 027). RN-less
+# outranks body-short: supervision is the sharper risk.
 _W_FORCED_SHORT: int = 1_000_000
 FORCED_SHORT_WEIGHT = _W_FORCED_SHORT
 _W_FORCED_RN_LESS: int = 20_000_000
@@ -105,18 +77,10 @@ def arrangement_terms(
 ) -> list[cp_model.LinearExprT]:
     """Every soft tier (spec §4–§5): placement, never totals.
 
-    Takes the floor-nurse list (not just a count) because S14 needs ranks;
-    sunday_history feeds S16 and the weekend-off pair feeds S17 (empty/absent
-    maps are the documented cold-start states). These remain a single weighted
-    sum inside phase B, combined there with the locked-and-still-minimized RN
-    pair count (see engine/solver.py) — their decay under a time limit is
-    cosmetic next to a forced adjacent-full pair, and the phase-A warm start
-    bounds how bad it can be. H10 fixes every nurse's weekly counts now, so
-    nothing here can distort a total — only where the fixed total lands.
-
-    ``completion_misses`` lets the solver hand in the S17(ii) indicators it
-    already built for phase A's tie-break, so the rule keeps exactly one set
-    of variables and one definition (see s17_completion_misses).
+    Needs the nurse list, not a count, because S14 reads ranks. The history
+    maps feed S16/S17 (absent = cold start). ``completion_misses`` lets the
+    solver hand in the S17(ii) indicators it built for phase A's tie-break,
+    so the rule keeps one set of variables (see s17_completion_misses).
     """
     num_nurses = len(nurses)
     terms: list[cp_model.LinearExprT] = []
@@ -152,11 +116,10 @@ def _s14_rn_depth(
 ) -> list[cp_model.LinearExprT]:
     """S14: aim for 3 RNs per block, settle for 2 (spec S14).
 
-    A block with a lone RN is one sick call away from an illegal shift (H3),
-    so a shortfall below 2 is penalised heavily and below 3 lightly; extra RNs
-    are free. Targets are capped by supply so a thin-RN ward is pressured to
-    spread what it has, never punished for the unreachable — and being soft,
-    this can never make a week infeasible (H3 stays the hard floor).
+    A block with a lone RN is one sick call from an illegal shift (H3), so a
+    shortfall below 2 is penalised heavily and below 3 lightly. Targets are
+    capped by supply, so a thin-RN ward spreads what it has and is never
+    punished for the unreachable.
     """
     rn_indices = [i for i, n in enumerate(nurses) if n.rank == Rank.RN]
     if not rn_indices:
@@ -194,21 +157,15 @@ def _s13_even_presence(
     shift_vars: ShiftVars,
     num_nurses: int,
 ) -> list[cp_model.LinearExprT]:
-    """S13: spread presence evenly — no clumped days (spec S13).
+    """S13: spread presence evenly, no clumped days (spec S13).
 
-    Two facets share one weight. (i) Each of the 14 block presences is held to
-    the band [floor(mean), floor(mean)+1], mean = total presence / 14. (ii)
-    Each day's on-duty headcount is held to its own band over 7. Presence
-    alone cannot stop fulls clumping onto one day (8 fulls and 4F+9H present
-    identically but staff very different numbers of people), and headcount is
-    the ">half the team off in a day" complaint directly.
-
-    A linear penalty above the coverage target would be a constant (total
-    presence is fixed by the weekly counts) — deviation from the week's own
-    mean is what has a gradient, and it self-calibrates to team size and
-    leave load. The band's floor/floor+1 slack exists because the mean is
-    rarely an integer; both bounds are linear in the floor-mean variable,
-    which the total uniquely determines.
+    Two facets, one weight: (i) each of the 14 block presences and (ii) each
+    day's on-duty headcount is held to the band [floor(mean), floor(mean)+1]
+    of its own week. Presence alone cannot stop fulls clumping onto one day
+    (8 fulls and 4F+9H present identically), and headcount is the "half the
+    team off in a day" complaint directly. Deviation from the week's own mean
+    is what has a gradient, since total presence is fixed by H10; the band
+    exists because the mean is rarely an integer.
     """
     terms: list[cp_model.LinearExprT] = []
 
@@ -279,13 +236,9 @@ def _s16_sunday_rotation(
 ) -> list[cp_model.LinearExprT]:
     """S16: rotate the Sunday premium using recent history (spec S16).
 
-    Assigning this Sunday's 7-7 to a nurse costs proportionally to her recent
-    full-Sunday count, and a Sunday half to her half-Sunday count — so the
-    solver picks fulls from whoever hasn't had one and shares halves the same
-    way. Zero history costs nothing: the first stored-free week rotates freely
-    and the rule sharpens as weeks accumulate. S15 fixes HOW MANY Sunday fulls
-    exist; S16 only decides WHO — swapping people costs the balance rules
-    nothing, so the tiers rarely conflict by construction.
+    A Sunday 7-7 costs proportionally to the nurse's recent full-Sunday count
+    and a Sunday half to her half-Sunday count; zero history costs nothing.
+    S15 fixes how many Sunday fulls exist, S16 only who takes them.
     """
     terms: list[cp_model.LinearExprT] = []
 
@@ -324,14 +277,10 @@ def s17_completion_misses(
 ) -> list[cp_model.IntVar]:
     """S17(ii) indicators: one per due nurse carrying a teed-up block in.
 
-    miss_i is 1 when her Sun+Mon do not close the four-day block her stored
-    prior week teed up. Built here rather than inline in _s17_weekend_off so
-    the solver can ALSO break phase A's tie on them — the same indicators,
-    weighted once in phase B, never a second set of variables (see
-    engine/solver.py phase A).
-
-    Empty whenever no due nurse is teed up, which is most weeks: the tie-break
-    then adds nothing to the model and the solve trajectory is unchanged.
+    miss_i is 1 when her Sun+Mon do not close the block her stored prior week
+    teed up. Built apart from _s17_weekend_off so the solver can also break
+    phase A's tie on the same indicators (decision 009). Empty whenever no
+    due nurse is teed up, which is most weeks.
     """
     if len(nurses) < 2:
         return []  # a solo ward cannot rotate weekends; coverage owns her days
@@ -360,27 +309,21 @@ def _s17_weekend_off(
     weekend_off_history: dict[str, int],
     completion_misses: list[cp_model.IntVar] | None = None,
 ) -> list[cp_model.LinearExprT]:
-    """S17: weekend-off rotation — 2+2 rest days across the seam (spec S17).
+    """S17: weekend-off rotation, 2+2 rest days across the seam (spec S17).
 
-    A weekend off grants no extra rest: it is the standard two rest days on
-    Fri+Sat of one week continued by the standard two on Sun+Mon of the next.
-    "Due" nurses are those with the fewest completed weekend-offs in the
-    lookback (absent name = zero, so cold start makes everyone due). Facet (i)
-    tee-up: penalise, per due nurse, when she does NOT end this week resting
-    Fri+Sat — a per-nurse sum, mirroring facet (ii), so the solver can tee up
-    as many due nurses as S13's even-presence penalty allows
-    (design 2026-09-09-rotation-fairness-design.md §4). Facet (ii) completion:
-    for each due nurse whose stored prior week ended Fri+Sat off, penalise
-    (heavier) if her Sun+Mon do not close the block — breaking a teed-up block
-    wastes last week's steering. REST is forced on pinned/leave days by H1+H2,
-    so days off for any reason count toward a block, exactly as the spec rules.
+    A weekend off grants no extra rest: the standard two rest days on Fri+Sat
+    of one week continued by the standard two on Sun+Mon of the next. "Due"
+    nurses have the fewest completed weekend-offs in the lookback (absent =
+    zero, so cold start makes everyone due). Facet (i) tee-up: a per-nurse
+    penalty when a due nurse does not end the week resting Fri+Sat, so the
+    solver tees up as many due nurses as S13's evenness allows. Facet (ii)
+    completion: a heavier penalty when a due nurse whose stored prior week
+    ended Fri+Sat off does not get Sun+Mon. REST is forced on pinned days by
+    H2, so days off for any reason count toward a block.
 
-    "Completion outweighs tee-up" (spec S17) is carried structurally rather
-    than by out-weighing the tee-up sum (regression 2026-09-09): the same
-    indicators break phase A's tie, so phase B starts from a roster that
-    already closes every block it can. That holds however many due nurses the
-    team has — the guarantee never rests on a weight ratio a bigger team could
-    overrun — and no tier moves, the weights below are untouched.
+    "Completion outweighs tee-up" is carried structurally (decision 009): the
+    same indicators break phase A's tie, so phase B starts from a roster that
+    already closes every block it can, whatever the team size.
     """
     if len(nurses) < 2:
         return []  # a solo ward cannot rotate weekends; coverage owns her days
@@ -390,14 +333,9 @@ def _s17_weekend_off(
     fri, sat = 5, 6
     terms: list[cp_model.LinearExprT] = []
 
-    # (i) tee-up: each due nurse gets her own miss term, mirroring facet (ii)
-    # below — no shared "any one" flag, so the solver can tee up as many due
-    # nurses as the week can actually afford. S13's even-presence penalty is
-    # the sole counterweight (design 2026-09-09-rotation-fairness-design.md
-    # §4): a weekend-off moves WHERE a nurse's already-fixed rest days land,
-    # never adds rest, so clustering — not headcount — is the only real
-    # cost, and S13 already prices exactly that, self-calibrated to this
-    # team's own numbers. No target percentage is computed anywhere.
+    # (i) tee-up: one miss term per due nurse, no shared "any one" flag. S13's
+    # evenness penalty is the only counterweight: a weekend off moves where
+    # already-fixed rest days land, so clustering is its only real cost.
     for i in sorted(due):
         end = model.new_bool_var(f"s17_tee_end_n{i}")
         model.add(end <= shift_vars[i][fri][ShiftState.REST])
@@ -427,11 +365,11 @@ def _s10_block_balance(
 ) -> list[cp_model.LinearExprT]:
     """S10: balance morning vs afternoon staff each day (spec S10).
 
-    Penalise the gap between the two blocks so they carry similar numbers, plus an
-    extra penalty whenever the afternoon outnumbers the morning — mornings are
-    busier, so a day may lean morning-heavy but never afternoon-heavy. Full shifts
-    sit in both blocks and cancel out, so the gap is really the Am-vs-Pm half-day
-    split: this never touches a nurse's weekly count (S2).
+    Penalise the gap between the two blocks, plus an extra penalty whenever
+    the afternoon outnumbers the morning: mornings are busier, so a day may
+    lean morning-heavy but never afternoon-heavy. Full shifts sit in both
+    blocks and cancel out, so the gap is the Am-vs-Pm half-day split and never
+    touches a weekly count (H10).
     """
     terms: list[cp_model.LinearExprT] = []
 
@@ -506,11 +444,10 @@ def _s12_kind_week_ending(
 ) -> list[cp_model.LinearExprT]:
     """S12: prefer endings that leave next week room to be staffed (spec S12).
 
-    Each week is solved on its own; with H8/H9 hard, a week ending in long
-    trailing streaks and Saturday 7-7s can make the FOLLOWING week provably
-    impossible on a small ward. Penalise an in-week trailing work run reaching
-    5 days (again at 6), and a Saturday 7-7 (which bans next Sunday's 7-7 via
-    the H9 seam). Weights sit below S2: never worth distorting a weekly count.
+    Each week is solved on its own, and with H8/H9 hard a week ending in long
+    streaks and Saturday 7-7s can make the following week impossible on a
+    small ward. Penalise a trailing work run reaching 5 days (again at 6) and
+    a Saturday 7-7 (which bans next Sunday's 7-7 via the H9 seam).
     """
     terms: list[cp_model.LinearExprT] = []
 
@@ -620,8 +557,7 @@ def _s3_fairness_spread(
     if num_nurses < 2:
         return []  # nothing to balance with a single decision-variable nurse
 
-    # Create a concrete IntVar for each nurse's working-day count so that
-    # add_max_equality / add_min_equality receive plain IntVars (not LinearExprs).
+    # add_max_equality / add_min_equality need plain IntVars, not LinearExprs.
     wd_vars: list[cp_model.IntVar] = []
     for n in range(num_nurses):
         wd = model.new_int_var(0, NUM_DAYS, f"s3_wd_n{n}")

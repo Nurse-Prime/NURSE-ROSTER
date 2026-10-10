@@ -434,6 +434,20 @@ comment-only diffs, so each is reviewable.
 and W history moves to `docs/history/build-log.md`; the README points at
 `DEVELOPER.md`.
 
+**Engine layer built 2026-10-10 (decision 025).** The guard
+`tests/test_code_hygiene.py` scans `engine/` and matches real calendar dates
+only, so the invalid example date in `app/cli.py` stays once `app/` joins.
+Decision 003's "says so and dates it" is amended by 025; the rulings the
+engine cited by date got records 026 (standard week), 027 (understaffing)
+and 028 (plain refusals, quality note), and every citation now names a
+decision number or spec rule id. Proven comment-only: the token stream with
+comments and docstrings removed is identical before and after, for every
+engine file. Dated citations in `engine/`: 54 to 0. Prose share: 35% to 29%,
+not the 20% estimated above. Decision 003 requires a docstring on every
+function, class and module, including one-line helpers, and that floor is
+most of the gap; reaching 20% means relaxing 003, which is the user's call
+before the `app/` and `web/` PRs.
+
 **Estimate:** 3 sessions, 3 to 4 PRs. **Risk:** none to behaviour; review-heavy.
 
 ---

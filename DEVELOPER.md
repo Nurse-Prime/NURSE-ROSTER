@@ -613,6 +613,7 @@ Point the suite at a different database with `ROSTER_TEST_DSN`.
 | The real Aranos week stays legal | `test_golden_aranos` |
 | Quality does not decay when the solver is starved | `test_two_phase` |
 | The week seam carries across stored weeks | `test_service` |
+| Source comments cite decisions, never dates (decision 025) | `test_code_hygiene` |
 
 ### Before every commit
 

@@ -230,3 +230,4 @@ direct *or* indirect supervision, so this is lawful, not a workaround.
 | Quality holds under a starved solver | `tests/test_two_phase.py` |
 | Warnings on the output | `tests/test_output.py` |
 | The week seam across stored weeks | `tests/test_service.py` |
+| Comments cite decisions, never dates (decision 025) | `tests/test_code_hygiene.py` |

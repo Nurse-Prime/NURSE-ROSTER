@@ -95,9 +95,8 @@ def solve_week(
     """
     validate_input(roster_input)
 
-    # Refuse a provably-impossible week before CP-SAT ever runs (design §6) —
-    # necessary-condition arithmetic that's cheap, instant, and gives the
-    # in-charge an escalation-ready message instead of a wasted solve.
+    # Refuse a provably impossible week before CP-SAT runs: cheap arithmetic
+    # and an escalation-ready message instead of a wasted solve.
     refusal = precheck_week(
         roster_input.nurses,
         roster_input.limits.coverage_floor,
@@ -160,18 +159,16 @@ def solve_week(
         roster_input.week_start,
     )
 
-    # Two-phase lexicographic solve (spec §5): phase A minimises the
-    # structural exemptions alone — forced rest splits above forced RN
-    # adjacent-full pairs (design 2026-07-17, F1) — phase B locks both in and
-    # polishes the arrangement. Structural, not weighted, so "only when
-    # forced" holds no matter when a slow host stops the search — the same
-    # decay-proofing that hardened H8/H9 and split S1+S2 before it.
+    # Two-phase lexicographic solve (spec §5): phase A minimises the structural
+    # exemptions alone, forced rest splits above forced RN adjacent-full pairs
+    # (decision 027); phase B locks them in and polishes the arrangement.
+    # Structural, not weighted, so "only when forced" holds however early a
+    # slow host stops the search.
     #
-    # The S17(ii) completion indicators are built first so phase A can tie-break on
-    # them and phase B can weight the very same expressions (regression fix
-    # 2026-09-09, design 2026-09-09-rotation-fairness-design.md §4). Empty on
-    # any week where no due nurse is teed up — most weeks — so the tie-break
-    # below then adds nothing at all.
+    # The S17(ii) completion indicators are built first so phase A can
+    # tie-break on them and phase B can weight the same expressions (decision
+    # 009). Empty on any week where no due nurse is teed up, which is most
+    # weeks, so the tie-break then adds nothing.
     completion_misses = objective.s17_completion_misses(
         model,
         shift_vars,
@@ -193,13 +190,11 @@ def solve_week(
     rn_less_expr = cp_model.LinearExpr.sum(rn_less)
     shortfall_expr = cp_model.LinearExpr.sum(shortfalls)
 
-    # --- Phase A: the structural tiers, in lexicographic order (spec §5;
-    # design 2026-07-17; rulings D2/D3). Each is minimised alone, proven as
-    # far as its budget slice allows, and locked as a hard bound before the
-    # next begins. A declared facility carries two extra tiers in front;
-    # an undeclared one gets exactly the two comfort tiers, same slices and
-    # same objectives as before the tiers became data, so its search
-    # trajectory is unchanged.
+    # --- Phase A: the structural tiers, in lexicographic order (spec §5,
+    # decision 027). Each is minimised alone, proven as far as its budget
+    # slice allows, and locked as a hard bound before the next begins. A
+    # declared facility carries two extra tiers in front; an undeclared one
+    # gets exactly the two comfort tiers.
     tiers = _tiers_for(
         roster_input.allow_short_staffed,
         rn_less_expr,
@@ -339,25 +334,14 @@ def _tiers_for(
 ) -> list[_Tier]:
     """The phase-A tiers for this facility, top tier first (spec §5).
 
-    Declared facilities (rulings D2/D3): RN-less blocks (H3), then staff
-    shortfall (H4) — the safety tier outranks the comfort tier. Everyone: rest
-    splits (H8) above RN adjacent-full pairs (H9) — rest is closer to the law's
-    spirit, so no pair saving may buy a split (ruling 2026-07-17).
-
-    The pairs tier carries the S17(ii) completion tie-break (regression fix
-    2026-09-09, design 2026-09-09-rotation-fairness-design.md §4): pair-minimal
-    rosters are plentiful — the optimum is 0 pairs on almost every week — and
-    which one is handed to phase B as its warm start was arbitrary. That let
-    the completion facet, a 60-point term, decay under the time limit: phase B
-    never closes its optimality gap on a real ward, so a term that small is
-    below the noise floor and "completion outweighs tee-up" (spec S17) held
-    only by luck. Breaking the tie toward closing teed-up weekend-off blocks
-    makes the warm start already carry them, and phase B then keeps them
-    unless the full objective genuinely pays to break one. No tier is
-    inverted: phase B's weights are untouched, so S13/S14 still outrank S17
-    and the rule still collapses gracefully. The tie-break vanishes (no vars,
-    same objective, same trajectory) on the ordinary week where no due nurse
-    is teed up.
+    Declared facilities (decision 027): RN-less blocks (H3), then staff
+    shortfall (H4); the safety tier outranks the comfort tier. Everyone: rest
+    splits (H8) above RN adjacent-full pairs (H9), since rest is closer to
+    the law's spirit. The pairs tier carries the S17(ii) completion tie-break
+    (decision 009): pair-minimal rosters are plentiful, and which one phase B
+    warm-starts from would otherwise be arbitrary, letting a 60-point term
+    decay under the time limit. The tie-break vanishes on the ordinary week
+    where no due nurse is teed up.
     """
     tiers: list[_Tier] = []
     if declared:
@@ -372,13 +356,10 @@ class _Budget:
     """A ledger over one solve's deadline (decision 021).
 
     Each tier asks for its ``fraction`` of the whole and gets at most what is
-    still left after the phase-B reserve; phase B then gets whatever remains,
-    never less than the reserve. Spent time is measured in the units
-    :func:`_make_solver` limits by (``_spent``), so deterministic mode keeps
-    working. An undeclared facility's two tiers (0.25 + 0.5) can never reach
-    the cap, so its slices are exactly the fixed fractions they always were;
-    only a declared facility's overflow (1.25 of the limit before the reserve)
-    is actually trimmed.
+    left after the phase-B reserve; phase B gets the rest, never less than the
+    reserve. Spent time is measured in the units :func:`_make_solver` limits
+    by, so deterministic mode keeps working. Only a declared facility's
+    overflow (1.25 of the limit before the reserve) is ever trimmed.
     """
 
     def __init__(self, total: float, reserve: float = _PHASE_B_MIN_SECONDS) -> None:
@@ -430,13 +411,10 @@ def _lock_tiers(
     """Minimise each tier alone, in order, locking its count as a hard bound.
 
     Returns ``None`` when the first tier proves the week INFEASIBLE, so the
-    caller can diagnose why: once any tier has produced a roster, every later
-    tier has an incumbent satisfying its bounds, so INFEASIBLE there is a
-    model-building bug and raises. UNKNOWN on any tier is a timeout, never a
-    proof of infeasibility — raises :class:`SolverTimedOut`, so the engine
-    never tells a nurse a week is impossible when it merely ran out of time.
-    FEASIBLE locks the incumbent (phase B may still reduce it, and the quality
-    note says the proof was cut short).
+    caller can diagnose why; a later tier always has an incumbent, so
+    INFEASIBLE there is a model-building bug and raises. UNKNOWN is a timeout,
+    never a proof of infeasibility, and raises :class:`SolverTimedOut`.
+    FEASIBLE locks the incumbent; the quality note says the proof was cut short.
     """
     statuses: list[CpSolverStatus] = []
     wall_time = 0.0
@@ -481,13 +459,11 @@ def _lock_tiers(
 def _make_solver(time_limit_s: float, num_workers: int | None) -> cp_model.CpSolver:
     """A CP-SAT solver with the run's wall-clock and parallelism bounds applied.
 
-    CP-SAT runs workers in parallel (fast), so the exact roster is not guaranteed
-    identical run-to-run — but every roster it returns is provably legal, and the
-    soft rules drive it to the same *quality* (see tests/test_golden_aranos).
-
-    Under ``ROSTER_SOLVER_DETERMINISTIC`` (tests only) the budget is CP-SAT
-    deterministic time on a fixed, interleaved worker count instead, so the
-    same budget gives the same roster on any machine.
+    Parallel workers make the exact roster vary run to run; every roster is
+    still provably legal and of the same quality. Under
+    ``ROSTER_SOLVER_DETERMINISTIC`` (tests only) the budget is deterministic
+    time on a fixed worker count, so the same budget gives the same roster on
+    any machine (decision 014).
     """
     solver = cp_model.CpSolver()
     if _deterministic():
@@ -529,17 +505,14 @@ def _diagnose_infeasibility(
     *,
     allow_short_staffed: bool = False,
 ) -> InfeasibleResult:
-    """Identify WHY a week CP-SAT proved infeasible, as sharply as possible.
+    """Identify why a week CP-SAT proved infeasible, as sharply as possible.
 
     CP-SAT only reports "no solution". Three layers, sharpest certainty first:
     a per-day scan for a date where coverage or RN presence is provably
-    impossible; then a per-nurse probe for a nurse whose own rules collide
-    (see _solo_collision_refusal); then the honest generic fallback.
-
-    ``allow_short_staffed`` mirrors the declared facility's relaxed H3/H4
-    (rulings D2/D3): the RN and floor scans below are certainties only under
-    the HARD rule, so a declared facility skips them and falls through to the
-    F2 remnant check (>= 1 staff) and the personal-rule probes.
+    impossible, a per-nurse probe for a nurse whose own rules collide, then
+    the honest generic fallback. The RN and floor scans are certainties only
+    under the hard rule, so a declared facility (decision 027) skips them and
+    keeps only the one-staff remnant check and the personal-rule probes.
     """
     pinned = pinned_cells(requests, leave, nurses, week_start).all
 
@@ -589,11 +562,11 @@ def _diagnose_infeasibility(
 
 
 def _no_rn_refusal(date: datetime.date, blocked_rns: list[str]) -> InfeasibleResult:
-    """A day no Registered Nurse can work — named plainly, tired RNs first.
+    """A day no Registered Nurse can work, named plainly, tired RNs first.
 
-    No spec codes in the prose (first-external-user finding, 2026-07-16):
-    ``failing_constraint`` carries the machine code; the sentence speaks the
-    in-charge's language and says what to do next.
+    No spec codes in the prose (decision 028): ``failing_constraint`` carries
+    the machine code; the sentence speaks the in-charge's language and says
+    what to do next.
     """
     day = date.strftime("%A %d %b %Y")
     if blocked_rns:
@@ -663,9 +636,8 @@ def _floor_refusal(
 def _generic_refusal() -> InfeasibleResult:
     """The honest team-level fallback, in the in-charge's language.
 
-    Never blames the hours cap: since hard H10 (spec, 2026-07-14) every week
-    is exactly the standard 40h, so the 60h cap cannot be what failed — the
-    old fallback's "likely H5" line was stale the day H10 shipped.
+    Never blames the hours cap: under hard H10 (decision 026) every week is
+    the standard 40h, so the 60h cap cannot be what failed.
     """
     return InfeasibleResult(
         reason=(
@@ -685,9 +657,9 @@ def _generic_refusal() -> InfeasibleResult:
 
 
 # One relaxation probe per personal rule that can join a solo collision: zero
-# the H7 carry-over seam, or skip H9 (fulls apart). H8 left this list with the
-# forced-split exemption (design 2026-07-17): splits are available whenever
-# forced, so rests-together can no longer make a nurse's week unsatisfiable.
+# the H7 carry-over seam, or skip H9 (fulls apart). H8 is not probed: with the
+# forced-split exemption (decision 027) splits are available whenever forced,
+# so rests-together can never make a nurse's week unsatisfiable.
 _SOLO_RELAXATIONS = ("H7", "H9")
 
 # A 1-nurse model solves in milliseconds; bound each probe anyway so the
@@ -711,17 +683,14 @@ def _solo_collision_refusal(
 ) -> InfeasibleResult | None:
     """Name the nurse(s) whose own week admits no legal arrangement at all.
 
-    A nurse's personal rules — pins (H2), hours cap (H5), carry-over streak
-    (H7), fulls-apart (H9), the standard count (H10) — do not involve her
-    teammates (rests-together left this list with the forced-split exemption,
-    design 2026-07-17), so if they alone are unsatisfiable the whole
-    week is infeasible no matter how the team is arranged, and the refusal can
-    say exactly who and why (the sharpest cold-start edge: a hand-typed
-    carry-over streak colliding with a request, standard-week follow-up #1).
-    Each rule keeps its single implementation: the probe reuses the solver's
-    own constraint builders on a one-nurse model, then relaxes one rule at a
-    time to name the collision. Diagnosis only — the week is already proven
-    infeasible, so a probe can sharpen the reason but never create a refusal.
+    A nurse's personal rules (pins H2, hours cap H5, carry-over streak H7,
+    fulls-apart H9, the standard count H10) do not involve her teammates, so
+    if they alone are unsatisfiable the whole week is infeasible however the
+    team is arranged, and the refusal can say exactly who and why. The probe
+    reuses the solver's own constraint builders on a one-nurse model, then
+    relaxes one rule at a time to name the collision. Diagnosis only: the
+    week is already proven infeasible, so a probe can sharpen the reason but
+    never create a refusal.
     """
     budget = _Budget(_SOLO_DIAGNOSIS_SECONDS, reserve=0.0)
     stuck: list[tuple[Nurse, list[str]]] = []
@@ -794,15 +763,13 @@ def _solo_feasible(
 ) -> bool:
     """Can this nurse's own week be arranged at all, teammates aside?
 
-    A one-nurse model built from the same constraint builders the real solve
-    uses; coverage (H3/H4) is excluded because it needs the team. ``drop``
-    relaxes one rule ("H7" zeroes the carry-over seam, "H9" skips the builder)
-    so a collision can be attributed. H8 is built with its split vars free
-    (this probe is feasibility-only), exactly matching the full model's
-    forced-split semantics — a nurse whose week works only WITH a split is
-    arrangeable, not stuck. Conservative: only a proven INFEASIBLE counts as
-    False — the trust guarantee never rests on a probe. ``budget`` is the
-    diagnosis-wide ledger: a probe never takes more than what is left of it.
+    A one-nurse model from the same constraint builders the real solve uses;
+    coverage (H3/H4) is excluded because it needs the team. ``drop`` relaxes
+    one rule ("H7" zeroes the carry-over seam, "H9" skips the builder) so a
+    collision can be attributed. H8's split variables are left free, so a week
+    that works only with a split is arrangeable, not stuck. Conservative: only
+    a proven INFEASIBLE counts as False. ``budget`` is the diagnosis-wide
+    ledger; a probe never takes more than what is left of it.
     """
     model = cp_model.CpModel()
     shift_vars = _make_vars(model, [nurse])
@@ -892,12 +859,9 @@ def _carry_forces_rest(
 ) -> bool:
     """True when carry-over provably forces this nurse to rest on day_idx.
 
-    One provable claim only: day 0 when streak >= 6 — a full streak entering
-    the week cannot legally work Sunday (spec H7, pure law). The short-lived
-    day-1 "Monday trap" claim (PR #59) was rolled back with the H8
-    forced-split exemption (design 2026-07-17): resting Sunday ALONE now
-    resets a streak, so a 5-day streak no longer pins Monday — those weeks
-    generate with a split warning instead of refusing.
+    One provable claim only: day 0 when the streak is already at the cap (H7).
+    No claim about Monday: resting Sunday alone resets a streak under the
+    forced-split exemption (decision 027), so a 5-day streak does not pin it.
     """
     streak = carry_over.get(nurse_name, 0)
     return day_idx == 0 and streak >= limits.max_consecutive_days
@@ -923,11 +887,10 @@ def _make_vars(model: cp_model.CpModel, nurses: list[Nurse]) -> ShiftVars:
 
 
 def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
-    """Consecutive working days ending on the week's last day (Saturday).
+    """Consecutive working days ending on Saturday: next week's carry_over (H7).
 
-    Starts from the incoming carry-over streak and resets on any rest, so a streak
-    that spans the week seam is carried through. This is the value that becomes next
-    week's carry_over (spec §10 / H7).
+    Starts from the incoming streak and resets on any rest, so a streak that
+    spans the week seam is carried through.
     """
     streak = incoming
     for state in schedule:
@@ -935,13 +898,12 @@ def _trailing_work_streak(schedule: list[ShiftState], incoming: int) -> int:
     return streak
 
 
-# A phase-B FEASIBLE whose PROVEN gap exceeds this fraction gets a note. The
-# 2026-07-16 production finding measured a ≥29% proven gap on the live host
-# that cost rotation fairness (repeated Sunday 7-7s, dropped weekend-offs) —
-# substance, not polish. Below the threshold, FEASIBLE usually just means
-# "optimal but unproven" (CP-SAT's bound stays loose long after the incumbent
-# is best; healthy 30s solves at real ward size measured 4–10%), and noting
-# every such week would cry wolf — the old gap heuristic's failure.
+# A phase-B FEASIBLE whose proven gap exceeds this fraction gets a note. A
+# wide gap is measured lost fairness (repeated Sunday 7-7s, dropped weekends
+# off), not missing proof; below it FEASIBLE usually means "optimal but
+# unproven", since CP-SAT's bound stays loose long after the incumbent is best
+# (healthy 30s solves at ward size measure 4–10%), and noting every such week
+# would cry wolf (decision 028).
 _QUALITY_GAP_THRESHOLD = 0.15
 
 
@@ -954,16 +916,12 @@ def _quality_note(
 ) -> str | None:
     """A transient note when the search was cut short in a way that matters.
 
-    The phase statuses are the sharp signal the phased design buys. A
-    structural tier reported OPTIMAL means that count is *proven* best;
-    ``status_a`` arrives here already folded across every tier
+    A structural tier reported OPTIMAL means that count is proven best;
+    ``status_a`` arrives already folded across every tier
     (:attr:`_LockedTiers.folded_status`). A phase B that stopped at FEASIBLE
     is silent only while its proven gap (objective vs ``best_bound``) stays
-    small — a wide gap is
-    measured lost fairness, not missing proof, and is said out loud
-    (2026-07-16 finding; threshold above). Every roster this note rides on is
-    already legal — H10 is hard, so weekly counts can never decay regardless
-    of what this note says (spec H10).
+    under the threshold above (decision 028). Every roster this note rides on
+    is already legal: H10 is hard, so weekly counts never decay.
     """
     if status_a == cp_model.FEASIBLE:
         return (
@@ -1034,10 +992,8 @@ def _extract_solution(
         grid[nurse.name] = schedule
         weekly_hours[nurse.name] = hours
 
-    # SRN: fixed 4-7 Mon–Fri, REST on Sun and Sat (not a decision, not in coverage).
-    # Her own pins still override the fixed schedule — H2 ("no shift on a D(r)/leave
-    # date") applies to every nurse, so a day she requested off or is on leave shows
-    # as that, never as 4-7. (She is outside coverage, so this affects only her row.)
+    # SRN: fixed 4-7 Mon–Fri, REST on Sun and Sat (not a decision, not in
+    # coverage). Her own pins still override it: H2 applies to every nurse.
     if srn is not None:
         srn_pins = pinned_cells(
             roster_input.requests, roster_input.leave, [srn], week_start

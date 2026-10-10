@@ -1,7 +1,7 @@
 """Pure data types for the nurse-roster engine.
 
-No solver logic lives here — this module only describes shapes (what things ARE).
-It has zero imports from OR-Tools so the vocabulary stays usable anywhere.
+No solver logic lives here, and nothing imports OR-Tools, so the vocabulary
+stays usable anywhere.
 """
 
 import datetime
@@ -14,10 +14,8 @@ from engine.config import STATUTORY_LIMITS, LegalLimits
 # Constants
 # ---------------------------------------------------------------------------
 
-# One roster week runs Sunday (index 0) … Saturday (index 6). A fixed structural
-# fact of the domain, so it lives with the data vocabulary and is imported by
-# every module that walks the week (constraints, objective, solver, pins) — one
-# definition, never repeated.
+# One roster week runs Sunday (index 0) … Saturday (index 6). Defined once here
+# and imported by every module that walks the week.
 NUM_DAYS: int = 7
 
 
@@ -37,11 +35,9 @@ class Rank(Enum):
 class LeaveType(Enum):
     """The kinds of formal leave a nurse can be booked off for.
 
-    All five make a day equally unavailable — the engine treats them
-    identically when pinning cells (H2). The distinction is kept because the
-    in-charge accounts for them separately on the paper register, and it is
-    what the grid shows her when she reads a rest day back. No scheduling rule
-    branches on the type in v1.
+    All five make a day equally unavailable (H2). The distinction is kept
+    because the in-charge accounts for them separately on the paper register
+    and reads it back off the grid; no v1 rule branches on it.
     """
 
     ANNUAL = "annual"
@@ -54,8 +50,8 @@ class LeaveType(Enum):
 class ShiftState(Enum):
     """All possible states for a (nurse, day) decision slot.
 
-    Properties on each member encode the scheduling facts that constraints need,
-    so every rule reads from one place rather than repeating lookup tables.
+    The properties encode the scheduling facts constraints need, so every
+    rule reads them from one place.
     """
 
     AM = "Am"  # 07:00–13:00, morning half-day
@@ -108,19 +104,11 @@ class ShiftState(Enum):
 class Nurse:
     """One member of the team, as the engine needs to know her.
 
-    Deliberately three fields: the roster only ever asks "who is she, what may
-    she legally do, and is she a midwife" — so nothing else about a real person
-    is collected or stored (checklist §6 T1, "collect only the data you
-    actually need"). ``name`` is the identity everywhere: it keys the grid, the
-    carry-over streaks, and the week seam across stored weeks, which is why
-    renaming a nurse migrates her name through past rosters rather than
-    creating a new person (see ``app.store.rename_nurse``).
-
-    ``rank`` is the only field any hard rule reads — it decides who satisfies
-    the RN floor (H3) and who is exempt from the decision variables at all
-    (the SRN's 4-7 is pre-set, spec §1). ``is_midwife`` is carried but unused
-    by v1's rules: the maternity midwife floor is parked until maternity is
-    big enough to roster on its own (spec §9).
+    Three fields on purpose: the roster collects nothing else about a person
+    (checklist §6). ``rank`` is the only field a hard rule reads (H3, and the
+    SRN's pre-set 4-7, spec §1). ``is_midwife`` is carried but unused in v1
+    (spec §9). ``name`` keys the grid and the history inside the engine; the
+    application maps it from the nurse's row (decision 020).
     """
 
     name: str
@@ -148,11 +136,10 @@ class LeaveEntry:
 
 @dataclass(frozen=True)
 class SundayHistory:
-    """One nurse's recent Sunday record — the S16 rotation input (spec §1).
+    """One nurse's recent Sunday record, the S16 rotation input (spec §1).
 
-    Counts are over the caller's lookback window (the service reads the last 4
-    stored weeks). Never entered by hand: derived from stored weeks, absent =
-    zero history (cold start rotates freely).
+    Counts are over the caller's lookback window. Never entered by hand:
+    derived from stored weeks, and absent means zero history.
     """
 
     fulls: int  # Sundays worked as 7-7 in the window
@@ -161,17 +148,11 @@ class SundayHistory:
 
 @dataclass(frozen=True)
 class WeekHistory:
-    """What the stored weeks contribute to one week's solve (spec §1).
+    """What the stored weeks contribute to one week's solve (spec §1, decision 019).
 
-    Every field is derived from earlier stored rosters by the application
-    layer — never entered by hand, except the carry-over streak a nurse the
-    tool has never rostered answers at onboarding (spec §10). The defaults are
-    the documented cold-start state: nothing known, every rotation free.
-
-    The first two fields shape the roster itself (H7 across the seam, H9's
-    Saturday-to-Sunday pair); the next three steer the objective (S16, S17);
-    the last four feed only the two overdue-rotation warnings, never the
-    search. An absent name means zero / unknown / not teed, throughout.
+    Derived by the application layer, never entered by hand, except the
+    carry-over streak answered at onboarding (spec §10). The defaults are the
+    cold-start state; an absent name means zero / unknown / not teed.
     """
 
     # Trailing consecutive-work days as of the previous Saturday (0–6).
@@ -185,8 +166,8 @@ class WeekHistory:
     prev_weekend_rest: dict[str, bool] = field(default_factory=dict)
     # Completed weekend-offs per nurse in the lookback window (S17).
     weekend_off_history: dict[str, int] = field(default_factory=dict)
-    # Self-calibrated overdue-rotation facts (design 2026-09-09-rotation-
-    # fairness-design.md §3-§4). None/empty: no basis yet to judge "overdue".
+    # Self-calibrated overdue-rotation facts (the S16/S17 overdue warnings).
+    # None/empty: no basis yet to judge "overdue".
     sunday_cycle_weeks: int | None = None
     weeks_since_full_sunday: dict[str, int] = field(default_factory=dict)
     weekend_off_cycle_weeks: int | None = None
@@ -197,16 +178,10 @@ class WeekHistory:
 class RosterInput:
     """Everything the solver needs to generate one week's roster.
 
-    week_start must be a Sunday; the week runs Sun–Sat (spec §scope).
-    ``history`` is what the stored weeks contribute (:class:`WeekHistory`);
-    its default is the cold-start state.
-
-    limits holds the fixed legal envelope (including the staffing floor,
-    H4) and defaults to STATUTORY_LIMITS — real callers never override it,
-    so the law applies automatically (see engine.config.LegalLimits). There
-    is no per-facility "config" left: the 2026-07-14 standard-week ruling
-    removed the configurable coverage target, and the floor is now fixed
-    law rather than a per-facility setting.
+    ``week_start`` must be a Sunday; the week runs Sun–Sat. ``history`` is
+    what the stored weeks contribute, defaulting to cold start. ``limits`` is
+    the fixed legal envelope and defaults to STATUTORY_LIMITS; there is no
+    per-facility coverage setting (decision 026).
     """
 
     week_start: datetime.date
@@ -215,10 +190,9 @@ class RosterInput:
     leave: list[LeaveEntry]
     limits: LegalLimits = STATUTORY_LIMITS
     history: WeekHistory = field(default_factory=WeekHistory)
-    # Standing short-staffed declaration (rulings D2/D3, 2026-07-17): relaxes
-    # H3/H4 into phase-A-minimized warned shortfalls. NEVER defaults on — the
-    # facility opts in once, in settings, after reading the indirect-
-    # supervision condition (2026-07-18 ruling).
+    # Standing short-staffed declaration (decision 027): relaxes H3/H4 into
+    # minimised, warned shortfalls. Never on by default; the facility opts in
+    # once, in settings, after reading the indirect-supervision condition.
     allow_short_staffed: bool = False
 
 
@@ -229,16 +203,14 @@ class RosterInput:
 
 @dataclass(frozen=True)
 class SolveStats:
-    """How the two-phase search actually ran — facts about the solve run,
-    not the roster (spec §7; added 2026-07-16 after measured production decay).
+    """How the two-phase search ran: facts about the run, not the roster (spec §7).
 
-    Statuses are CP-SAT status names ("OPTIMAL", "FEASIBLE", "UNKNOWN").
-    ``objective`` is phase B's returned score and ``best_bound`` its proven
-    lower bound — equal once optimality is proven; their gap is how far the
-    returned roster *provably* might sit from the best arrangement. Both are
-    None when phase B produced no solution of its own (the phase-A fallback).
-    Transient like ``quality_note``: never persisted, because a stored week's
-    durable facts are all derivable from the grid — these describe one run.
+    Statuses are CP-SAT status names. ``objective`` is phase B's score and
+    ``best_bound`` its proven lower bound; their gap is how far the returned
+    roster provably might sit from the best arrangement. Both are None when
+    phase B produced no solution of its own. Transient like ``quality_note``:
+    never persisted, since a stored week's durable facts are all derivable
+    from the grid (decision 028).
     """
 
     phase_a_status: str
@@ -255,7 +227,7 @@ class BlockCoverage:
     staff_count: int
     rn_present: bool  # at least one RN on this block — the H3 guarantee
     at_floor: bool  # True when staff_count equals limits.coverage_floor — a warning
-    # True when staff_count < floor (rulings D2/D3, 2026-07-17) — short-staffed fact
+    # True when staff_count < floor: possible only under the declaration (decision 027)
     below_floor: bool = False
 
 
@@ -263,14 +235,9 @@ class BlockCoverage:
 class RosterOutput:
     """The solver's successful result for one week.
 
-    grid[nurse_name] is a list of 7 ShiftStates, index 0 = Sunday … 6 = Saturday.
-    coverage[day_index] is a (morning, afternoon) pair of BlockCoverage.
-    ending_streak[nurse_name] is the count of consecutive working days as of
-    Saturday — it becomes next week's incoming carry_over, closing the week seam
-    automatically (spec §10).
-    ending_saturday_full (property) is True per nurse when this week's Saturday
-    is a 7-7 — it becomes next week's prev_saturday_full, closing the H9 seam
-    the same way ending_streak closes H7's.
+    grid[nurse_name] is 7 ShiftStates, index 0 = Sunday … 6 = Saturday.
+    ending_streak and ending_saturday_full become next week's history,
+    closing the H7 and H9 seams automatically (spec §10).
     """
 
     week_start: datetime.date
@@ -279,19 +246,17 @@ class RosterOutput:
     ending_streak: dict[str, int]
     coverage: list[tuple[BlockCoverage, BlockCoverage]]
     warnings: list[str]
-    # About the solve RUN, not the roster: set only when the search was cut
-    # short in a way that matters (counts unproven, or arrangement unpolished).
-    # Unlike warnings it is not derivable from the grid, so it is shown once
-    # at generation time and never persisted (spec §7).
+    # About the solve run, not the roster: set only when the search was cut
+    # short in a way that matters. Not derivable from the grid, so shown once
+    # at generation time and never persisted (spec §7, decision 028).
     quality_note: str | None = None
-    # How the search ran (phase statuses, objective vs proven bound, wall time).
-    # Transient for the same reason as quality_note; the web layer logs it so
-    # production search health is queryable after the fact (checklist §8).
+    # How the search ran. Transient for the same reason; the web layer logs it
+    # so production search health is queryable after the fact (checklist §8).
     solve_stats: SolveStats | None = None
 
     @property
     def ending_saturday_full(self) -> dict[str, bool]:
-        """True per nurse when Saturday is a 7-7 — next week's H9 seam input.
+        """True per nurse when Saturday is a 7-7: next week's H9 seam input.
 
         Derived from the grid rather than stored, so it can never disagree
         with it.
@@ -301,9 +266,9 @@ class RosterOutput:
         }
 
 
-# The machine-readable refusal vocabulary. The web layer translates these keys
-# (EN/AF); the engine's own ``reason`` stays the English fallback, so the two
-# layers can never disagree about *which* refusal happened, only phrase it.
+# The machine-readable refusal vocabulary (decision 028). The web layer
+# translates these keys (EN/AF); the engine's own ``reason`` stays the English
+# fallback, so the two layers can never disagree about which refusal happened.
 REASON_KEYS: frozenset[str] = frozenset(
     {
         "team_too_small",  # precheck: fewer than 2 x floor nurses
@@ -326,11 +291,10 @@ REASON_KEYS: frozenset[str] = frozenset(
 class InfeasibleResult:
     """Returned when no roster can satisfy all hard constraints.
 
-    The engine never silently emits a broken roster — it returns this instead.
-    reason is a plain-language message suitable for showing to the nurse-in-charge.
-    reason_key/reason_params are the same refusal as machine-readable facts, so
-    the web layer can re-render it in the reader's language (reason stays the
-    English fallback).
+    The engine never silently emits a broken roster; it returns this instead.
+    ``reason`` is plain language for the nurse-in-charge; ``reason_key`` and
+    ``reason_params`` are the same refusal as machine-readable facts, so the
+    web layer can re-render it in the reader's language (decision 028).
     """
 
     reason: str
@@ -342,10 +306,8 @@ class InfeasibleResult:
     def __post_init__(self) -> None:
         """Reject a refusal whose key the web layer could not translate.
 
-        A typo'd key would silently fall through to the English fallback and
-        an Afrikaans reader would get an untranslated refusal — a quiet
-        failure. Failing loudly at construction keeps the engine's vocabulary
-        and the i18n catalog in step (both are checked by tests/test_i18n.py).
+        A typo'd key would fall through to the English fallback, a quiet
+        failure for an Afrikaans reader; tests/test_i18n.py checks both sides.
         """
         if self.reason_key not in REASON_KEYS:
             raise ValueError(f"Unknown reason_key: {self.reason_key!r}")
