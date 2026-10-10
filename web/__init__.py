@@ -142,12 +142,11 @@ def _require_production_config() -> None:
 def _solver_workers_from_env() -> int | None:
     """Parse SOLVER_WORKERS: a cap on CP-SAT's parallel search workers.
 
-    Unset or blank means None — the library default, right for a dev machine
-    with real cores. Production sets a small cap (e.g. 2): on a ~1-CPU host
-    the many-worker default thrashes the core and the search visibly decays
-    (measured 2026-07-16: a live roster ≥29% above the best a healthy search
-    reaches). A malformed value is ignored with a warning rather than taking
-    the app down — but never silently (§7).
+    Unset or blank means None, the library default, right for a dev machine
+    with real cores. Production sets a small cap: on a one-CPU host the
+    many-worker default thrashes the core and the search decays (decision
+    028). A malformed value is ignored with a warning rather than taking the
+    app down, but never silently (§7).
     """
     raw = os.environ.get("SOLVER_WORKERS", "").strip()
     if not raw:
@@ -166,26 +165,15 @@ def _solver_workers_from_env() -> int | None:
 
 
 def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask:
-    """Build the Flask app, wired to a Postgres database (build-plan P2).
+    """Build the Flask app, wired to a Postgres database.
 
-    The app-factory pattern: each call is an independent app, so a test can spin
-    one up against its own database (mirrors how :func:`app.cli.main` takes
-    ``--db``). The DSN falls back to the ``DATABASE_URL`` environment variable,
-    then to the local Supabase stack — the same defaults the CLI uses, so both
-    interfaces read and write the same data.
-
-    The database is checked once, here, against the schema this code reads
-    (``verify_database``, decision 023): a deploy whose migration never reached
-    the database fails to start instead of failing every request. A test that
-    builds an app around an unreachable address passes ``False``.
-
-    ``OWNER_ID`` is the account every query is scoped to. Until P3 wires real
-    Supabase Auth logins it is the fixed dev owner; P3 replaces it with the
-    logged-in user's id per request.
-
-    With ``ENV=production`` set, every secret must come explicitly from the
-    environment — the app refuses to boot on a dev default (P4), so a deploy
-    can never silently run with the local demo keys or a known session key.
+    Each call is an independent app, so a test can spin one up against its
+    own database. The DSN falls back to ``DATABASE_URL``, then to the local
+    Supabase stack, the same defaults the CLI uses. The database is checked
+    once here against the schema this code reads (decision 023); a test that
+    builds an app around an unreachable address passes ``verify_database``
+    as ``False``. In production every secret must come from the environment
+    (decision 012).
     """
     _require_production_config()
     # Observability (P6, §8): structured JSON logging to stdout, and Sentry only
@@ -201,7 +189,7 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
     # Fail at boot, not per request, when the code is ahead of the database.
     # Under gunicorn --preload this runs in the master before any worker forks,
     # so a deploy ahead of its migration is marked failed and the host keeps
-    # the previous version serving (decision 023; the 2026-10-07 outage).
+    # the previous version serving (decision 023).
     if verify_database:
         store.verify_database(app.config["DATABASE_URL"])
     # The pool every request draws its connection from (web.db, decision 024).
@@ -209,7 +197,7 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
     # connection opened here would be shared by every forked worker. Each
     # worker opens it on its first request.
     app.extensions[POOL_KEY] = store.open_pool(app.config["DATABASE_URL"])
-    # Solver parallelism cap (2026-07-16 decay finding) — see the parser's why.
+    # Solver parallelism cap (decision 028); see the parser's why.
     app.config["SOLVER_WORKERS"] = _solver_workers_from_env()
     # The solver the generate handlers hand to app.service.generate_week: the
     # real engine with this host's worker cap bound in. Tests put a fake here
@@ -230,13 +218,12 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
         "SUPABASE_SERVICE_ROLE_KEY", _LOCAL_SERVICE_ROLE_KEY
     )
     app.secret_key = os.environ.get("SECRET_KEY", _DEV_SECRET_KEY)
-    # Cookie transport hardening (security audit 2026-07-13). Render already
-    # redirects http→https, but the browser attaches cookies to the plain-http
-    # request BEFORE the redirect — only the Secure flag keeps them off the
-    # wire there. Production-only: local dev serves http://127.0.0.1, where a
-    # Secure session cookie would be dropped and sign-in would silently break.
-    # Lax, not Strict: the OAuth callback is a cross-site top-level GET and
-    # must still carry the session cookie holding the PKCE verifier.
+    # Cookie transport hardening. Render redirects http to https, but the
+    # browser attaches cookies to the plain-http request before the redirect;
+    # only the Secure flag keeps them off the wire there. Production-only:
+    # local dev serves http://127.0.0.1, where a Secure cookie would be dropped
+    # and sign-in would silently break. Lax, not Strict: the OAuth callback is
+    # a cross-site top-level GET that must carry the PKCE verifier's cookie.
     app.config["SESSION_COOKIE_SECURE"] = _is_production()
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     # The one public hostname the site answers on. Production sets
@@ -247,7 +234,7 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
     app.config["CANONICAL_HOST"] = os.environ.get("CANONICAL_HOST") or None
     app.permanent_session_lifetime = auth.SESSION_LIFETIME
     # Tests may disable the login wall; OWNER_ID is then the acting account
-    # (mirrors CSRF_PROTECT below). Both are always ON for a real run.
+    # (mirrors CSRF_PROTECT below). Both are always on for a real run.
     app.config.setdefault("LOGIN_DISABLED", False)
     app.config.setdefault("OWNER_ID", store.DEV_OWNER_ID)
     # CSRF token enforcement (below). On by default; a test client sets it False to
@@ -310,7 +297,7 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
 
     @app.before_request
     def _origin_and_csrf_guard() -> None:
-        """Two layered defenses on state-changing requests (review #8).
+        """Two layered defenses on state-changing requests.
 
         (1) Origin check: a write whose ``Origin`` host isn't ours is a cross-site
         submission (e.g. a malicious page deleting a nurse). Same-origin posts match
@@ -334,7 +321,7 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
 
     @app.before_request
     def _require_login() -> WerkzeugResponse | None:
-        """Every page needs a signed-in user (P3); the PWA shell stays public.
+        """Every page needs a signed-in user; the PWA shell stays public.
 
         Registered after the CSRF guard, so the login/signup forms are still
         CSRF-protected. ``g.owner_id`` is the account every query is scoped to —
@@ -358,7 +345,7 @@ def create_app(dsn: str | None = None, *, verify_database: bool = True) -> Flask
 
     @app.after_request
     def _security_headers(response: Response) -> Response:
-        """Set the CSRF cookie (once) and baseline hardening headers (review #8)."""
+        """Set the CSRF cookie (once) and baseline hardening headers."""
         token = getattr(g, "csrf_token", None)
         if token and request.cookies.get(_CSRF_COOKIE) != token:
             response.set_cookie(

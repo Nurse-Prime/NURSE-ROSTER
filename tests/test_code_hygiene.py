@@ -1,18 +1,17 @@
 """Comments state invariants, never dates (decision 025).
 
 A date in source is a pointer to history the reader must go and find; the
-history belongs in docs/decisions, cited by number. The scanned roots grow as
-each layer is de-narrated.
+history belongs in docs/decisions, cited by number. Every source root is scanned.
 """
 
 import re
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-_SCANNED_ROOTS = ("engine", "app")
+_SCANNED_ROOTS = ("engine", "app", "web")
 
-# Real calendar dates only, so an invalid example date in an error message's
-# docstring (a "2026-13-01" shown to explain a validation message) is not a hit.
+# Real calendar dates only: a deliberately invalid example date in a docstring
+# (a thirteenth month, say) is an illustration, not a citation.
 _DATE = re.compile(r"\b20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b")
 
 

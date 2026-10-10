@@ -1,35 +1,12 @@
-"""Structured logging for the web service (build-plan P6, checklist §8 [T1]).
+"""Structured logging for the web service (checklist §8, decision 002).
 
-One job: make production legible. Render captures a process's **stdout**, so we
-log there in a machine-parseable shape — one JSON object per line — that a person
-or a log search can reconstruct an incident from. The reliability bar is
-"you can tell what happened when something goes wrong" without a debugger and
-without ever leaking a secret or a person's data.
-
-What we deliberately log and never log
---------------------------------------
-We record *identifiers*, never *identities*: the ``owner_id`` UUID, a facility
-id, a week date — enough to trace one account's activity — but never a nurse's
-name, an account email, a password, a token, or a session cookie (§8). Personal
-data in logs is the classic privacy leak; keeping names out by construction means
-a log dump is not a data breach.
-
-The allow-list below is most of that guarantee; the rest is that URLs carry
-only ids (decision 018), so ``path`` — a legitimately allowed field — never
-holds a name. A field is only safe if its *contents* are, not just its name.
-
-Two log channels share this format:
-
-* the **request log** — one line per HTTP request (method, path, status,
-  latency, request id, owner id when known), wired by :func:`web.create_app`'s
-  ``after_request`` hook;
-* the **audit log** — a ``"audit"`` event whenever a roster is generated or a
-  team/config is changed (§8 [T2]), emitted from the view call sites.
-
-Both are plain :mod:`logging` records carrying a structured ``extra``; the
-:class:`JsonFormatter` renders the whitelisted fields and drops everything else,
-so a stray ``logger.info("name=%s", nurse.name)`` could never quietly emit a name
-through this formatter — only the named fields below are ever serialised.
+One JSON object per line on stdout, which the host captures. Identifiers,
+never identities: an owner id, a facility id, a week date, and never a nurse's
+name, an email, a password, a token or a cookie. The allow-list below is most
+of that guarantee; the rest is that URLs carry only ids (decision 018), so
+``path`` never holds a name. The request log, the audit log and the solve
+lines all share the format, and :class:`JsonFormatter` drops every field not
+named in the allow-list, so a stray ``logger.info`` can never leak a name.
 """
 
 import json
@@ -121,7 +98,7 @@ def _jsonable(value: object) -> object:
 
 
 def configure_logging() -> None:
-    """Send the structured logger to stdout once, as JSON lines (P6).
+    """Send the structured logger to stdout once, as JSON lines.
 
     Idempotent: calling it twice (two app factories in one test process) does not
     stack duplicate handlers. Level is INFO — request and audit lines are
@@ -150,12 +127,9 @@ def log_request(
 ) -> None:
     """Emit one structured line for a completed request (§8).
 
-    ``owner_id`` is the account UUID when known (an identifier, never an email).
-    The path carries no query string — query parameters can hold user input we do
-    not want in logs. Paths themselves carry only ids (decision 018), never a
-    nurse's or a facility's name, which is what keeps them loggable at all.
-    ``request_id`` ties this line to any error traceback logged for the same
-    request.
+    The path carries no query string, which can hold user input; paths
+    themselves carry only ids (decision 018). ``request_id`` ties this line to
+    any error traceback logged for the same request.
     """
     logger.info(
         "request",
@@ -178,12 +152,10 @@ def log_audit(
     facility_id: int | None = None,
     week: str | None = None,
 ) -> None:
-    """Emit a structured audit event (§8 [T2]): who changed what, when.
+    """Emit a structured audit event (§8): who changed what, when.
 
-    The timestamp is the log line's own ``ts``; ``owner_id`` and ``facility_id``
-    are identifiers (UUID / integer), never names. ``action`` is a stable verb
-    such as ``"roster.generate"`` or ``"nurse.add"``. Log-based for now — a
-    DB-backed audit table is a follow-up (see the module note and the report).
+    ``owner_id`` and ``facility_id`` are identifiers, never names; ``action``
+    is a stable verb such as ``"roster.generate"``.
     """
     logger.info(
         "audit",
@@ -208,7 +180,7 @@ def log_solve(
     wall_time_s: float,
     team_size: int,
 ) -> None:
-    """Emit one structured line per successful solve (§8; 2026-07-16 finding).
+    """Emit one structured line per successful solve (§8, decision 028).
 
     The permanent record of search health: the phase statuses and the
     objective-vs-proven-bound gap show whether the production host runs the
@@ -243,10 +215,8 @@ def log_infeasible(
 ) -> None:
     """Emit one structured line per refused week (§8).
 
-    Refusals were invisible in production — log_solve only fires on success,
-    so the first external refusal (2026-07-16) arrived as a screenshot, not a
-    log line. Identifiers and rule codes only; the reason *text* names nurses
-    and is deliberately not even a parameter here.
+    Identifiers and rule codes only: the reason text names nurses and is
+    deliberately not even a parameter here.
     """
     logger.info(
         "infeasible",

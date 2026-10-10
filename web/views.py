@@ -425,14 +425,12 @@ def _team_changes_from_form(
 
 @bp.route("/d/<int:department_id>/sheet", methods=["GET", "POST"])
 def sheet(department_id: int) -> ResponseReturnValue:
-    """The register — one screen, four states (design 2026-08-20).
+    """The register: one screen, four states (decision 005).
 
-    Replaced the old facility -> add-nurse xN -> carry-over -> generate -> roster
-    cycle (decision 005). The state is derived from stored data alone, never from
-    a wizard step held in session: an in-charge interrupted mid-task returns to
-    exactly where her ward actually is.
-
-    POST is the single team submit: every name line at once, all-or-nothing.
+    The state is derived from stored data alone, never from a wizard step held
+    in session, so an in-charge interrupted mid-task returns to exactly where
+    her ward is. POST is the single team submit: every name line at once,
+    all-or-nothing.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -484,13 +482,12 @@ def sheet(department_id: int) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/sheet/carry-over", methods=["POST"])
 def sheet_carry_over(department_id: int) -> ResponseReturnValue:
-    """Store the tapped last-off answers from the card stack (spec §10 / H7).
+    """Store the tapped last-off answers from the card stack (spec §10, H7).
 
-    Answerable for any nurse the tool has never rostered — everyone at cold
-    start, and the transfer-in afterwards (ruling 2026-08-20, extending spec
-    §10). A nurse who appears in a stored week is filtered out here rather than
-    trusted: her streak is derived from that week, and letting a hand answer
-    overwrite it is how a stale onboarding tap silently re-enters the seam.
+    Answerable for any nurse the tool has never rostered (decision 008). A
+    nurse who appears in a stored week is filtered out rather than trusted:
+    her streak is derived from that week, and a hand answer must never
+    overwrite it.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -504,7 +501,7 @@ def sheet_carry_over(department_id: int) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/sheet/generate", methods=["POST"])
 def sheet_generate(department_id: int) -> ResponseReturnValue:
-    """Fill the register in place — States 3 → 4 (design 2026-08-20 §2).
+    """Fill the register in place, state 3 to 4 (decision 005).
 
     The engine call itself, with its logging and refusal handling, lives in
     :func:`_run_generate`; this handler only maps the outcome onto the sheet.
@@ -566,10 +563,8 @@ def _run_generate(
     """Generate ``week`` for ``fac`` and classify what came back.
 
     The one place the web layer calls the engine: every outcome the service can
-    produce is mapped here, together with the solve, refusal and timeout logging
-    (§8) and the audit line, so no page can reach the engine without them. Each
-    non-success branch exists because of a specific production failure; the
-    comments say which.
+    produce is mapped here, with the solve, refusal and timeout logging (§8)
+    and the audit line, so no page can reach the engine without them.
     """
     try:
         result = service.generate_week(
@@ -613,9 +608,9 @@ def _run_generate(
         # Audit only the path that actually persisted a roster (§8 [T2]).
         _audit("roster.generate", fac.id, week)
         if result.solve_stats is not None:
-            # One line per solve: whether THIS host searches to optimal is only
-            # knowable from production, so it must be queryable there (§8; the
-            # 2026-07-16 decay was invisible without it).
+            # One line per solve: whether this host searches to optimal is only
+            # knowable from production, so it must be queryable there (§8,
+            # decision 028).
             log_solve(
                 facility_id=fac.id,
                 week=week.isoformat(),
@@ -653,14 +648,13 @@ def _run_generate(
             if result.failing_day is not None
             else None
         ),
-        # The discovery hint (design §3, "subtle suggestion" ruling 2026-07-18):
-        # only at the exact moment of need — an H3/H4-class refusal — and only
-        # for a facility that hasn't declared yet.
+        # The discovery hint (decision 027): only at the moment of need, an
+        # H3/H4 refusal, and only for a facility that has not declared yet.
         show_short_staffed_hint=(
             result.failing_constraint in ("H3", "H4")
             and not fac.parent.short_staffed
-            # Zero-RN wards are refused even declared (ruling: >=1 RN on team,
-            # always) — never dangle the mode where it cannot help.
+            # Zero-RN wards are refused even declared: never dangle the mode
+            # where it cannot help.
             and any(n.rank is Rank.RN for n in fac.nurses)
         ),
     )
@@ -711,13 +705,9 @@ def _sheet_context(
 ) -> dict[str, object]:
     """Everything sheet.html renders, for both the GET and the POST re-renders.
 
-    One builder so an error re-render can never drift away from the happy path.
-
-    The state is read off the *selected* week, not off "has this ward ever been
-    rostered": a returning in-charge opens on the next unrostered week with the
-    columns live (design 2026-08-20 §2, "from week 2 onward she starts at State
-    2"), and only lands on the finished register when the week she is looking at
-    actually has one.
+    One builder so an error re-render can never drift from the happy path. The
+    state is read off the selected week, not off whether the ward was ever
+    rostered (decision 006).
     """
     conn = get_connection()
     if week is None:
@@ -729,12 +719,9 @@ def _sheet_context(
         state = "roster" if stored is not None else "team"
 
     # The carry-over question is asked of any nurse the tool has never rostered
-    # — everyone at cold start, and the transfer-in afterwards (ruling
-    # 2026-08-20, extending spec §10). Once a nurse appears in a stored week her
-    # streak is derived from it and the question is meaningless for her. An
-    # unanswered nurse stores 0, and load_carry_over_streaks never omits a
-    # name, so "answered" is truthiness — the same zero-is-unanswered
-    # convention app/service.py applies when it reads this for the engine.
+    # (decision 008). An unanswered nurse stores 0 and load_carry_over_streaks
+    # never omits a name, so "answered" is truthiness, the same convention
+    # app/service.py applies when it reads this for the engine.
     rows = (
         roster_rows(stored.grid, stored.weekly_hours, _team_in(fac, stored))
         if stored is not None
@@ -822,12 +809,10 @@ def _sheet_bands(
 
 
 def _bar_message(fac: ResolvedUnit, state: str, week: datetime.date) -> str:
-    """The one sentence in the sticky bar — the whole "what do I do now"
-    mechanism (design 2026-08-20 §6).
+    """The one sentence in the sticky bar, the "what do I do now" mechanism.
 
-    Derived from stored state, never from a wizard step, so an in-charge
-    interrupted mid-task returns to a bar that still describes her actual ward
-    (PRODUCT.md: one thumb, poor light, stolen moments between shifts).
+    Derived from stored state, never from a wizard step (decision 005), and
+    respecting the short-staffed declaration (decision 007).
     """
     if state == "empty":
         return i18n.translate("sheet.say_type_names", g.lang)
@@ -846,15 +831,11 @@ def _bar_message(fac: ResolvedUnit, state: str, week: datetime.date) -> str:
 def _more_nurses_needed(fac: ResolvedUnit) -> int:
     """How many more floor nurses the precheck will insist on, or 0.
 
-    Mirrors :func:`engine.capacity.precheck_week`'s *arithmetic* only — the bar
-    must never promise a team size the precheck then refuses, nor withhold
-    generate from a team the precheck would accept. The SRN works 4-7 outside
-    the floor count, so she never counts toward it (engine spec §1).
-
-    A facility under the standing short-staffed declaration is prechecked on a
-    different, much lower certainty (>= 1 RN and >= 14 block-presences, one
-    body per block), because the declaration exists precisely so a team like
-    1 RN + 3 EN can still be handed a thin-but-legal week rather than refused.
+    Mirrors :func:`engine.capacity.precheck_week`'s arithmetic only: the bar
+    must never promise a team size the precheck refuses, nor withhold generate
+    from a team it accepts. The SRN sits outside the floor count (spec §1). A
+    declared facility is prechecked on the lower certainty of one RN and 14
+    block-presences (decisions 007 and 027).
     """
     floor_nurses = [n for n in fac.nurses if n.rank is not Rank.SRN]
     if fac.parent.short_staffed:
@@ -871,11 +852,9 @@ def _nurses_without_history(
 ) -> list[Nurse]:
     """Nurses with neither a stored streak nor an appearance in any stored week.
 
-    The only nurses the carry-over question can still say anything about:
-    everyone else either answered it, or has been rostered — and a rostered
-    nurse's streak comes from the grid the tool itself produced (ruling
-    2026-08-20). At cold start nothing is rostered, so this is simply everyone
-    unanswered, identical to the behaviour before the ruling.
+    The only nurses the carry-over question can still say anything about: a
+    rostered nurse's streak comes from the grid the tool itself produced
+    (decision 008).
     """
     return [
         n for n in fac.nurses if not answered.get(n.name) and n.name not in rostered
@@ -883,13 +862,11 @@ def _nurses_without_history(
 
 
 def _assumed_fresh_warning(without_history: list[Nurse]) -> str | None:
-    """Name every nurse whose last-off went unanswered (design 2026-08-20 §3).
+    """Name every nurse whose last-off went unanswered (decision 008).
 
-    An unanswered nurse is stored as streak 0 — "walks in fresh" — which is the
-    most permissive assumption available and, left silent, re-opens the
-    >6-consecutive-day run H7 exists to prevent: a nurse who really worked five
-    days can lawfully be handed six more. Skipping stays allowed (decision 7);
-    surfaced where she signs, it can still be caught.
+    An unanswered nurse is stored as streak 0, the most permissive assumption,
+    which left silent re-opens the over-6-day run H7 exists to prevent.
+    Skipping stays allowed; surfaced where she signs, it can still be caught.
     """
     if not without_history:
         return None
@@ -903,12 +880,10 @@ def _week_warnings(
 ) -> list[str]:
     """The engine's advisory warnings for a stored week (spec §7).
 
-    Derivable facts, recomputed from the stored grid on every view rather than
-    persisted — weeks saved before the warnings section existed get them too,
-    and the display can never disagree with the grid. The facts that are not
-    in the grid alone (the H9 seam flag, the overdue-rotation cadence) come
-    from the same :func:`service.week_history_for` generation used, so the
-    two can never drift apart.
+    Recomputed from the stored grid on every view, never persisted, so the
+    display can never disagree with the grid; the facts not in the grid alone
+    come from the same :func:`service.week_history_for` generation used
+    (decision 019).
     """
     rn_names = {n.name for n in fac.nurses if n.rank == Rank.RN}
     srn_name = next((n.name for n in fac.nurses if n.rank == Rank.SRN), "")
@@ -950,15 +925,11 @@ def _sheet_days(week: datetime.date) -> list[tuple[str, int, str]]:
 
 @bp.route("/d/<int:department_id>/team")
 def team(department_id: int) -> str:
-    """The facility's team on its own page — rank-grouped, with add/edit links.
+    """The team on its own page, rank-grouped, with the rotation summary.
 
-    Lifted off the hub (which now just links here) so the hub stays focused on the
-    one job — generating the week — instead of scrolling past the whole roster.
-
-    ``?select=1`` re-renders the same list in selection mode — checkboxes in a
-    form targeting the bulk remove — and ``&all=1`` renders every box
-    pre-checked. Same server-rendered selection as the weeks page: no
-    JavaScript, so it works on any phone (checklist §11).
+    ``?select=1`` re-renders the list in selection mode and ``&all=1`` renders
+    every box pre-checked: server-rendered selection, no JavaScript, so it
+    works on any phone (checklist §11, decision 004).
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -1102,19 +1073,11 @@ def team_edit(department_id: int) -> ResponseReturnValue:
 def team_delete(department_id: int) -> ResponseReturnValue:
     """Remove several nurses from the team at once, after one confirm page.
 
-    The same GET-confirm/POST-commit shape as :func:`weeks_delete`: the
-    selection form submits by GET, so the choice arrives as repeated ``nurses``
-    params, and the confirm page re-carries the surviving set as hidden fields
-    for the POST. Names no longer on the team are dropped rather than erroring
-    (they may have gone in another tab); an empty surviving selection bounces
-    back with a flash, never an empty confirm. The POST removes in one
-    transaction and audits/flash-counts what the database reports removed, not
-    what the form claimed.
-
-    Unlike a week, a person is not regenerable in one tap — so the confirm page
-    also carries the two consequences she cannot see from the list: the
-    carry-over streak reset (why :func:`store.rename_nurse` exists) and, when it
-    applies, that the removal would leave no RN for the engine's H3 precheck.
+    The same GET-confirm, POST-commit shape as :func:`weeks_delete` (decision
+    004): stale names are dropped rather than erroring, an empty selection
+    bounces back with a flash, and the flash counts what the database reports
+    removed. The confirm page also says when the removal would leave no RN
+    for the H3 precheck.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -1169,12 +1132,11 @@ def _team_confirm_label(n: int) -> str:
 
 @bp.route("/d/<int:department_id>/weeks")
 def weeks(department_id: int) -> str:
-    """Every saved week for a facility, on its own page (lifted off the hub).
+    """Every saved week for a unit, on its own page.
 
-    ``?select=1`` re-renders the same list in selection mode — checkboxes in a
-    form targeting the bulk delete — and ``&all=1`` renders every box
-    pre-checked. Selection is server-rendered state, not JavaScript, so the
-    flow works on any phone (checklist §11; spec 2026-07-16).
+    ``?select=1`` re-renders the list in selection mode and ``&all=1`` renders
+    every box pre-checked: server-rendered selection, no JavaScript, so it
+    works on any phone (checklist §11, decision 004).
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -1204,14 +1166,11 @@ def roster(department_id: int, week: str) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/week/<week>/delete", methods=["GET", "POST"])
 def roster_delete(department_id: int, week: str) -> ResponseReturnValue:
-    """Delete one saved week — and every week after it — after a confirm page.
+    """Delete one saved week, and every week after it, after a confirm page.
 
-    Weeks are planned strictly forward (decision 013): a later week was planned
-    against this one's ending, so it cannot outlive it. The confirm page lists
-    those later weeks before anything is deleted. Far less destructive than
-    deleting a facility (weeks are regenerable), so a confirm page + CSRF is
-    enough — no typed-name ritual. Redoing the first week reuses the streaks
-    entered at team setup.
+    Weeks are planned strictly forward (decision 013), and the confirm page
+    lists the later weeks that go with it. Weeks are regenerable, so a confirm
+    page plus CSRF is enough; no typed-name ritual.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -1249,20 +1208,13 @@ def roster_delete(department_id: int, week: str) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/weeks/delete", methods=["GET", "POST"])
 def weeks_delete(department_id: int) -> ResponseReturnValue:
-    """Delete several saved weeks at once, after one confirm page (spec
-    2026-07-16).
+    """Delete several saved weeks at once, after one confirm page (decision 004).
 
-    The selection form on the weeks page submits via GET, so the selection
-    arrives as repeated ``weeks`` query params — the same GET-confirm shape as
-    the single-week delete; the confirm page re-carries the set as hidden
-    fields for the POST. Malformed dates 404 (the `_parse_week_or_404`
-    posture); weeks that don't exist are dropped rather than erroring (they
-    may have been deleted in another tab); an empty surviving selection
-    bounces back with a flash, never an empty confirm or an error page. Every
-    week after the earliest pick is deleted too (decision 013) — the confirm
-    page marks the ones she didn't pick, and the POST re-derives the set from
-    the earliest pick rather than trusting the form. It deletes in one
-    transaction and audits/flash-counts what the database reports deleted.
+    Malformed dates 404; weeks that no longer exist are dropped rather than
+    erroring; an empty surviving selection bounces back with a flash. Every
+    week after the earliest pick is deleted too (decision 013): the confirm
+    page marks the ones she did not pick, and the POST re-derives the set from
+    the earliest pick rather than trusting the form.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
@@ -1429,9 +1381,11 @@ def logout() -> ResponseReturnValue:
 
 @bp.route("/privacy")
 def privacy() -> str:
-    """The Privacy Policy — public (no login), so anyone can read it before signing
-    up (checklist §6/§14). Owner-reviewed and published 2026-07-09; its last-updated
-    date is a literal in the template and moves only when the text does."""
+    """The Privacy Policy, public so anyone can read it before signing up.
+
+    Its last-updated date is a literal in the template and moves only when the
+    text does (checklist §6, §14).
+    """
     return render_template("privacy.html")
 
 
@@ -1456,13 +1410,9 @@ def delete_info() -> str:
 
 @bp.route("/account")
 def account() -> str:
-    """The signed-in owner's account home: their data rights and sign-out.
+    """The signed-in owner's account home: data rights and sign-out.
 
-    Account-level actions (download my data, delete my account, sign out) live here
-    on their own page — reached from the top bar — instead of being buried inside a
-    single facility's settings, which conflated facility-scoped settings with
-    account-wide actions. Login-gated like every private page; the email shown comes
-    from the global template context (:func:`web.create_app`'s context processor).
+    Account-wide actions live here rather than inside one facility's settings.
     """
     return render_template("account.html")
 
@@ -1487,21 +1437,12 @@ def account_export() -> ResponseReturnValue:
 
 @bp.route("/account/delete", methods=["GET", "POST"])
 def account_delete() -> ResponseReturnValue:
-    """Irreversibly delete the signed-in owner's account and ALL their data (§6/§13).
+    """Irreversibly delete the signed-in owner's account and all her data (§6, §13).
 
-    GET shows a confirm page. POST runs the deletion only when the owner has typed
-    their own account email (proving intent — a stray click or forged form cannot
-    trigger it) on top of the standard CSRF token. The sequence, all server-side:
-
-    1. Delete every facility (and its team + rosters) via
-       :func:`store.delete_all_owner_data` — explicit belt-and-braces.
-    2. Delete the Supabase Auth user via the GoTrue admin API, which *also*
-       cascades the facilities (so step 1 is redundant-on-purpose, never wrong).
-    3. Clear the Flask session and show the done page.
-
-    If the auth-user delete fails (GoTrue unreachable), we surface a clear error
-    and keep the session — the data rows are already gone, but the account row is
-    not, so the nurse is told to retry rather than left in a half-deleted state.
+    POST runs only when the owner has typed her own account email on top of
+    the CSRF token. The app data is deleted first, then the auth user; if the
+    auth delete fails the session is kept and she is told to retry, never
+    left believing the account is gone.
     """
     email = auth.current_email()
     if request.method != "POST":
@@ -1572,13 +1513,10 @@ def _external_url(path: str) -> str:
 def facility_new() -> ResponseReturnValue:
     """Create a facility, then go to its page.
 
-    The user chooses how it is rostered: **One combined roster** (a clinic — the
-    facility and its single department are created together) or **Separate
-    departments** (a hospital — the facility is created empty and its
-    departments, each with their own team, are added next). There is nothing
-    to configure here since the 2026-07-14 standard-week ruling — the legal
-    limits, including the staffing floor, are fixed in code and have no field
-    (B1).
+    The user chooses how it is rostered: one combined roster (a clinic, whose
+    single department is created with it) or separate departments (a hospital,
+    created empty, departments added next). Nothing else is configurable: the
+    legal limits are fixed in code (decision 026).
     """
     if request.method != "POST":
         return render_template(
@@ -1635,11 +1573,8 @@ def facility_new() -> ResponseReturnValue:
 def department_new(facility_id: int) -> ResponseReturnValue:
     """Add a department (a roster unit) to a departmental facility.
 
-    Only a departmental facility has departments to add; a combined facility *is*
-    its single department, so this 404s there (turning a clinic into departments is
-    a separate, later feature). Collects only the department name — the legal
-    limits, including the staffing floor, are fixed in code and have no field,
-    mirroring facility_new (B1).
+    A combined facility is its single department, so this 404s there. Collects
+    only the name: the legal limits are fixed in code (decision 026).
     """
     conn = get_connection()
     facility_row = _load_facility_or_404(facility_id)
@@ -1678,12 +1613,12 @@ def department_new(facility_id: int) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/settings")
 def settings(department_id: int) -> str:
-    """The department's standing facts — all read-only since the 2026-07-14
-    standard-week ruling. The legal envelope is fixed in code; staffing per
-    shift follows team size (everyone works the standard 40h week), so there
-    is deliberately nothing to edit here (design §6) — except the one standing
-    toggle below (short-staffed mode, rulings D2/D3), which does have a POST
-    route of its own."""
+    """The department's standing facts, all read-only (decision 026).
+
+    The legal envelope is fixed in code and staffing per shift follows team
+    size, so nothing is editable here except the standing short-staffed
+    declaration (decision 027), which has a POST route of its own.
+    """
     fac = _resolve_department_or_404(department_id)
     summary = team_summary(fac.nurses, STATUTORY_LIMITS.coverage_floor)
     needs_mode = summary.team_size < summary.min_team or summary.rn_count < 2
@@ -1698,10 +1633,11 @@ def settings(department_id: int) -> str:
 
 @bp.route("/d/<int:department_id>/settings/short-staffed", methods=["POST"])
 def settings_short_staffed(department_id: int) -> ResponseReturnValue:
-    """Flip the standing short-staffed declaration (rulings D2/D3).
+    """Flip the standing short-staffed declaration (decision 027).
 
-    A settings-page form, POST-only — deliberately NOT a per-week button
-    (alarm-fatigue ruling). The resolver's owner scoping is the authz."""
+    A settings-page form, POST-only, never a per-week button. The resolver's
+    owner scoping is the authorization.
+    """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
     enabled = request.form.get("enabled") == "1"
@@ -1722,18 +1658,11 @@ def settings_short_staffed(department_id: int) -> ResponseReturnValue:
 
 @bp.route("/f/<int:facility_id>/delete", methods=["GET", "POST"])
 def facility_delete(facility_id: int) -> ResponseReturnValue:
-    """Delete a whole facility (building) and everything under it, after a
-    typed-name confirm.
+    """Delete a whole facility and everything under it, after a typed-name confirm.
 
-    A facility holds *every* department, its teams, and every saved roster, so
-    deletion is guarded like account deletion: GET shows a confirm page; POST
-    removes it only when the owner has re-typed the facility's own name (proving
-    intent) on top of the standard CSRF token — a stray click or a forged
-    cross-site form cannot trigger it. :func:`store.delete_facility` cascades every
-    department (with its team and rosters). This operates on the **facility** id —
-    combined and departmental alike are deleted the same way — so it never confuses
-    the parallel department id sequence. On success we return to the facilities
-    list, since the facility's pages are gone.
+    Guarded like account deletion: POST removes it only when the owner has
+    re-typed the facility's own name on top of the CSRF token. Operates on the
+    facility id, never the parallel department id sequence.
     """
     facility = _load_facility_or_404(facility_id)
     if request.method != "POST":
@@ -1757,15 +1686,10 @@ def facility_delete(facility_id: int) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/delete", methods=["GET", "POST"])
 def department_delete(department_id: int) -> ResponseReturnValue:
-    """Delete one department (a roster unit) of a departmental facility.
+    """Delete one department of a departmental facility, after a typed-name confirm.
 
-    A department holds its own team and every saved roster, so — like facility
-    deletion — it is guarded by a typed-name confirm on top of the CSRF token. A
-    combined facility *is* its single department and is deleted as a facility,
+    A combined facility is its single department and is deleted as a facility,
     so its department 404s here, mirroring :func:`department_new`.
-    :func:`store.delete_department` cascades the ward's team and rosters. On
-    success we return to the departments landing, since this ward's pages are
-    gone.
     """
     fac = _resolve_department_or_404(department_id)
     if not fac.is_departmental:
@@ -1811,13 +1735,10 @@ def _streaks_from_last_off_form(
 ) -> dict[str, int]:
     """Each answered nurse's derived streak from the last-off radios.
 
-    Fields are named ``last_off:<nurse name>``; the radio value IS the streak
-    (days before the seam Saturday), clamped by :func:`_parse_carry_streak`
-    ("longer ago" posts 7 → the legal 6). Only answered nurses appear: an
-    untouched radio group posts nothing, and that absence is meaningful — it
-    is the "unanswered" state the sheet names in its warnings (solve time
-    already treats a missing name as streak 0). Names not on the team have no
-    field and are never read — foreign input can't slip in.
+    The radio value is the streak (days before the seam Saturday), clamped by
+    :func:`_parse_carry_streak`. Only answered nurses appear: an untouched
+    group posts nothing, which is the "unanswered" state the sheet warns
+    about. Names not on the team have no field and are never read.
     """
     return {
         nurse.name: _parse_carry_streak(form[f"last_off:{nurse.name}"])
@@ -1972,12 +1893,10 @@ def _audit(
     facility_id: int,
     week: datetime.date | None = None,
 ) -> None:
-    """Emit a structured audit event for a successful mutation (§8 [T2]).
+    """Emit a structured audit event for a successful mutation (§8).
 
-    A single funnel so every audited write logs the same shape: the acting owner
-    (from :func:`_owner`), the facility id, the action verb, and the week when
-    relevant — identifiers only, never a nurse name or facility name. Log-based
-    for now; a DB-backed audit table is a deliberate follow-up.
+    One funnel so every audited write logs the same shape: identifiers only,
+    never a nurse's or a facility's name.
     """
     log_audit(
         action=action,
