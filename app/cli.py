@@ -191,12 +191,8 @@ def _cmd_add_facility(conn: store.Connection, args: argparse.Namespace) -> int:
     say which ward a later command means.
     """
     name: str = args.name
-    # There is nothing to configure here anymore (2026-07-14 standard-week
-    # ruling): the legal envelope, including the staffing floor, is fixed law
-    # supplied by the engine's STATUTORY_LIMITS — not a flag a user can set
-    # (build-plan B1).
-    # A CLI-created facility is a clinic (combined): the facility and its single
-    # department are created together. Departmental facilities are a web feature.
+    # Nothing to configure: the legal envelope, floor included, is fixed law
+    # from the engine's STATUTORY_LIMITS (decision 026).
     facility_id, _department_id = store.save_combined_facility(
         conn, args.owner, name, []
     )
@@ -251,10 +247,8 @@ def _cmd_add_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
     """``remove-nurse FACILITY NAME`` — take a nurse off the current team.
 
-    Past rosters keep her row: stored weeks hold the name as a snapshot, so
-    removing someone who has left never rewrites history the matron already
-    signed. To *rename* rather than replace someone, use ``rename-nurse`` —
-    a remove + re-add would silently reset her carry-over streak to zero.
+    Past rosters keep her row (decision 020). To rename rather than replace
+    someone use ``rename-nurse``: a remove and re-add resets her streak.
     """
     department = _resolve_department(conn, args.owner, args.facility)
     store.remove_nurse(conn, department.id, args.name)
@@ -265,12 +259,8 @@ def _cmd_remove_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
 def _cmd_rename_nurse(conn: store.Connection, args: argparse.Namespace) -> int:
     """``rename-nurse FACILITY OLD NEW`` — rename a nurse, keeping her history.
 
-    Names are the identity that ties a nurse to her stored weeks, so the store
-    migrates the new name across past rosters and her carry-over streak. That
-    matters for correctness, not tidiness: the week seam is matched by name, so
-    a rename that lost it would reset her consecutive-day count to zero and
-    could put her past the legal 6 days in a row (H7) — the exact bug this
-    product exists to prevent.
+    Her stored weeks reference her row, not her name (decision 020), so the
+    rename keeps her carry-over streak and past rosters intact.
     """
     department = _resolve_department(conn, args.owner, args.facility)
     store.rename_nurse(conn, department.id, args.old_name, args.new_name)
@@ -383,12 +373,9 @@ def _cmd_generate(conn: store.Connection, args: argparse.Namespace) -> int:
 def _cmd_show(conn: store.Connection, args: argparse.Namespace) -> int:
     """``show FACILITY --week SUNDAY`` — reprint a week that was already saved.
 
-    Reads the stored grid only; it never re-solves, so the printout is exactly
-    the roster that was approved. That also means it shows less than
-    ``generate`` did: coverage and warnings are derived facts recomputed at
-    display time (spec §7) and are not persisted, so this uses the leaner
-    :func:`_render_stored_roster`. Raises ``KeyError`` — a clean "no such
-    week" message and exit ``2`` — if that week was never generated.
+    Reads the stored grid only, never re-solves. Coverage and warnings are
+    not persisted (spec §7), so this prints less than ``generate`` did.
+    Raises ``KeyError`` (exit ``2``) if that week was never generated.
     """
     department = _resolve_department(conn, args.owner, args.facility)
     roster = store.load_roster(conn, department.id, args.week)
@@ -437,10 +424,9 @@ def _parse_leave(spec: str) -> LeaveEntry:
 def _iso_date(text: str, spec: str) -> datetime.date:
     """Parse one date out of an ``--off``/``--leave`` spec, quoting the whole spec.
 
-    Separate from :func:`_date_arg` (which argparse calls for ``--week``)
-    because the error has to name the field the date came from: "'2026-13-01'
-    in 'A. Martin:2026-13-01:2026-06-05' is not a valid date" tells the user
-    which of three dates to fix, where a bare date would not.
+    Separate from :func:`_date_arg` (argparse's type for ``--week``) because
+    the error quotes the spec the date came from, so the user knows which of
+    a leave entry's dates to fix.
     """
     try:
         return datetime.date.fromisoformat(text)
@@ -480,14 +466,11 @@ def _message(exc: Exception) -> str:
 
 
 def _render_stored_roster(facility_name: str, roster: store.StoredRoster) -> str:
-    """Lay a *stored* week out as text: the grid, paid hours, ending streak.
+    """Lay a stored week out as text: the grid, paid hours, ending streak.
 
-    Deliberately leaner than :func:`engine.render_roster`, and not a
-    duplicate of it. That renderer takes a fresh ``RosterOutput``, which
-    carries coverage and warnings; a stored week has neither, because both are
-    derivable from the grid and so are recomputed at display time rather than
-    persisted (spec §7). Rendering only what was actually saved keeps this
-    printout unable to disagree with the database.
+    Leaner than :func:`engine.render_roster` on purpose: a stored week has no
+    coverage or warnings (spec §7), and rendering only what was saved keeps
+    this printout unable to disagree with the database.
     """
     name_w = max(len("Nurse"), *(len(name) for name in roster.grid))
     days = " ".join(d.center(_CELL) for d in _DAY_NAMES)
@@ -521,11 +504,9 @@ def _build_parser() -> argparse.ArgumentParser:
     defaulting to ``$DATABASE_URL`` then the local Supabase stack) and
     ``--owner`` (the account data belongs to, defaulting to the dev owner).
 
-    Note what is *absent*: there is no flag for the staffing floor, coverage
-    target, or hours cap. Those are fixed law supplied by the engine's
-    ``STATUTORY_LIMITS`` (the 2026-07-14 standard-week ruling removed the last
-    configurable one), so making them settable here would create a second
-    source of truth for a rule that must have exactly one.
+    Note what is absent: there is no flag for the staffing floor or the hours
+    cap. Those are fixed law from the engine's ``STATUTORY_LIMITS`` (decision
+    026); a flag here would be a second source of truth for a rule.
 
     Rank choices are generated from :class:`engine.Rank`, so the accepted
     values can never drift from the enum the solver reads.

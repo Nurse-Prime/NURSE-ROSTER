@@ -9,7 +9,7 @@ import re
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
-_SCANNED_ROOTS = ("engine",)
+_SCANNED_ROOTS = ("engine", "app")
 
 # Real calendar dates only, so an invalid example date in an error message's
 # docstring (a "2026-13-01" shown to explain a validation message) is not a hit.

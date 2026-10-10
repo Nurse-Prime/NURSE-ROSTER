@@ -1,49 +1,30 @@
-"""PostgreSQL persistence for facilities, their departments, and teams (build-plan P2).
+"""PostgreSQL persistence for facilities, their departments, teams and weeks.
 
-This is the lowest layer of the application package: it turns engine domain
-objects (:class:`~engine.model.Nurse`) into rows and back, and knows nothing
-about *how* a roster is generated. The engine never imports this module —
-dependencies point one way only (data model -> engine -> application), so the
-rules stay testable in isolation.
+The lowest layer of the application package: engine objects to rows and
+back, knowing nothing about how a roster is generated. The engine never
+imports this module. Storage is Supabase Postgres via psycopg; the schema is
+owned by ``supabase/migrations/``, and :func:`connect` refuses an unmigrated
+database rather than creating anything.
 
-Storage is **Supabase Postgres** via psycopg. The schema is owned by the SQL
-migrations in ``supabase/migrations/`` — :func:`connect` *verifies* the tables
-exist and refuses an unmigrated database; it never creates schema itself (one
-source of truth for the schema, and the store can't drift from the migration).
+The hierarchy: a **facility** (the building an owner runs) contains one or
+more **departments**, and a department is the roster unit: one team, one
+stream of weeks, nothing to configure (decision 026). A ``combined``
+facility (a clinic) has one implicit department; a ``departmental`` facility
+(a hospital) has several. Nurses and rosters hang off a department.
 
-**The hierarchy (departments spec, 2026-07-09):** a **facility** is the
-building/organisation an owner runs; it *contains* one or more **departments**,
-and a department is the roster unit — one team, one stream of weeks (coverage
-is fixed law since the 2026-07-14 standard-week ruling — nothing left to
-configure per department). A ``combined`` facility (a clinic) has a single
-implicit department;
-a ``departmental`` facility (a hospital) has several the in-charge rosters
-separately. Everything below the facility (nurses, rosters) hangs off a
-**department**; the engine still receives just one department's team.
+Every facility belongs to an **owner** (``auth.users.id``); facility names
+are unique per owner and department names within a facility. Two layers keep
+owners apart (decision 022): the application scopes every query by owner id,
+and beneath it the database's Row-Level Security compares each row's owner
+with the owner a connection is scoped to, so a bare-id lookup returns nothing
+for another owner's row and an unscoped connection returns nothing at all.
 
-Multi-tenancy (P1 schema): every facility belongs to an **owner**
-(``auth.users.id``) and facility names are unique *per owner*, so the
-owner-aware functions take that id explicitly. A department's name is unique
-*within its facility*, and its ownership derives through the facility. The web
-layer passes the signed-in account; the CLI passes :data:`DEV_OWNER_ID` unless
-told otherwise.
-
-Two layers enforce that boundary (architecture fix 6, decision 022). The
-application layer scopes every query by owner id, as above. Beneath it, the
-database's Row-Level Security policies compare each row's owner with the owner
-a **connection** is scoped to: :func:`connect` takes the owner and hands it to
-the policies through :func:`scope_to_owner`, and the app connects as a role
-that cannot bypass them. A function here that takes a bare id — a department,
-a roster — therefore returns nothing for another owner's row even if a bug
-above it forgot to check; an unscoped connection returns nothing at all.
-
-Nurse identity is the ``nurse.id`` row (architecture fix 4, decision 020). A
-stored week references the id, so a rename is one UPDATE and a departed nurse is
-*deactivated*, never deleted, because her row is the key her weeks hold. Names
-are unique only among a department's **active** members (a partial unique index
-in the migration), so a new hire may reuse a departed nurse's name without
-inheriting a row of her history. The engine still keys one week's solve by name,
-which stays sound because it only ever sees the active team.
+Nurse identity is the ``nurse.id`` row (decision 020): a stored week
+references the id, so a rename is one UPDATE and a departed nurse is
+deactivated, never deleted. Names are unique only among a department's
+active members, so a new hire may reuse a departed nurse's name without
+inheriting her history. The engine keys one week's solve by name, which
+stays sound because it only ever sees the active team.
 """
 
 import datetime
@@ -67,15 +48,13 @@ Connection: TypeAlias = psycopg.Connection[tuple[Any, ...]]
 # by :func:`open_pool`, the one place its driver-specific settings live.
 Pool: TypeAlias = ConnectionPool[Connection]
 
-# P2 scaffolding: the single owner all data belongs to until P3 wires real
-# Supabase Auth logins. Local development only — production data must never be
-# created under this id; P3 replaces every use with the logged-in user's id.
+# The owner the CLI acts as when none is named. Local development only;
+# production data is never created under this id.
 DEV_OWNER_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
 
 # The DSN used when no DATABASE_URL is configured: the local Supabase stack
-# (`supabase start`), as the application role — subject to Row-Level Security
+# (`supabase start`), as the application role, subject to Row-Level Security
 # exactly as in production. Its local password is set by supabase/seed.sql.
-# Production always supplies DATABASE_URL explicitly (P4).
 LOCAL_DSN = "postgresql://app_user:app_user@127.0.0.1:54322/postgres"
 
 # The local stack's superuser, for the few things the application role may
@@ -176,8 +155,7 @@ class StoredDepartment:
     ``members`` is every nurse row the department holds, active or not, in
     name order; ``nurses`` is the active team as plain engine types, so a
     caller can build a ``RosterInput`` from a StoredDepartment without touching
-    this module. There is no coverage config anymore (2026-07-14 standard-week
-    ruling): the floor is fixed law, not a per-department setting.
+    this module. There is no coverage config (decision 026).
     """
 
     id: int
@@ -207,17 +185,12 @@ class TeamChangeSummary:
 
 @dataclass(frozen=True)
 class StoredFacility:
-    """A facility (the building/organisation) as it lives in the database.
+    """A facility (the building) as it lives in the database.
 
-    ``owner_id`` is the account the facility belongs to — the fact every view
-    checks before serving an id-keyed URL (decision 018). A facility owns one or
-    more :class:`StoredDepartment` roster units. ``kind``
-    is ``'combined'`` (a clinic — one implicit department) or ``'departmental'``
-    (a hospital — several departments rostered separately). The facility carries
-    no coverage config or team of its own; those live on its departments.
-    ``short_staffed`` is a standing facility-level declaration (rulings D2/D3,
-    approved 2026-07-17, refined 2026-07-18) — never a per-week button (alarm
-    fatigue). Default false.
+    ``owner_id`` is the account every view checks before serving an id-keyed
+    URL (decision 018). ``kind`` is ``'combined'`` or ``'departmental'``; the
+    team lives on the departments. ``short_staffed`` is the standing
+    facility-level declaration (decision 027), never a per-week button.
     """
 
     id: int
@@ -331,21 +304,12 @@ def clear_scope(conn: Connection) -> None:
 def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> Pool:
     """Build the connection pool a long-running process draws on (decision 024).
 
-    The pool is returned **closed**: nothing connects until its first
-    ``open()``. The web app builds it in the factory, which under gunicorn's
-    ``--preload`` runs in the master before the workers fork; a socket opened
-    there would be shared by every worker. Each worker opens the pool on its
-    first request instead (:func:`web.db.get_connection`).
-
-    Every pooled connection is autocommit, as :func:`connect` opens one, and
-    is checked before it is handed out, so one the server dropped while idle
-    is replaced rather than failing a request. Unscoping on return is the
-    caller's step (:func:`clear_scope`), not the pool's ``reset`` hook: with
-    a hook the pool hands every return to a worker thread, so a request
-    arriving right behind another finds the pool empty and opens a second
-    connection instead of reusing the first. The schema is not re-verified
-    per connection: the boot check (:func:`verify_database`) did that once
-    for the process.
+    Returned closed: under gunicorn's ``--preload`` the factory runs before
+    the workers fork, so each worker opens the pool on its first request.
+    Connections are autocommit, checked before being handed out, and unscoped
+    on return by the caller (:func:`clear_scope`), not by a pool hook. The
+    schema is verified once at boot (:func:`verify_database`), not per
+    connection.
     """
     pool: Pool = ConnectionPool(
         dsn,
@@ -514,17 +478,11 @@ def save_combined_facility(
 
 
 def delete_facility(conn: Connection, owner_id: uuid.UUID, facility_id: int) -> None:
-    """Delete one of ``owner_id``'s facilities — its departments, teams, and rosters
-    cascade with it.
+    """Delete one of ``owner_id``'s facilities; departments, teams and weeks cascade.
 
-    Owner-scoped in the SQL itself — ``WHERE id = %s AND owner_id = %s`` — so a
-    facility can never be deleted across accounts even if a caller passes an id it
-    does not own; this mirrors :func:`delete_all_owner_data`, the account-wide
-    erasure. Deleting the facility row CASCADEs through department -> nurse /
-    roster / roster_nurse / roster_cell (the migration's ``on delete cascade``
-    FKs), so one DELETE removes the whole facility and every week saved under it.
-    Raises ``KeyError`` if no such facility exists for this owner — never a silent
-    no-op.
+    Owner-scoped in the SQL itself, so a facility can never be deleted across
+    accounts whatever id a caller passes. Raises ``KeyError`` if no such
+    facility exists for this owner, never a silent no-op.
     """
     cursor = conn.execute(
         "DELETE FROM facility WHERE id = %s AND owner_id = %s",
@@ -626,19 +584,10 @@ def remove_nurse(conn: Connection, department_id: int, name: str) -> None:
 def remove_nurses(conn: Connection, department_id: int, names: list[str]) -> list[str]:
     """Take several nurses off a department's team at once; return who went.
 
-    The bulk sibling of :func:`remove_nurse`, shaped exactly like
-    :func:`delete_rosters_from`: one transaction, one statement, and ``RETURNING``
-    makes it self-reporting so the caller's flash count and audit trail reflect
-    what the database did rather than what a form claimed — a double submit
-    yields a shorter list, never an error. Names not on the team are simply
-    absent from the result (they may have been removed in another tab), and an
-    empty input touches nothing.
-
-    Unlike the single-nurse version this does NOT raise for an unknown name:
-    the caller is a multi-select whose selection can legitimately go stale. An
-    unknown *department* still raises ``KeyError`` — that is a routing bug, not
-    a stale selection. Past rosters keep their rows either way (see
-    :func:`remove_nurse`).
+    Self-reporting like :func:`delete_rosters_from`: the result is what the
+    database did, so a double submit yields a shorter list, never an error.
+    Unlike :func:`remove_nurse` an unknown name does not raise, because a
+    multi-select can legitimately go stale; an unknown department still does.
     """
     _require_department(conn, department_id)
     if not names:
@@ -822,12 +771,11 @@ def save_team_changes(
 
 
 def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, int]:
-    """The cold-start carry-over streak for each of a department's nurses.
+    """The onboarding carry-over streak for each of a department's active nurses.
 
-    Maps nurse name → trailing consecutive-work days as of the Saturday before the
-    department's first week (engine spec §10). Defaults to 0 for a nurse never given
-    one. Read only for the very first generated week; afterwards the prior roster's
-    ``ending_streak`` supersedes it (see :func:`app.service.generate_week`).
+    Nurse name to trailing consecutive-work days (spec §10), 0 when never
+    answered. Read for any nurse no stored week holds (decision 008); for
+    everyone else the prior week's ``ending_streak`` supersedes it.
     """
     _require_department(conn, department_id)
     rows = conn.execute(
@@ -841,15 +789,10 @@ def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, i
 def names_ever_rostered(conn: Connection, department_id: int) -> set[str]:
     """The names of the department's active nurses that any stored week holds.
 
-    "Has derived history": a name in here has been through the seam at least
-    once, so her streak comes from a grid the tool itself produced. A name *not*
-    in here has never been rostered, so the only record of the days she has
-    already worked is the onboarding answer (engine spec §10, extended by the
-    2026-08-20 ruling from "the first week" to "any nurse with no stored
-    history" — a mid-run transfer is exactly the person who arrives partway
-    through a run). Matched on the nurse's row id (decision 020): a new hire
-    who reuses a departed nurse's name has no history of her own, so she is
-    *not* in here and is asked like any other newcomer.
+    A name in here has derived history; a name not in here is asked the
+    onboarding question, whether at cold start or as a mid-run transfer
+    (decision 008). Matched on the row id (decision 020), so a new hire who
+    reuses a departed nurse's name is not in here.
     """
     _require_department(conn, department_id)
     rows = conn.execute(
@@ -880,7 +823,7 @@ def set_carry_over_streaks(
 
 
 def set_short_staffed(conn: Connection, facility_id: int, enabled: bool) -> None:
-    """Flip the facility's standing short-staffed declaration (rulings D2/D3).
+    """Flip the facility's standing short-staffed declaration (decision 027).
 
     Facility-level and standing by design — never per-week. Raises KeyError
     for an unknown facility so a stale id can never silently no-op.
@@ -1135,14 +1078,10 @@ def delete_rosters_from(
 ) -> list[datetime.date]:
     """Delete a department's stored weeks from ``week_start`` onward; return them.
 
-    The only way a stored week is deleted: weeks are planned strictly forward,
-    so a week never outlives the one it was planned from (decision 013). One
-    transaction, one statement — the per-nurse summary and grid rows CASCADE
-    with each roster row. ``RETURNING`` makes it self-reporting, so the
-    caller's flash count and audit trail reflect what the database did, and a
-    double submit yields an empty list, never an error. The nurse rows'
-    cold-start ``carry_over_streak`` values are untouched: deleting every week
-    makes the next generate fall back to the streaks entered at team setup.
+    The only way a stored week is deleted, since a week never outlives the
+    one it was planned from (decision 013). Self-reporting: a double submit
+    yields an empty list, never an error. The onboarding streaks are
+    untouched, so deleting every week falls back to them.
     """
     with conn.transaction():
         rows = conn.execute(
@@ -1177,13 +1116,11 @@ def load_latest_roster_before(
 def load_recent_rosters_before(
     conn: Connection, department_id: int, week_start: datetime.date, limit: int
 ) -> list[StoredRoster]:
-    """Return up to ``limit`` stored weeks *strictly before* ``week_start``,
-    newest first.
+    """Up to ``limit`` stored weeks strictly before ``week_start``, newest first.
 
-    The S16 Sunday-history loader (engine spec §1): the service reads each
-    week's Sunday column to count recent full/half Sundays per nurse. The
-    newest entry doubles as the seam week (same week ``load_latest_roster_before``
-    returns). An empty list is the cold-start state, not an error.
+    The history loader (spec §1): the newest entry is the seam week, and the
+    rest feed the rotations. Two queries however long the history is. An
+    empty list is the cold-start state, not an error.
     """
     rows = conn.execute(
         "SELECT id, week_start FROM roster "
@@ -1197,12 +1134,9 @@ def load_recent_rosters_before(
 
 
 def list_roster_weeks(conn: Connection, department_id: int) -> list[datetime.date]:
-    """Return the start date of every stored week for a department, newest first.
+    """The start date of every stored week for a department, newest first.
 
-    A read-only listing for "which weeks does this department have?" — the interface
-    needs it to link from a department to its saved rosters. Returns an empty list
-    when the department has no saved weeks (a normal cold-start state, not an error);
-    an unknown department likewise simply has none.
+    An unknown department, like one with no weeks yet, simply has none.
     """
     rows = conn.execute(
         "SELECT week_start FROM roster "
@@ -1218,20 +1152,14 @@ def list_roster_weeks(conn: Connection, department_id: int) -> list[datetime.dat
 
 
 def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
-    """Return everything ``owner_id`` owns as a plain, JSON-serialisable dict.
+    """Everything ``owner_id`` owns as a plain, JSON-serialisable dict.
 
-    The data-portability half of the user's data rights (§6): one owner's
-    facilities, each facility's departments, their whole team (departed nurses
-    included, marked inactive, since the saved weeks name them), and every
-    saved week — and *only* that owner's, since every read is scoped by
-    ``owner_id`` (the facility list) and then by the ids those lists returned.
-    ``format`` names the export's shape so a reader can tell a file from before
-    a change apart: 1 carried a ``planned_target`` per week and no ``active``
-    flag; 2 (decision 020) is this. It deliberately re-uses :func:`load_department` and
-    :func:`load_roster`, so the export carries exactly the data the app itself
-    stores — one source of truth, no parallel SQL that could drift. Dates become
-    ISO strings and enums their string values, so :func:`json.dumps` needs no
-    custom encoder.
+    The data-portability half of the user's data rights (checklist §6):
+    facilities, departments, whole teams (departed nurses included, marked
+    inactive) and every saved week, read through the same loaders the app
+    uses so nothing can drift. ``format`` names the shape: 1 carried a
+    ``planned_target`` per week and no ``active`` flag; 2 is this (decision
+    020). Dates become ISO strings and enums their values.
     """
     facilities: list[dict[str, Any]] = []
     for facility_id, facility_name, kind in list_facilities(conn, owner_id):
@@ -1285,15 +1213,10 @@ def _roster_to_dict(roster: StoredRoster) -> dict[str, Any]:
 def delete_all_owner_data(conn: Connection, owner_id: uuid.UUID) -> int:
     """Delete every facility ``owner_id`` owns; return how many were removed.
 
-    The erasure half of the user's data rights (§6 / §13). Deleting each facility
-    CASCADEs through department -> nurse / roster / roster_nurse / roster_cell (the
-    migration's ``on delete cascade`` FKs), so one DELETE per owner clears all of an
-    owner's app data. This is belt-and-braces: deleting the Supabase Auth user *also*
-    cascades the facilities (``facility.owner_id ... on delete cascade``), but the
-    web layer calls this first so the data is gone even if the later auth-user
-    delete fails. Returns 0 for an owner with nothing stored — a clean no-op, not
-    an error. It does NOT touch ``auth.users``: that row is Supabase's to delete
-    (the web layer does so via the GoTrue admin API).
+    The erasure half of the user's data rights (checklist §6, §13). Deleting
+    the auth user would cascade the same rows, but the web layer calls this
+    first so the data is gone even if that later step fails. Never touches
+    ``auth.users``, which is Supabase's to delete.
     """
     cursor = conn.execute("DELETE FROM facility WHERE owner_id = %s", (owner_id,))
     return cursor.rowcount
@@ -1469,11 +1392,7 @@ def _require_department(conn: Connection, department_id: int) -> None:
 
 
 def _unique_message(name: str, exc: psycopg.errors.UniqueViolation) -> str:
-    """Turn a unique violation into a message naming the actual problem.
-
-    Postgres reports the violated constraint by name (SQLite made us parse
-    message text), so the mapping is exact.
-    """
+    """Turn a unique violation into a message naming the actual problem."""
     constraint = exc.diag.constraint_name or ""
     if constraint == "facility_owner_id_name_key":
         return f"a facility named {name!r} already exists"
