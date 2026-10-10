@@ -794,6 +794,7 @@ add one.
 | Know exactly what a rule requires | [`docs/nurse-roster-engine-v1-spec_2.md`](docs/nurse-roster-engine-v1-spec_2.md) |
 | Find the code for a rule | [`docs/rule-index.md`](docs/rule-index.md) |
 | Know why something is the way it is | [`docs/decisions/`](docs/decisions/) |
-| Know what is built and what is next | [`docs/build-plan.md`](docs/build-plan.md) |
+| Know what is next | [`docs/build-plan.md`](docs/build-plan.md) |
+| Know how it was built, and in what order | [`docs/history/build-log.md`](docs/history/build-log.md) |
 | Know the quality bar | [`docs/production-quality-checklist.md`](docs/production-quality-checklist.md) |
 | Handle an incident | [`docs/runbook.md`](docs/runbook.md) |
