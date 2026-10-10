@@ -349,3 +349,35 @@ def test_names_ever_rostered_is_department_scoped(conn: store.Connection) -> Non
     store.save_roster(conn, 2, _output(_SUN, streak=0))
 
     assert store.names_ever_rostered(conn, 1) == set()
+
+
+# ---------------------------------------------------------------------------
+# Reading a history is two round trips, however long it is (fix 7b)
+# ---------------------------------------------------------------------------
+
+
+def test_recent_weeks_load_in_three_queries_however_many_there_are(
+    conn: store.Connection, query_log: list[str]
+) -> None:
+    """26 stored weeks (S17's whole lookback) come back in one query for the
+    weeks, one for every summary and one for every cell — never two per week —
+    and are exactly what loading each week on its own gives."""
+    weeks = [_SUN + datetime.timedelta(days=7 * i) for i in range(26)]
+    for i, week in enumerate(weeks):
+        store.save_roster(conn, 1, _output(week, streak=i % 7))
+    after = weeks[-1] + datetime.timedelta(days=7)
+
+    query_log.clear()
+    recent = store.load_recent_rosters_before(conn, 1, after, 26)
+
+    assert len(query_log) == 3
+    assert [w.week_start for w in recent] == list(reversed(weeks))
+    assert recent == [store.load_roster(conn, 1, w) for w in reversed(weeks)]
+
+
+def test_an_empty_history_costs_one_query(
+    conn: store.Connection, query_log: list[str]
+) -> None:
+    query_log.clear()
+    assert store.load_recent_rosters_before(conn, 1, _SUN, 26) == []
+    assert len(query_log) == 1

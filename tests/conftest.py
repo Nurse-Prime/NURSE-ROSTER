@@ -144,6 +144,26 @@ def other_conn(dsn: str) -> Iterator[store.Connection]:
 
 
 @pytest.fixture
+def query_log(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every statement any connection runs during the test, in order.
+
+    Counts statements at the driver's cursor, so the pool's liveness check,
+    the owner scoping and its reset are in the list alongside the store's
+    own queries: a ceiling asserted on it covers the whole request. Needs no
+    database of its own, so it is not a ``db`` fixture.
+    """
+    seen: list[str] = []
+    original = psycopg.Cursor.execute
+
+    def execute(self: Any, query: Any, params: Any = None, **kwargs: Any) -> Any:
+        seen.append(query if isinstance(query, str) else str(query))
+        return original(self, query, params, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", execute)
+    return seen
+
+
+@pytest.fixture
 def admin_conn(dsn: str) -> Iterator[store.Connection]:
     """A connection as the stack's admin role — it bypasses RLS, so it is the
     one place a test may look at every owner's rows at once."""
