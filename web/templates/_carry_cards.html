@@ -1,18 +1,19 @@
-{# One nurse per card, one tap, auto-advance (design 2026-08-20 §3). Without JS
+{# One nurse per card, one tap moves on (design 2026-08-20 §3). Without JS
    every card renders stacked and one Save posts them all — the fields are the
    same either way, so nothing here is load-bearing (design §7).
 
    A chip's value IS the stored streak: days between that day off and the seam
    Saturday. Sat → 0, Wed → 3, Sun → 6, "Longer ago" posts 7 and
    _parse_carry_streak clamps it to the legal 6. An untouched card posts
-   nothing, which is the "unanswered" state. #}
+   nothing, which is the "unanswered" state. A chip already stored for her is
+   pre-ticked when the answers are reopened for a change. #}
 {% macro carry_cards(cards, action, csrf) %}
   <form class="carry-stack" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
     {% for card in cards %}
       <section class="carry-card" data-card="{{ loop.index0 }}" aria-labelledby="c{{ loop.index0 }}">
-        <p class="carry-who" id="c{{ loop.index0 }}">
-          <span class="rank-prefix">{{ card.nurse.rank.value }}</span> {{ card.nurse.name }}
+        <p class="carry-who" id="c{{ loop.index0 }}" tabindex="-1">
+          <span class="rank-prefix">{{ card.nurse.rank.value }}</span> <span translate="no">{{ card.nurse.name }}</span>
           <span class="carry-count">{{ loop.index }} {{ t('carry.of') }} {{ cards|length }}</span>
         </p>
         <p class="carry-q" id="q{{ loop.index0 }}">{{ t('field.last_off') }}</p>
@@ -23,7 +24,12 @@
         >
           {% for chip in card.chips %}
             <label class="lastoff-chip">
-              <input type="radio" name="last_off:{{ card.nurse.name }}" value="{{ chip.value }}" />
+              <input
+                type="radio"
+                name="last_off:{{ card.nurse.name }}"
+                value="{{ chip.value }}"
+                {% if chip.selected %}checked{% endif %}
+              />
               <span>
                 {{ chip.day }}
                 {% if chip.date %}<small>{{ chip.date }}</small>{% endif %}
@@ -33,9 +39,14 @@
         </div>
         {# Skipping stays allowed (decision 7) — and is named in the warnings
            on the finished sheet, so it is never silent. #}
-        <button type="button" class="btn btn-secondary carry-skip" data-skip hidden>
-          {{ t('carry.skip_her') }}
-        </button>
+        <div class="carry-actions">
+          <button type="button" class="btn btn-secondary carry-skip" data-back hidden>
+            {{ t('carry.back') }}
+          </button>
+          <button type="button" class="btn btn-secondary carry-skip" data-skip hidden>
+            {{ t('carry.skip_her') }}
+          </button>
+        </div>
       </section>
     {% endfor %}
     <button type="submit" class="btn btn-primary">{{ t('action.done') }}</button>

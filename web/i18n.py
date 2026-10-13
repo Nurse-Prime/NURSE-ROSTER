@@ -454,7 +454,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Remove selected…",
         "af": "Verwyder gekose…",  # review
     },
-    "saved_weeks.heading": {"en": "Saved weeks", "af": "Gestoorde weke"},
+    "saved_weeks.heading": {
+        "en": "Past weeks",
+        "af": "Vorige weke",  # review
+    },
     "saved_weeks.empty": {
         "en": "No rosters saved yet.",
         "af": "Nog geen roosters gestoor nie.",
@@ -477,30 +480,28 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- combined vs departmental facility type. All Afrikaans below are
     # first drafts awaiting Primus's review. ---
     "new_facility.kind.legend": {
-        "en": "How is this facility rostered?",
-        "af": "Hoe word hierdie fasiliteit geskeduleer?",
+        "en": "Whose off duty do you write?",
+        "af": "Wie se afdiensrooster skryf jy?",  # review
     },
     "new_facility.kind.combined": {
-        "en": "One combined roster",
-        "af": "Een gekombineerde rooster",
+        "en": "One team",
+        "af": "Een span",  # review
     },
     "new_facility.kind.combined_hint": {
-        "en": "One team, one weekly roster — for a clinic or small facility.",
-        "af": "Een span, een weeklikse rooster — vir 'n kliniek of klein fasiliteit.",
+        "en": "Your own ward or clinic — most people choose this.",
+        "af": "Jou eie saal of kliniek — die meeste mense kies dit.",  # review
     },
     "new_facility.kind.departmental": {
-        "en": "Separate departments",
-        "af": "Aparte afdelings",
+        "en": "Several wards",
+        "af": "Verskeie sale",  # review
     },
     "new_facility.kind.departmental_hint": {
         "en": (
-            "Several wards or departments, each with its own team and roster — "
-            "for a hospital."
+            "Only if you write the off duty for more than one ward or " "department."
         ),
         "af": (
-            "Verskeie sale of afdelings, elk met sy eie span en rooster — "
-            "vir 'n hospitaal."
-        ),
+            "Slegs as jy die afdiensrooster vir meer as een saal of afdeling " "skryf."
+        ),  # review
     },
     "field.department_name": {"en": "Department name", "af": "Afdeling se naam"},
     "department_new.title": {"en": "New department", "af": "Nuwe afdeling"},
@@ -575,18 +576,17 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Add your facility once; after that, every week is one tap.",
         "af": "Voeg jou fasiliteit een keer by; daarna is elke week een tik.",
     },
-    "action.print_share": {"en": "Print / share", "af": "Druk / deel"},
+    "action.print_share": {
+        "en": "Print or save as PDF",
+        "af": "Druk of stoor as PDF",  # review
+    },
     # The warning lines themselves come from the engine in English (names,
     # hours, and day codes — largely language-neutral); only the frame is
     # translated for now.
     "warnings.heading": {"en": "Worth checking", "af": "Om na te kyk"},
     "warnings.note": {
-        "en": "Notes from the generator. The roster is legal — these point out "
-        "overtime, tight staffing, Sunday duty and nonstandard weeks so nothing "
-        "surprises you.",
-        "af": "Notas van die genereerder. Die rooster is wettig — dit wys oortyd, "
-        "min personeel, Sondagdiens en nie-standaard weke uit sodat niks jou "
-        "verras nie.",  # review
+        "en": "Read these before you sign.",
+        "af": "Lees dit voordat jy teken.",  # review
     },
     # --- sign in / sign up (P3) ---
     "auth.login.title": {"en": "Sign in", "af": "Meld aan"},
@@ -662,9 +662,11 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- nurse add / edit ---
     "field.name": {"en": "Name", "af": "Naam"},
-    "field.enter_name": {"en": "Enter full name", "af": "Voer volle naam in"},
+    "field.enter_name": {
+        "en": "Full name, e.g. N. Shikongo…",
+        "af": "Volle naam, bv. N. Shikongo…",  # review
+    },
     "field.rank": {"en": "Rank", "af": "Rang"},
-    "field.choose": {"en": "Choose…", "af": "Kies…"},
     "field.midwife": {"en": "Practises midwifery", "af": "Beoefen verloskunde"},
     "field.last_off": {
         "en": "When was she last off?",
@@ -701,16 +703,16 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "team_edit.confirm_note": {
         "en": (
-            "Check the changes before saving. A rename also updates saved rosters; "
-            "removing someone leaves their saved roster entries intact. After adding "
-            "staff, review their carry-over on the register before generating."
+            "Check the changes before saving. A new name shows on past weeks "
+            "too; removing someone keeps her past weeks as they were. New "
+            "nurses are asked “When was she last off?” on the register."
         ),
         "af": (
-            "Gaan die veranderinge na voordat jy stoor. 'n Naamverandering werk ook "
-            "deur na gestoorde roosters; verwydering laat hul gestoorde "
-            "roosterinskrywings onveranderd. Nadat jy personeel bygevoeg het, "
-            "gaan hul oordrag op die register na voordat jy 'n rooster skep."
-        ),
+            "Gaan die veranderinge na voordat jy stoor. 'n Nuwe naam wys ook op "
+            "vorige weke; as jy iemand verwyder, bly haar vorige weke soos "
+            "hulle was. Nuwe verpleegsters word op die register gevra “Wanneer "
+            "was sy laas af?”."
+        ),  # review
     },
     "team_edit.added_prefix": {"en": "Add:", "af": "Voeg by:"},
     "team_edit.removing_heading": {
@@ -731,23 +733,25 @@ _CATALOG: dict[str, dict[str, str]] = {
     "team_edit.back_to_edit": {"en": "Back to editing", "af": "Terug na wysiging"},
     "team_edit.save": {"en": "Save team changes", "af": "Stoor spanveranderinge"},
     # --- generate flow ---
-    "generate.title": {"en": "Generate roster", "af": "Skep rooster"},
+    "generate.title": {
+        "en": "Make the roster",
+        "af": "Maak die rooster",  # review
+    },
     # v1 scope, said plainly: nothing else on the page says the tool builds the
     # 07:00–19:00 day roster, and an in-charge marking up a night team's week
     # found the capacity banner baffling without it. Night duty is v2.
     "generate.day_scope": {
-        "en": (
-            "This builds the day roster — shifts between 07:00 and 19:00. "
-            "Night duty is not included yet; it is coming in a future update."
-        ),
-        "af": (  # review
-            "Dit skep die dagrooster — skofte tussen 07:00 en 19:00. Nagdiens "
-            "is nog nie ingesluit nie; dit kom in 'n toekomstige opdatering."
-        ),
+        "en": ("Day duty only (07:00–19:00). Night duty is not in the app yet."),
+        "af": (
+            "Slegs dagdiens (07:00–19:00). Nagdiens is nog nie in die app nie."
+        ),  # review
     },
     "generate.already_done": {
-        "en": "This week is already done.",
-        "af": "Hierdie week is reeds gedoen.",
+        "en": "This week is already made. To change it, tap Redo this week.",
+        "af": (
+            "Hierdie week is reeds gemaak. Om dit te verander, tik Doen hierdie "
+            "week oor."
+        ),  # review
     },
     # --- carry-over: the last-off chips on the sheet's cards (spec §10) ---
     "carry.longer_ago": {"en": "Longer ago", "af": "Langer gelede"},  # review
@@ -756,8 +760,18 @@ _CATALOG: dict[str, dict[str, str]] = {
     "action.done": {"en": "Done", "af": "Klaar"},  # review
     # --- success confirmations (shown briefly after an action) ---
     "flash.team_saved": {
-        "en": "Team entered ({n} staff). You can update it later using Edit team.",
-        "af": "Span ingevoer ({n} personeel). Jy kan dit later met Wysig span bywerk.",
+        "en": (
+            "Team saved — {n} on the register. You can change it later with "
+            "Edit team."
+        ),
+        "af": (
+            "Span gestoor — {n} op die register. Jy kan dit later met Wysig "
+            "span verander."
+        ),  # review
+    },
+    "flash.nurses_added": {
+        "en": "Added to the team: {n}.",
+        "af": "By die span gevoeg: {n}.",  # review
     },
     "flash.team_updated": {
         "en": "Team updated: {added} added, {updated} changed, {removed} removed.",
@@ -869,9 +883,15 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "This can take up to a minute. Please keep this page open.",
         "af": "Dit kan tot 'n minuut neem. Hou asseblief hierdie bladsy oop.",
     },
-    "off.short": {"en": "Off", "af": "Af"},
+    "off.short": {
+        "en": "D(r)",
+        "af": "D(r)",
+    },
     # --- leave types (review: clinical/leave vocabulary) ---
-    "leave.prompt": {"en": "What kind of leave?", "af": "Watter soort verlof?"},
+    "leave.prompt": {
+        "en": "Why is she off?",
+        "af": "Hoekom is sy af?",  # review
+    },
     "leave.annual": {"en": "Annual leave", "af": "Jaarlikse verlof"},
     "leave.vacation": {"en": "Vacation", "af": "Vakansie"},
     "leave.sick": {"en": "Sick leave", "af": "Siekverlof"},
@@ -881,21 +901,19 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Medelye-verlof",
     },
     "leave.workshop": {"en": "Workshop", "af": "Werkswinkel"},
-    "leave.remove": {"en": "Not off — remove", "af": "Nie af nie — verwyder"},
+    "leave.remove": {
+        "en": "Clear — she works this day",
+        "af": "Maak skoon — sy werk hierdie dag",  # review
+    },
     "leave.requested_off": {
-        "en": "Requested day off",
-        "af": "Versoekte afdag",  # review
+        "en": "D(r) — she asked for this day off",
+        "af": "D(r) — sy het vir hierdie dag af gevra",  # review
     },
     # --- selecting several days at once on the off-grid ---
     "bulk.select_row": {
         "en": "Select the whole week for {name}",
         "af": "Kies die hele week vir {name}",  # review
     },
-    "leave.short.annual": {"en": "Annual", "af": "Jaarliks"},
-    "leave.short.vacation": {"en": "Vac", "af": "Vak"},
-    "leave.short.sick": {"en": "Sick", "af": "Siek"},
-    "leave.short.compassionate": {"en": "Comp", "af": "Med"},
-    "leave.short.workshop": {"en": "Course", "af": "Kursus"},
     # --- the refusal, rendered on the sheet (spec §5) ---
     "infeasible.short_staffed_hint": {
         "en": (
@@ -1007,21 +1025,23 @@ _CATALOG: dict[str, dict[str, str]] = {
     "infeasible.reason.no_rn_on_day_carry": {
         "en": (
             "No Registered Nurse can work on {day}: {nurses} came into this "
-            "week having already worked 6 days in a row, and the law (at "
-            "most 6 days in a row — everyone is owed 36 unbroken hours of "
-            "rest each week) forces them to rest first. If those last-week "
-            "duty numbers are wrong, correct them on the team page; if they "
-            "are right, this day needs a Registered Nurse from elsewhere."
+            "week having already worked 6 days in a row, and the law (at most 6 "
+            "days in a row — everyone is owed 36 unbroken hours of rest each "
+            "week) makes them rest first. If that is wrong, change their “When "
+            "was she last off?” answer on the register, or redo last week if "
+            "they were on it. If it is right, this day needs a Registered Nurse "
+            "from elsewhere."
         ),
-        "af": (  # review
+        "af": (
             "Geen Geregistreerde Verpleegkundige kan op {day} werk nie: "
             "{nurses} het hierdie week begin nadat hulle reeds 6 dae aaneen "
             "gewerk het, en die wet (hoogstens 6 dae aaneen — elkeen kom 36 "
-            "aaneenlopende uur rus per week toe) dwing hulle om eers te rus. "
-            "As daardie verlede-week-diensgetalle verkeerd is, stel dit reg "
-            "op die spanblad; as hulle reg is, benodig hierdie dag 'n "
-            "Geregistreerde Verpleegkundige van elders."
-        ),
+            "aaneenlopende uur rus per week toe) dwing hulle om eers te rus. As "
+            "dit verkeerd is, verander hul “Wanneer was sy laas af?”-antwoord "
+            "op die register, of doen verlede week oor as hulle daarop was. As "
+            "dit reg is, benodig hierdie dag 'n Geregistreerde Verpleegkundige "
+            "van elders."
+        ),  # review
     },
     "infeasible.reason.floor_short_on_day": {
         "en": (
@@ -1039,37 +1059,37 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": (
             "Only {available} nurse(s) can work on {day}, but every shift "
             "legally needs at least {floor}: {nurses} came into this week "
-            "having already worked 6 days in a row and must legally rest "
-            "first. If those last-week duty numbers are wrong, correct them "
-            "on the team page."
+            "having already worked 6 days in a row and must legally rest first. "
+            "If that is wrong, change their “When was she last off?” answer on "
+            "the register, or redo last week if they were on it."
         ),
-        "af": (  # review
-            "Slegs {available} verpleegkundige(s) kan op {day} werk, maar "
-            "elke skof benodig regtens minstens {floor}: {nurses} het hierdie "
-            "week begin nadat hulle reeds 6 dae aaneen gewerk het en moet "
-            "regtens eers rus. As daardie verlede-week-diensgetalle verkeerd "
-            "is, stel dit reg op die spanblad."
-        ),
+        "af": (
+            "Slegs {available} verpleegkundige(s) kan op {day} werk, maar elke "
+            "skof benodig regtens minstens {floor}: {nurses} het hierdie week "
+            "begin nadat hulle reeds 6 dae aaneen gewerk het en moet regtens "
+            "eers rus. As dit verkeerd is, verander hul “Wanneer was sy laas "
+            "af?”-antwoord op die register, of doen verlede week oor as hulle "
+            "daarop was."
+        ),  # review
     },
     "infeasible.reason.generic": {
         "en": (
-            "No legal arrangement exists for this week, even though the "
-            "team's numbers add up. This usually means several nurses' "
-            "last-week duty runs, requested days off, and leave collide with "
-            "the rest rules (at most 6 days in a row; rest days together; no "
-            "back-to-back full days). Check the last-week duty numbers on "
-            "the team page, move a requested day off, or escalate to borrow "
-            "staff."
+            "No legal arrangement exists for this week, even though the team's "
+            "numbers add up. This usually means several nurses' runs of days "
+            "worked, requested days off and leave collide with the rest rules "
+            "(at most 6 days in a row; rest days together; no back-to-back full "
+            "days). Check the “When was she last off?” answers, move a "
+            "requested day off, or escalate to borrow staff."
         ),
-        "af": (  # review
+        "af": (
             "Geen wettige indeling bestaan vir hierdie week nie, al klop die "
             "span se getalle. Dit beteken gewoonlik dat verskeie "
-            "verpleegkundiges se verlede-week-diensreekse, aangevraagde afdae "
-            "en verlof bots met die rusreëls (hoogstens 6 dae aaneen; rusdae "
-            "bymekaar; geen opeenvolgende voldae nie). Kontroleer die "
-            "verlede-week-diensgetalle op die spanblad, skuif 'n aangevraagde "
-            "afdag, of eskaleer om personeel te leen."
-        ),
+            "verpleegkundiges se reekse werkdae, aangevraagde afdae en verlof "
+            "bots met die rusreëls (hoogstens 6 dae aaneen; rusdae bymekaar; "
+            "geen opeenvolgende voldae nie). Kontroleer die “Wanneer was sy "
+            "laas af?”-antwoorde, skuif 'n aangevraagde afdag, of eskaleer om "
+            "personeel te leen."
+        ),  # review
     },
     # --- the sheet: the off-duty register as the interface (decision 005) ---
     "sheet.title": {"en": "Off Duty Register", "af": "Afdiensregister"},  # review
@@ -1077,51 +1097,113 @@ _CATALOG: dict[str, dict[str, str]] = {
     "sheet.branch": {"en": "Branch", "af": "Tak"},  # review
     "sheet.week_ending": {"en": "Week ending", "af": "Week eindig"},  # review
     "col.name_and_rank": {"en": "Name and Rank", "af": "Naam en Rang"},  # review
-    "sheet.add_staff": {"en": "Add staff", "af": "Voeg personeel by"},  # review
+    "sheet.add_staff": {
+        "en": "Save team",
+        "af": "Stoor span",  # review
+    },
     "sheet.team_entry_instruction": {
         "en": (
-            "Enter a name and select one rank for every team member. When the whole "
-            "team is listed, tap Add staff once. Empty rows are ignored. You can "
-            "change the team later from the Team page."
+            "Type each nurse's name and tap her rank. A new line opens as you "
+            "type. You can change the team later."
         ),
         "af": (
-            "Voer 'n naam in en kies een rang vir elke spanlid. Wanneer die hele span "
-            "ingevul is, tik Voeg personeel by een keer. Leë rye word geïgnoreer. Jy "
-            "kan die span later op die Span-blad verander."
-        ),
+            "Tik elke verpleegster se naam en tik haar rang. 'n Nuwe reël "
+            "verskyn soos jy tik. Jy kan die span later verander."
+        ),  # review
     },
     "sheet.team_entry_title": {
-        "en": "Enter your whole team before saving",
-        "af": "Voer jou hele span in voordat jy stoor",
+        "en": "Who works on your ward?",
+        "af": "Wie werk in jou saal?",  # review
     },
     "sheet.grid_scroll_label": {
         "en": "Scrollable weekly staff register",
         "af": "Blaaibare weeklikse personeelregister",
     },
     "warn.assumed_fresh": {
-        "en": "{names} — assumed to start fresh on Sunday. Check before you sign.",
-        "af": (
-            "{names} — word aanvaar as vars aan die begin van Sondag. "
-            "Kontroleer voor jy teken."  # review
+        "en": (
+            "Not answered yet: {names}. The roster treats them as off on "
+            "Saturday — answer “When was she last off?” above."
         ),
+        "af": (
+            "Nog nie beantwoord nie: {names}. Die rooster neem aan hulle was "
+            "Saterdag af — beantwoord “Wanneer was sy laas af?” hierbo."
+        ),  # review
     },
     "carry.of": {"en": "of", "af": "van"},  # review
-    "carry.skip_her": {"en": "Skip her", "af": "Slaan haar oor"},  # review
+    "carry.skip_her": {
+        "en": "I don't know",
+        "af": "Ek weet nie",  # review
+    },
+    "carry.back": {
+        "en": "Back to the last nurse",
+        "af": "Terug na die vorige verpleegster",  # review
+    },
     "sheet.say_more_needed": {
-        "en": "{n} more needed — every shift needs {floor} on the floor.",
-        "af": "{n} meer nodig — elke skof benodig {floor} op die vloer.",  # review
+        "en": (
+            "Add {n} more — every shift needs {floor} on duty, and the SRN is "
+            "not counted."
+        ),
+        "af": (
+            "Voeg nog {n} by — elke skof het {floor} aan diens nodig, en die "
+            "SRN tel nie."
+        ),  # review
     },
     "sheet.say_generate": {
-        "en": "Generate — week ending {date}",
-        "af": "Skep — week eindig {date}",  # review
+        "en": (
+            "Tap a day to mark who asked for it off, then make the roster for "
+            "the week ending {date}."
+        ),
+        "af": (
+            "Tik 'n dag om te merk wie daarvoor af gevra het, en maak dan die "
+            "rooster vir die week wat eindig op {date}."
+        ),  # review
     },
     "sheet.say_share": {
-        "en": "Share with the matron",
-        "af": "Deel met die matrone",  # review
+        "en": ("Ready. Read the notes below, then print it for the matron to sign."),
+        "af": (
+            "Gereed. Lees die notas hieronder en druk dit dan vir die matrone "
+            "om te teken."
+        ),  # review
     },
     "sheet.say_type_names": {
-        "en": "Enter names and select ranks.",
-        "af": "Voer name in en kies range.",  # review
+        "en": "Type each name and tap her rank.",
+        "af": "Tik elke naam en tik haar rang.",  # review
+    },
+    "sheet.redo_week": {
+        "en": "Redo this week",
+        "af": "Doen hierdie week oor",  # review
+    },
+    "sheet.add_nurse": {
+        "en": "Add a nurse",
+        "af": "Voeg 'n verpleegster by",  # review
+    },
+    "sheet.save_new_nurses": {
+        "en": "Save new nurses",
+        "af": "Stoor nuwe verpleegsters",  # review
+    },
+    "sheet.say_save_new_first": {
+        "en": "Save the new nurses first, then make the roster.",
+        "af": "Stoor eers die nuwe verpleegsters, en maak dan die rooster.",  # review
+    },
+    "sheet.prev_week": {
+        "en": "Previous week",
+        "af": "Vorige week",  # review
+    },
+    "sheet.next_week": {
+        "en": "Next week",
+        "af": "Volgende week",  # review
+    },
+    "sheet.week_nav": {
+        "en": "Change week",
+        "af": "Verander week",  # review
+    },
+    "sheet.change_answers": {
+        "en": "Change the “When was she last off?” answers",
+        "af": "Verander die “Wanneer was sy laas af?”-antwoorde",  # review
+    },
+    "sheet.cell_not_marked": {
+        "en": "not marked",
+        "af": "nie gemerk nie",  # review
     },
     "col.hrs": {"en": "Hrs", "af": "Ure"},
     "hours.office": {"en": "office", "af": "kantoor"},
@@ -1136,16 +1218,25 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Afternoon shift (13:00–19:00)",
         "af": "Middagskof (13:00–19:00)",
     },
-    "shift.full.label": {"en": "Full", "af": "Vol"},
+    "shift.full.label": {
+        "en": "7-7",
+        "af": "7-7",
+    },
     "shift.full.title": {"en": "Full day (07:00–19:00)", "af": "Voldag (07:00–19:00)"},
     "shift.office.label": {"en": "4–7", "af": "4–7"},
     "shift.office.title": {
         "en": "Office hours (07:00–16:00)",
         "af": "Kantoorure (07:00–16:00)",
     },
-    "shift.rest.label": {"en": "Off", "af": "Af"},
+    "shift.rest.label": {
+        "en": "D",
+        "af": "D",
+    },
     "shift.rest.title": {"en": "Rest day", "af": "Rusdag"},
-    "shift.rest_req.label": {"en": "Off", "af": "Af"},
+    "shift.rest_req.label": {
+        "en": "D(r)",
+        "af": "D(r)",
+    },
     "shift.rest_req.title": {"en": "Requested rest day", "af": "Versoekte rusdag"},
     "shift.leave.label": {"en": "Leave", "af": "Verlof"},
     "shift.leave.title": {"en": "On leave", "af": "Met verlof"},
@@ -1372,6 +1463,26 @@ _CATALOG: dict[str, dict[str, str]] = {
             "van jou spanopstelling."
         ),  # review
     },
+    "week_redo.title": {
+        "en": "Redo this week",
+        "af": "Doen hierdie week oor",  # review
+    },
+    "week_redo.explain": {
+        "en": (
+            "This clears the roster for this week. The days off and leave you "
+            "marked come back on the register, so you can change them and make "
+            "the roster again."
+        ),
+        "af": (
+            "Dit maak die rooster vir hierdie week skoon. Die afdae en verlof "
+            "wat jy gemerk het, kom terug op die register, sodat jy dit kan "
+            "verander en die rooster weer kan maak."
+        ),  # review
+    },
+    "week_redo.confirm_button": {
+        "en": "Clear and redo",
+        "af": "Maak skoon en doen oor",  # review
+    },
     "week_delete.also_deleted": {
         "en": "These later weeks will be deleted too:",
         "af": "Hierdie latere weke sal ook geskrap word:",  # review
@@ -1383,6 +1494,16 @@ _CATALOG: dict[str, dict[str, str]] = {
     "flash.week_deleted": {
         "en": "Week deleted. You can generate it again whenever you're ready.",
         "af": "Week geskrap. Jy kan dit weer skep wanneer jy gereed is.",
+    },
+    "flash.roster_made": {
+        "en": "Roster made — week ending {date}.",
+        "af": "Rooster gemaak — week eindig op {date}.",  # review
+    },
+    "flash.week_redo": {
+        "en": ("Cleared. Change the days off below, then make the roster again."),
+        "af": (
+            "Skoongemaak. Verander die afdae hieronder en maak dan die rooster " "weer."
+        ),  # review
     },
     # --- bulk-delete saved weeks (selection mode on the weeks list) ---
     "weeks_delete.title": {

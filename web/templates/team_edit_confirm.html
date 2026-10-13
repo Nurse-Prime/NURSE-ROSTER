@@ -68,7 +68,8 @@
       <button type="submit" class="btn btn-secondary" name="phase" value="edit">
         {{ t('team_edit.back_to_edit') }}
       </button>
-      <button type="submit" class="btn danger" name="phase" value="save">
+      {# Red is kept for removing someone; adding or renaming is routine. #}
+      <button type="submit" class="btn {{ 'danger' if removals else 'btn-primary' }}" name="phase" value="save">
         {{ t('team_edit.save') }}
       </button>
     </div>
