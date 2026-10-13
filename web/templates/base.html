@@ -86,10 +86,15 @@
       </a>
       <nav class="lang-switch" aria-label="{{ t('lang.label') }}">
         {% for code, label in languages.items() %}
+          {#- On a phone the pill shows the two-letter code; the full name stays
+              the link's accessible name. -#}
+          {%- set name -%}
+            <span class="lang-name">{{ label }}</span><span class="lang-code" aria-hidden="true">{{ code|upper }}</span>
+          {%- endset -%}
           {%- if code == current_lang -%}
-            <span class="lang-current" aria-current="true">{{ label }}</span>
+            <span class="lang-current" aria-current="true">{{ name }}</span>
           {%- else -%}
-            <a href="{{ url_for('pages.set_language', code=code) }}">{{ label }}</a>
+            <a href="{{ url_for('pages.set_language', code=code) }}" lang="{{ code }}">{{ name }}</a>
           {%- endif -%}
         {% endfor %}
       </nav>
