@@ -1209,10 +1209,10 @@ def test_initial_sheet_explains_bulk_entry_and_confirms_saved_members(
     assert _run(dsn, "add-facility", "Fresh") == 0
     client = _client_for(dsn)
     instructions = client.get(f"{unit_path(dsn, 'Fresh')}/sheet").get_data(as_text=True)
-    assert "Enter your whole team before saving" in instructions
-    assert "tap Add staff once" in instructions
+    assert "Who works on your ward?" in instructions
+    assert "A new line opens as you type." in instructions
     assert 'class="sheet-scroll"' in instructions
-    assert "Enter full name" in instructions
+    assert "Full name, e.g. N. Shikongo…" in instructions
 
     resp = client.post(
         f"{unit_path(dsn, 'Fresh')}/sheet",
@@ -1226,7 +1226,7 @@ def test_initial_sheet_explains_bulk_entry_and_confirms_saved_members(
     )
     body = resp.get_data(as_text=True)
 
-    assert "Team entered (1 staff)." in body
+    assert "Team saved — 1 on the register." in body
     assert "Edit team" in body
 
 

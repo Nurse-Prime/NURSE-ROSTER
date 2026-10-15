@@ -16,12 +16,15 @@
     {# Which ward this register belongs to — the same crumb every unit page
        carries, so the printed sheet handed to the matron is unambiguous. #}
     <p class="muted">{{ unit_name(facility) }}</p>
+    {# INSTITUTION and BRANCH are the form's own fields, so they always print. On
+       screen they only repeat the line above when the facility is one team. #}
+    {% set org_class = ' print-only' if facility.parent.name == facility.name else '' %}
     <dl class="form-fields">
-      <div>
+      <div class="{{ org_class }}">
         <dt>{{ t('sheet.institution') }}</dt>
         <dd>{{ facility.parent.name }}</dd>
       </div>
-      <div>
+      <div class="{{ org_class }}">
         <dt>{{ t('sheet.branch') }}</dt>
         <dd>{{ facility.name }}</dd>
       </div>
@@ -30,31 +33,21 @@
         <dd>{{ week_end.strftime('%d %B %Y') }}</dd>
       </div>
     </dl>
-  </header>
-
-  {# v1 rosters the day shift only (night duty is v2) — the sheet must SAY so:
-     found live 2026-07-13, when an in-charge marked up her night team's week. #}
-  <p class="muted no-print">{{ t('generate.day_scope') }}</p>
-
-  {# The sheet is the hub (decision 005): everything around the register is one
-     tap from it. Settings stays reachable even for an empty ward — the
-     short-staffed declaration and the facility delete live there. #}
-  <nav class="section-row sheet-nav no-print" aria-label="{{ t('sheet.title') }}">
-    <a class="quiet-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
-      {{ t('team.heading') }}
-    </a>
-    <a class="quiet-link" href="{{ url_for('pages.weeks', **facility.url_kwargs) }}">
-      {{ t('saved_weeks.heading') }}
-    </a>
-    <a class="quiet-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
-      {{ t('settings.title') }}
-    </a>
-    {% if state != 'empty' %}
-      <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
-        {{ t('team.edit') }}
-      </a>
+    {% if prev_week or next_week %}
+      <nav class="week-switch no-print" aria-label="{{ t('sheet.week_nav') }}">
+        {% if prev_week %}
+          <a class="week-step" href="{{ url_for('pages.sheet', week=prev_week.isoformat(), **facility.url_kwargs) }}">
+            {{ icon('chevron-left', 18) }} {{ t('sheet.prev_week') }}
+          </a>
+        {% endif %}
+        {% if next_week %}
+          <a class="week-step week-step-next" href="{{ url_for('pages.sheet', week=next_week.isoformat(), **facility.url_kwargs) }}">
+            {{ t('sheet.next_week') }} {{ icon('chevron-right', 18) }}
+          </a>
+        {% endif %}
+      </nav>
     {% endif %}
-  </nav>
+  </header>
 
   {% if state == 'empty' %}
     <section class="team-entry-instruction" aria-labelledby="team-entry-title">
@@ -66,19 +59,25 @@
     </section>
   {% endif %}
 
-  {# Cold start only: once a roster exists the streak carries forward and this
-     never appears again — which is what makes a tap per nurse acceptable. #}
+  {# Asked of any nurse the tool has never rostered (decision 008); once a week
+     is stored her streak carries forward and this never appears for her again. #}
   {% if show_carry %}
     {{ carry_cards(
          carry_cards_list,
          url_for('pages.sheet_carry_over', **facility.url_kwargs),
          csrf_token()
        ) }}
+  {% elif change_answers %}
+    <p class="no-print">
+      <a class="quiet-link" href="{{ url_for('pages.sheet', week=week.isoformat(), answers=1, **facility.url_kwargs) }}">
+        {{ t('sheet.change_answers') }}
+      </a>
+    </p>
   {% endif %}
 
   {% if already_exists %}
     <div class="banner-warn">
-      <span class="ico" aria-hidden="true">📋</span>
+      <span class="ico">{{ icon('calendar', 22) }}</span>
       <span>{{ t('generate.already_done') }}</span>
     </div>
   {% endif %}
@@ -100,86 +99,119 @@
     </div>
   {% endif %}
 
-  <form
-    id="sheetForm"
-    method="post"
-    action="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
-  >
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-    <div class="sheet-scroll" role="region" aria-label="{{ t('sheet.grid_scroll_label') }}" tabindex="0">
-      <div class="sheet-grid{{ ' is-empty' if state == 'empty' }}">
-        <div class="sheet-row sheet-cols">
-          <div class="name-col name-col-head">{{ t('col.name_and_rank') }}</div>
-          {% for day_name, day_num, iso in days %}
-            <div class="day-col{{ ' is-locked' if state == 'empty' }}">
-              <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
-            </div>
-          {% endfor %}
-          <div class="hrs-col">{{ t('col.hrs') }}</div>
-        </div>
-        {% if state != 'empty' %}
-          {{ rank_band_rows(bands, days, off_map, cells_for, hours_for) }}
-        {% endif %}
-        {# Entry lines open the sheet, and come back under the saved bands whenever
-           a submit was refused — her typing must survive the re-render, or the
-           sheet silently eats a name (the worst failure this screen can have). #}
-        {% if state == 'empty' or entered %}
-          {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
-        {% endif %}
-      </div>
-    </div>
-
-    {% if state == 'empty' or entered %}
-      <div class="action-bar sheet-bar">
-        <p class="bar-say" role="status">{{ bar_message }}</p>
-        <button type="submit" class="btn btn-primary">{{ t('sheet.add_staff') }}</button>
-      </div>
-    {% endif %}
-  </form>
-
-  {% if state != 'empty' and not entered %}
-    {# Generate posts back to the sheet, never to a page of its own. The marked
-       cells are serialised into this form on submit; without JS the marks she
-       already had ride as hidden fields and the same parser reads them. #}
+  {# The grid and the action bar share one parent so the bar stays stuck to the
+     bottom of the screen for as long as the register is in view. #}
+  <div class="sheet-body">
     <form
-      id="genForm"
+      id="sheetForm"
       method="post"
-      action="{{ url_for('pages.sheet_generate', **facility.url_kwargs) }}"
+      action="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
     >
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      <input type="hidden" name="week" value="{{ week.isoformat() }}" />
-      {% for key, value in (off_map or {}).items() %}
-        {% set nurse, iso = key.split('|') %}
-        <input
-          type="hidden"
-          name="off"
-          value="{{ nurse }}|{{ iso }}|{{ 'requested' if value[0] == 'requested' else 'leave:' ~ value[1] }}"
-        />
-      {% endfor %}
+      <div class="sheet-scroll" role="region" aria-label="{{ t('sheet.grid_scroll_label') }}" tabindex="0">
+        <div
+          class="sheet-grid{{ ' is-empty' if state == 'empty' }}"
+          role="table"
+          aria-label="{{ t('sheet.title') }}"
+          data-marks-key="{{ facility.id }}:{{ week.isoformat() }}"
+        >
+          <div class="sheet-row sheet-cols" role="row">
+            <div class="name-col name-col-head" role="columnheader">{{ t('col.name_and_rank') }}</div>
+            {% for day_name, day_num, iso in days %}
+              <div class="day-col{{ ' is-locked' if state == 'empty' }}" role="columnheader">
+                <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
+              </div>
+            {% endfor %}
+            <div class="hrs-col" role="columnheader">{{ t('col.hrs') }}</div>
+          </div>
+          {% if state != 'empty' %}
+            {{ rank_band_rows(bands, days, off_map, cells_for, hours_for) }}
+          {% endif %}
+          {# Entry lines open the sheet, and come back under the saved bands whenever
+             a submit was refused — her typing must survive the re-render, or the
+             sheet silently eats a name (the worst failure this screen can have).
+             On a team still being marked they wait behind "Add a nurse". #}
+          {% if state == 'empty' or entered %}
+            {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
+          {% elif state == 'team' %}
+            {{ name_entry_lines(ranks, add_lines, adding=true) }}
+          {% endif %}
+        </div>
+      </div>
 
-      {# The one live control (design §6). Its words are the whole "what do I do
-         now" mechanism — a sentence about her ward, never a bare verb. #}
-      <div class="action-bar sheet-bar">
-        <p class="bar-say" role="status">{{ bar_message }}</p>
-        <button type="submit" class="btn btn-primary">
-          <span aria-hidden="true">✨</span> {{ t('generate.title') }}
-        </button>
+      {% if state == 'team' and not entered %}
+        <div class="add-nurses no-print" id="add-nurses">
+          <button type="button" class="btn btn-secondary" data-add-nurse hidden>
+            {{ icon('plus', 20) }} {{ t('sheet.add_nurse') }}
+          </button>
+          <button type="submit" class="btn btn-primary" data-save-nurses>
+            {{ t('sheet.save_new_nurses') }}
+          </button>
+        </div>
+      {% endif %}
+
+      {% if state == 'empty' or entered %}
+        <div class="action-bar sheet-bar">
+          <p class="bar-say" role="status">{{ bar_message }}</p>
+          <button type="submit" class="btn btn-primary">{{ t('sheet.add_staff') }}</button>
+        </div>
+      {% endif %}
+    </form>
+
+    {% if state != 'empty' and not entered %}
+      {# Generate posts back to the sheet, never to a page of its own. The marked
+         cells are serialised into this form on submit; without JS the marks she
+         already had ride as hidden fields and the same parser reads them. #}
+      <form
+        id="genForm"
+        method="post"
+        action="{{ url_for('pages.sheet_generate', **facility.url_kwargs) }}"
+      >
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <input type="hidden" name="week" value="{{ week.isoformat() }}" />
+        {% for key, value in (off_map or {}).items() %}
+          {% set nurse, iso = key.split('|') %}
+          <input
+            type="hidden"
+            name="off"
+            value="{{ nurse }}|{{ iso }}|{{ 'requested' if value[0] == 'requested' else 'leave:' ~ (value[1] or 'annual') }}"
+          />
+        {% endfor %}
+      </form>
+
+      {# The one live control (design §6): one sentence about her ward and the one
+         button that sentence asks for. #}
+      <div class="action-bar sheet-bar no-print">
+        <p class="bar-say" role="status" data-bar-say>{{ bar_message }}</p>
         {% if state == 'roster' %}
-          <button type="button" class="btn btn-secondary no-print" onclick="window.print()">
+          <button type="button" class="btn btn-primary" onclick="window.print()">
             {{ icon('printer', 20) }} {{ t('action.print_share') }}
           </button>
-          {# Redo a week: the confirm page explains that every later week goes
-             with it (decision 013). #}
-          <a
-            class="btn danger no-print"
-            href="{{ url_for('pages.roster_delete', week=week.isoformat(), **facility.url_kwargs) }}"
-          >
-            {{ t('week_delete.title') }}
+        {% elif more_needed %}
+          <a class="btn btn-primary" href="#add-nurses" data-add-nurse-bar>
+            {{ icon('plus', 20) }} {{ t('sheet.add_nurse') }}
           </a>
+        {% else %}
+          <button type="submit" form="genForm" class="btn btn-primary" data-generate>
+            {{ t('generate.title') }}
+          </button>
         {% endif %}
       </div>
-    </form>
-  {% endif %}
+      {% if state == 'roster' %}
+        {# Redo a week: the confirm page explains that every later week goes
+           with it (decision 013), and her marks come back for the redo. #}
+        <p class="after-bar no-print">
+          <a
+            class="quiet-link redo-link"
+            data-redo
+            href="{{ url_for('pages.roster_delete', week=week.isoformat(), redo=1, **facility.url_kwargs) }}"
+          >
+            {{ t('sheet.redo_week') }}
+          </a>
+        </p>
+      {% endif %}
+    {% endif %}
+  </div>
 
   {# The engine's warnings and the carry-over assumption render together, under
      the register where she signs — a page that says only "legal" while a
@@ -195,10 +227,33 @@
     </section>
   {% endif %}
 
-  {# Cell marking: an inline row of the paper's own codes, opened by one tap.
-     Replaces the undiscoverable double-tap (design §4) — on a phone a
-     double-tap means zoom. Server-rendered and hidden so it carries its
-     translated copy; without JS the sheet still generates, unmarked. #}
+  {# v1 rosters the day shift only (night duty is v2) — the sheet must SAY so:
+     an in-charge once marked up her night team's week on it. #}
+  <p class="muted no-print">{{ t('generate.day_scope') }}</p>
+
+  {# The sheet is the hub (decision 005): everything around the register is one
+     tap from it. Settings stays reachable even for an empty ward — the
+     short-staffed declaration and the facility delete live there. #}
+  <nav class="section-row sheet-nav no-print" aria-label="{{ t('sheet.title') }}">
+    <a class="quiet-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+      {{ t('team.heading') }}
+    </a>
+    {% if state != 'empty' %}
+      <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+        {{ t('team.edit') }}
+      </a>
+    {% endif %}
+    <a class="quiet-link" href="{{ url_for('pages.weeks', **facility.url_kwargs) }}">
+      {{ t('saved_weeks.heading') }}
+    </a>
+    <a class="quiet-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
+      {{ t('settings.title') }}
+    </a>
+  </nav>
+
+  {# Cell marking: the paper's own codes, opened by one tap (design §4). A
+     double-tap would mean zoom on a phone. Server-rendered and hidden so it
+     carries its translated copy; without JS the sheet still generates, unmarked. #}
   <div class="sheet-backdrop no-print" id="markMenu" hidden>
     <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="markTitle">
       <div class="sheet-title" id="markTitle">{{ t('leave.prompt') }}</div>
@@ -209,30 +264,38 @@
       <button class="sheet-opt" type="button" data-type="compassionate">{{ t('leave.compassionate') }}</button>
       <button class="sheet-opt" type="button" data-type="workshop">{{ t('leave.workshop') }}</button>
       <button class="sheet-opt clear" type="button" data-type="">{{ t('leave.remove') }}</button>
+      <button class="btn btn-secondary sheet-cancel" type="button" data-cancel>{{ t('action.cancel') }}</button>
     </div>
   </div>
 
   <!-- The solve is synchronous and can take ~30s; this keeps the existing
        "keep this page open" copy rather than freezing the register. -->
   <div class="gen-overlay" id="genOverlay" hidden>
-    <div class="gen-overlay__box" role="status" aria-live="polite">
+    <div class="gen-overlay__box" role="alertdialog" aria-modal="true" aria-labelledby="genTitle" aria-describedby="genHint">
       <div class="spinner" aria-hidden="true"></div>
-      <p class="gen-overlay__title">{{ t('generate.working') }}</p>
-      <p class="gen-overlay__hint muted">{{ t('generate.working_hint') }}</p>
+      <p class="gen-overlay__title" id="genTitle" tabindex="-1">{{ t('generate.working') }}</p>
+      <p class="gen-overlay__hint muted" id="genHint">{{ t('generate.working_hint') }}</p>
     </div>
   </div>
+  {# Always in the page, so a screen reader hears the wait announced; a live
+     region inside a hidden container is not reliably announced. #}
+  <p class="sr-only" role="status" aria-live="polite" id="genStatus"></p>
 
   <script>
     window.SHEET_I18N = {
       off: {{ t('off.short') | tojson }},
       leave: {{ t('shift.leave.label') | tojson }},
       whatLeave: {{ t('leave.prompt') | tojson }},
-      short: {
-        annual: {{ t('leave.short.annual') | tojson }},
-        vacation: {{ t('leave.short.vacation') | tojson }},
-        sick: {{ t('leave.short.sick') | tojson }},
-        compassionate: {{ t('leave.short.compassionate') | tojson }},
-        workshop: {{ t('leave.short.workshop') | tojson }},
+      working: {{ t('generate.working') | tojson }},
+      saveFirst: {{ t('sheet.say_save_new_first') | tojson }},
+      notMarked: {{ t('sheet.cell_not_marked') | tojson }},
+      full: {
+        requested: {{ t('leave.requested_off') | tojson }},
+        annual: {{ t('leave.annual') | tojson }},
+        vacation: {{ t('leave.vacation') | tojson }},
+        sick: {{ t('leave.sick') | tojson }},
+        compassionate: {{ t('leave.compassionate') | tojson }},
+        workshop: {{ t('leave.workshop') | tojson }},
       },
     };
   </script>

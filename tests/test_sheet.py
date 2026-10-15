@@ -180,6 +180,13 @@ def test_a_late_carry_over_post_cannot_overwrite_derived_history(
     conn.close()
 
 
+def _fresh_warning(body: str) -> str:
+    """The "Not answered yet" line under the register, or "" when it is absent."""
+    if "Not answered yet:" not in body:
+        return ""
+    return body.split("Not answered yet:")[1].split("</li>")[0]
+
+
 def test_skipped_nurses_are_named_in_the_warnings_on_the_sheet(
     client: FlaskClient, db: str
 ) -> None:
@@ -195,7 +202,7 @@ def test_skipped_nurses_are_named_in_the_warnings_on_the_sheet(
 
     body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
-    warning = body.split("assumed to start fresh")[0][-200:]
+    warning = _fresh_warning(body)
     assert "C. Saul" in warning
     assert "A. Eiman" not in warning  # she was answered, so she is not named
 
@@ -213,7 +220,7 @@ def test_no_fresh_warning_once_every_nurse_is_answered(
 
     body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
-    assert "assumed to start fresh" not in body
+    assert "Not answered yet:" not in body
 
 
 # ---------------------------------------------------------------------------
@@ -285,7 +292,7 @@ def test_an_already_generated_week_is_never_overwritten(
     response = client.post("/d/1/sheet/generate", data={"week": _SUNDAY})
 
     assert response.status_code == 200
-    assert "already done" in response.get_data(as_text=True)
+    assert "already made" in response.get_data(as_text=True)
 
 
 def test_an_infeasible_week_refuses_on_the_sheet(client: FlaskClient, db: str) -> None:
@@ -383,25 +390,28 @@ def test_a_thin_team_is_told_how_many_more_are_needed(
 
     body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
-    assert "more needed" in body
-    assert "every shift needs 3 on the floor" in body
+    # One floor nurse of the six the floor needs; the bar asks for the rest by
+    # number and offers the button that adds them, not a generate it would refuse.
+    assert "Add 5 more — every shift needs 3 on duty" in body
+    assert "data-add-nurse-bar" in body
+    assert "data-generate" not in body
 
 
 def test_an_empty_sheet_says_what_to_type(client: FlaskClient, db: str) -> None:
     _cold_facility(db)
     body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
-    assert "Enter names and select ranks" in body
+    assert "Type each name and tap her rank." in body
 
 
 def test_a_ready_team_is_offered_the_week_by_name(client: FlaskClient) -> None:
     """The seeded ward: enough staff, next week unrostered — the bar names it."""
     body = client.get("/d/1/sheet").get_data(as_text=True)
-    assert "Generate — week ending Sat 13 Jun" in body
+    assert "make the roster for the week ending Sat 13 Jun" in body
 
 
 def test_a_finished_week_says_share_it(client: FlaskClient) -> None:
     body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
-    assert "Share with the matron" in body
+    assert "print it for the matron to sign" in body
 
 
 def test_a_declared_facility_is_never_told_it_is_too_thin(
@@ -424,8 +434,8 @@ def test_a_declared_facility_is_never_told_it_is_too_thin(
 
     body = client.get(f"{unit_path(db, 'Bethanie')}/sheet").get_data(as_text=True)
 
-    assert "more needed" not in body
-    assert "Generate — week ending" in body
+    assert "Add " not in body.split("data-bar-say>")[1][:40]
+    assert "make the roster for the week ending" in body
 
 
 # ---------------------------------------------------------------------------
@@ -518,7 +528,7 @@ def test_the_sheet_says_it_builds_the_day_roster(client: FlaskClient) -> None:
     assert "Night duty" in body
 
     client.get("/language/af")  # sets the language cookie
-    assert "dagrooster" in client.get("/d/1/sheet").get_data(as_text=True)
+    assert "dagdiens" in client.get("/d/1/sheet").get_data(as_text=True)
 
 
 def test_a_finished_week_offers_print_and_delete(client: FlaskClient) -> None:
@@ -538,7 +548,7 @@ def test_a_stored_week_labels_every_rank_band(client: FlaskClient) -> None:
     (2026-07-14 onboarding critique)."""
     body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
     assert body.count('class="rank-sep"') == 3  # one label per band: SRN, RN, EN
-    assert ">SRN</div>" in body  # the top band, previously the unlabeled one
+    assert '<span role="rowheader" aria-colspan="9">SRN</span>' in body  # the top band
 
 
 def test_a_departed_nurse_keeps_her_row_on_the_stored_week(
@@ -913,7 +923,7 @@ def test_an_unanswered_joiner_is_named_in_the_warnings(
 
     body = client.get("/d/1/sheet").get_data(as_text=True)
 
-    warning = body.split("assumed to start fresh")[0][-200:]
+    warning = _fresh_warning(body)
     assert "Late Joiner" in warning
     assert "RN1" not in warning  # she has real history; nothing is assumed
 
@@ -964,3 +974,128 @@ def test_the_sheet_reads_a_26_week_history_in_a_bounded_number_of_queries(
 
     assert page.status_code == 200
     assert len(query_log) <= _SHEET_QUERY_CEILING, "\n".join(query_log)
+
+
+# ---------------------------------------------------------------------------
+# The register on a phone: lines, adding, redo, answers, week links (decision 030)
+# ---------------------------------------------------------------------------
+
+
+def test_the_first_screen_never_runs_out_of_name_lines(
+    client: FlaskClient, db: str
+) -> None:
+    """A ward needs seven people (six on the floor plus the SRN); six lines used
+    to send every new in-charge to a second screen to finish her team."""
+    _cold_facility(db)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
+    assert 'name="name-29"' in body
+
+
+def test_a_nurse_can_join_a_team_from_the_register(
+    client: FlaskClient, db: str
+) -> None:
+    body = client.get("/d/1/sheet").get_data(as_text=True)
+    assert "data-add-nurse" in body and 'class="sheet-row is-entry is-adding"' in body
+
+    response = client.post(
+        "/d/1/sheet",
+        data={"name-0": "New Joiner", "rank-0": "EN"},
+        follow_redirects=True,
+    )
+
+    body = response.get_data(as_text=True)
+    assert "Added to the team: 1." in body
+    conn = store.connect(db, owner=OWNER)
+    team = {n.name for n in store.load_department(conn, 1).nurses}
+    conn.close()
+    assert "New Joiner" in team
+
+
+def test_a_made_roster_is_announced(client: FlaskClient) -> None:
+    response = client.post(
+        "/d/1/sheet/generate", data={"week": _SUNDAY2}, follow_redirects=True
+    )
+    assert "Roster made — week ending Sat 13 Jun." in response.get_data(as_text=True)
+
+
+def test_a_made_week_offers_print_first_and_redo_quietly(client: FlaskClient) -> None:
+    """Making the roster again would only answer "already made", so a made week
+    offers what she does next, and the redo is not dressed as a danger."""
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "data-generate" not in body
+    assert "Print or save as PDF" in body
+    assert f"/d/1/week/{_SUNDAY}/delete?redo=1" in body
+    assert 'class="quiet-link redo-link"' in body
+
+
+def test_redo_explains_itself_and_lands_back_on_the_week(
+    client: FlaskClient, db: str
+) -> None:
+    page = client.get(f"/d/1/week/{_SUNDAY}/delete?redo=1").get_data(as_text=True)
+    assert "come back on the register" in page
+    assert 'class="btn btn-primary"' in page  # no later week, so nothing else goes
+
+    response = client.post(f"/d/1/week/{_SUNDAY}/delete", data={"redo": "1"})
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"/d/1/sheet?week={_SUNDAY}")
+    conn = store.connect(db, owner=OWNER)
+    assert store.list_roster_weeks(conn, 1) == []
+    conn.close()
+    landed = client.get(response.headers["Location"]).get_data(as_text=True)
+    assert "Change the days off below" in landed
+
+
+def test_a_plain_delete_still_reads_as_a_delete(client: FlaskClient) -> None:
+    page = client.get(f"/d/1/week/{_SUNDAY}/delete").get_data(as_text=True)
+    assert "Redo this week" not in page.split("<main")[1]
+    assert 'class="btn danger"' in page
+
+
+def test_made_cells_name_their_nurse_day_and_meaning(client: FlaskClient) -> None:
+    """Redo carries her days off back from these attributes, and a screen reader
+    hears the shift's full meaning, not only its code."""
+    body = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert re.search(
+        r'role="cell"[^>]*data-nurse="RN1"[^>]*data-date="2026-05-31"', body
+    )
+    assert '<span class="sr-only">' in body
+
+
+def test_the_week_links_lead_forward_and_back(client: FlaskClient) -> None:
+    made = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert f"/d/1/sheet?week={_SUNDAY2}" in made  # on to the week to plan
+    assert "Previous week" not in made  # nothing stored before the first week
+
+    next_one = client.get("/d/1/sheet").get_data(as_text=True)
+    assert f"/d/1/sheet?week={_SUNDAY}" in next_one
+    assert "Next week" not in next_one  # the week being planned is the newest
+
+
+def test_last_off_answers_can_be_reopened_until_she_is_rostered(
+    client: FlaskClient, db: str
+) -> None:
+    """The refusal tells her to correct a wrong answer, so the answer must be
+    reachable — for nurses the tool has never rostered (decision 008)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    path = unit_path(db, "Gobabis")
+    client.post(
+        f"{path}/sheet/carry-over",
+        data={"last_off:A. Eiman": "3", "last_off:C. Saul": "2"},
+    )
+
+    body = client.get(f"{path}/sheet").get_data(as_text=True)
+    assert "answers=1" in body
+    assert 'class="carry-card"' not in body
+
+    reopened = client.get(f"{path}/sheet?answers=1").get_data(as_text=True)
+    assert reopened.count('class="carry-card"') == 2
+    assert re.search(r'name="last_off:A\. Eiman"\s+value="3"\s+checked', reopened)
+
+
+def test_a_rostered_nurse_is_never_offered_a_hand_answer(client: FlaskClient) -> None:
+    """Everyone on the seeded ward appears in a stored week, so nothing reopens."""
+    body = client.get("/d/1/sheet?answers=1").get_data(as_text=True)
+    assert 'class="carry-card"' not in body
+    assert "answers=1" not in body

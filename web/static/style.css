@@ -47,7 +47,7 @@
   --ink-rgb: 38 33 30;
   --ink-900: rgb(38 33 30);
   --ink-700: rgb(38 33 30 / 0.78);
-  --ink-600: rgb(38 33 30 / 0.62);
+  --ink-600: rgb(38 33 30 / 0.70);
   --ink-450: rgb(38 33 30 / 0.45);
 
   /* --- Surfaces (cool near-white; the tint is a whisper, not a wash) ------ */
@@ -57,13 +57,14 @@
 
   /* --- Ink roles --------------------------------------------------------- */
   --color-ink: rgb(38 33 30);
-  --color-ink-muted: rgb(38 33 30 / 0.62);
+  --color-ink-muted: rgb(38 33 30 / 0.70);
   --color-ink-faint: rgb(38 33 30 / 0.45);
 
   /* --- Borders (hairlines do the work) ----------------------------------- */
   --color-border: rgb(38 33 30 / 0.13);
   --border-subtle: rgb(38 33 30 / 0.09);
   --border-strong: rgb(38 33 30 / 0.22);
+  --border-input: rgb(38 33 30 / 0.50);   /* form fields: >= 3:1 on white */
 
   /* --- Surface interactions ---------------------------------------------- */
   --surface-hover: rgb(38 33 30 / 0.055);
@@ -74,7 +75,6 @@
   --color-primary-press: #115e59;  /* pressed / deeper teal */
   --color-on-primary: #ffffff;     /* white on teal = 5.3:1 */
   --color-primary-tint: rgb(15 118 110 / 0.10);
-  --accent-ring: rgb(15 118 110 / 0.45);
 
   /* The deep "stage" the marketing surfaces stand on (hero, closing band).
      Dark enough that --on-stage text is ≥ 7:1 everywhere on it. */
@@ -91,7 +91,7 @@
   --color-accent-tint: rgb(217 119 6 / 0.15);
 
   /* --- Status ------------------------------------------------------------ */
-  --color-danger: #d44c47;
+  --color-danger: #b8322c;      /* 5.9:1 on white */
   --color-warn-bg: #faebdd;     /* notion orange tint */
   --color-warn-ink: #95591f;
   --color-info-bg: #e7f3f8;     /* notion blue tint */
@@ -140,7 +140,7 @@
   /* --- Motion & focus ---------------------------------------------------- */
   --dur-fast: 110ms;
   --ease-out: cubic-bezier(0.2, 0.7, 0.3, 1);
-  --focus-ring: 0 0 0 3px var(--accent-ring);
+  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-primary);
   --tap-min: 44px;
 
   /* --- Legacy aliases (older rules below still read these) --------------- */
@@ -153,12 +153,12 @@
   /* --- Shift-cell vocabulary — Notion block-palette tints ("coloured
      pencil on paper"). Each shift = a soft tint background + a darker ink
      that meets contrast on that tint. Referenced via these tokens only. --- */
-  --am: #fbf3db;        --am-ink: #92651a;     /* morning  — yellow */
+  --am: #fbf3db;        --am-ink: #86581a;     /* morning  — yellow */
   --pm: #e7f3f8;        --pm-ink: #2c6383;     /* afternoon — blue */
   --full: #e7f1e8;      --full-ink: #2f6e4a;   /* full day — green */
   --office: #f3eef7;    --office-ink: #6b4791; /* SRN 4–7  — purple */
-  --leave: #faebdd;     --leave-ink: #a35c18;  /* on leave — orange */
-  --rest: #f1f1ef;      --rest-ink: rgb(38 33 30 / 0.42); /* rest — quiet */
+  --leave: #faebdd;     --leave-ink: #8a4b10;  /* on leave — orange */
+  --rest: #f1f1ef;      --rest-ink: rgb(38 33 30 / 0.70); /* rest — quiet */
 }
 
 /* --- Variant: clay — the original terracotta signature on warm white.
@@ -169,7 +169,6 @@
   --color-primary: #c2410c;
   --color-primary-press: #9a3412;
   --color-primary-tint: rgb(194 65 12 / 0.10);
-  --accent-ring: rgb(194 65 12 / 0.45);
   --stage: #7c2d12;
   --stage-deep: #431407;
   --on-stage: #fff7ed;
@@ -187,7 +186,6 @@
   --color-primary: #7f2436;
   --color-primary-press: #611a29;
   --color-primary-tint: rgb(127 36 54 / 0.09);
-  --accent-ring: rgb(127 36 54 / 0.42);
   --stage: #4b1220;
   --stage-deep: #270711;
   --on-stage: #fdf2f2;
@@ -238,6 +236,10 @@ select:focus-visible,
   box-shadow: var(--focus-ring);
   border-radius: var(--radius-sm);
 }
+/* Box-shadow rings vanish in Windows high-contrast mode; an outline survives. */
+@media (forced-colors: active) {
+  :focus-visible { outline: 2px solid CanvasText; outline-offset: 2px; }
+}
 
 /* ===========================================================================
    Top bar — Notion app chrome: a clean warm-paper bar with a hairline, the
@@ -249,6 +251,7 @@ select:focus-visible,
   padding: var(--space-3) var(--space-4);
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
   gap: var(--space-3);
 }
@@ -266,12 +269,23 @@ select:focus-visible,
 }
 .home-link .icon { color: var(--color-primary); }
 
-/* On narrow phones the bar tightens instead of wrapping the wordmark. */
+/* On narrow phones the bar tightens instead of wrapping the wordmark, and the
+   language pill shows codes so the account link still fits on one line. */
+.lang-code { display: none; }
 @media (max-width: 480px) {
   .topbar { gap: var(--space-2); }
   .home-link { font-size: 1rem; }
   .lang-switch a,
-  .lang-switch .lang-current { padding-inline: var(--space-2); }
+  .lang-switch .lang-current { padding-inline: var(--space-3); }
+  .lang-code { display: inline; }
+  .lang-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* Language toggle — a quiet segmented pill of small links. */
@@ -290,7 +304,7 @@ select:focus-visible,
 .lang-switch .lang-current {
   display: inline-flex;
   align-items: center;
-  min-height: 32px;
+  min-height: var(--tap-min);
   padding-inline: var(--space-3);
   border-radius: 999px;
   text-decoration: none;
@@ -307,6 +321,9 @@ select:focus-visible,
 /* Sign-out — a quiet link in the bar. */
 .logout-form { margin: 0; }
 .btn-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
   background: none;
   border: none;
   padding: var(--space-1) 0;
@@ -355,6 +372,7 @@ h2 {
 .empty { color: var(--color-ink-muted); font-style: italic; }
 
 p { text-wrap: pretty; }
+h1, h2, h3 { text-wrap: balance; }
 
 /* ===========================================================================
    Buttons — Notion: solid blue primary, hairline-bordered secondary; press is
@@ -417,9 +435,9 @@ p { text-wrap: pretty; }
 .btn.danger {
   color: var(--color-danger);
   background: var(--color-surface);
-  box-shadow: inset 0 0 0 1px rgb(212 76 71 / 0.5);
+  box-shadow: inset 0 0 0 1px rgb(184 50 44 / 0.5);
 }
-.btn.danger:hover { background: rgb(212 76 71 / 0.06); }
+.btn.danger:hover { background: rgb(184 50 44 / 0.06); }
 
 /* "Continue with Google" — a neutral surface button carrying the brand mark. */
 .btn-google { background: var(--color-surface); }
@@ -720,7 +738,7 @@ thead .name-col { background: var(--color-sunken); }
   min-width: 0;
   padding: 0.26rem 0.32rem;
   border-radius: var(--radius-sm);
-  font-size: 0.72rem;
+  font-size: 0.8125rem;
   font-weight: 700;
 }
 
@@ -739,7 +757,7 @@ thead .name-col { background: var(--color-sunken); }
   font-weight: 600;
 }
 .cell-rest-req .lab {
-  outline: 1.5px dashed var(--color-border);
+  outline: 1.5px dashed var(--border-input);
   outline-offset: -2px;
   border-radius: var(--radius-sm);
 }
@@ -1052,7 +1070,7 @@ thead .name-col { background: var(--color-sunken); }
   width: 100%;
   min-height: 48px;
   padding: 0.65rem 0.8rem;
-  border: 1px solid var(--color-border);
+  border: 1px solid var(--border-input);
   border-radius: var(--radius-md);
   font: inherit;
   background: var(--color-surface);
@@ -1063,6 +1081,36 @@ thead .name-col { background: var(--color-sunken); }
 .form select:focus {
   outline: none;
   border-color: var(--color-primary);
+  box-shadow: var(--focus-ring);
+}
+
+/* Rank as three big buttons, never a dropdown (design brief §4.6): the register's
+   entry lines and the team editor share them. */
+.rank-pick {
+  display: flex;
+  gap: var(--space-2);
+}
+.rank-chip input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.rank-chip span {
+  display: grid;
+  place-items: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.rank-chip input:checked + span {
+  background: var(--color-primary);
+  border-color: var(--color-primary);
+  color: var(--color-on-primary);
+}
+.rank-chip input:focus-visible + span {
   box-shadow: var(--focus-ring);
 }
 
@@ -1410,7 +1458,7 @@ thead .name-col { background: var(--color-sunken); }
   cursor: pointer;
 }
 .lastoff-chip small {
-  font-size: 0.68rem;
+  font-size: 0.75rem;
   font-weight: 400;
   color: var(--color-ink-muted);
 }
@@ -1425,7 +1473,6 @@ thead .name-col { background: var(--color-sunken); }
 }
 .lastoff-chip input:checked + span small {
   color: var(--color-on-primary);
-  opacity: 0.75;
 }
 .lastoff-caption {
   margin: 6px 0 0;

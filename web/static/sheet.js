@@ -4,49 +4,62 @@
 (function () {
   "use strict";
 
-  // --- the carry-over card stack: one nurse at a time, auto-advancing -------
+  var I18N = window.SHEET_I18N || {};
+
+  // --- the carry-over card stack: one nurse at a time ----------------------
+  // Answering moves to the next nurse; the last answer waits for Done, so a
+  // mis-tap on the final card can still be corrected with Back.
   document.querySelectorAll(".carry-stack").forEach(function (stack) {
     var cards = Array.prototype.slice.call(stack.querySelectorAll(".carry-card"));
     if (cards.length < 2) return;
     var at = 0;
+    var done = stack.querySelector('button[type="submit"]');
 
-    function show() {
+    function show(focus) {
       cards.forEach(function (card, i) {
         card.hidden = i !== at;
       });
-    }
-
-    function advance() {
-      if (at < cards.length - 1) {
-        at += 1;
-        show();
-      } else {
-        // requestSubmit runs validation and fires submit handlers; submit()
-        // does neither, and would bypass anything wired to the form later.
-        stack.requestSubmit();
+      if (focus) {
+        var who = cards[at].querySelector(".carry-who");
+        if (who) who.focus();
       }
     }
 
-    stack.querySelectorAll("[data-skip]").forEach(function (btn) {
-      btn.hidden = false; // dead without JS, so it stays hidden until now
+    function step(by) {
+      var next = at + by;
+      if (next < 0) return;
+      if (next >= cards.length) {
+        if (done) done.focus();
+        return;
+      }
+      at = next;
+      show(true);
+    }
+
+    stack.querySelectorAll("[data-skip], [data-back]").forEach(function (btn) {
+      btn.hidden = false; // dead without JS, so they stay hidden until now
     });
+    if (cards[0].querySelector("[data-back]")) cards[0].querySelector("[data-back]").hidden = true;
     stack.addEventListener("change", function (event) {
       if (!event.target.matches('input[type="radio"]')) return;
-      advance();
+      step(1);
     });
     stack.addEventListener("click", function (event) {
       // Skipping is a real answer here: it leaves her radio group untouched,
       // so nothing is posted for her and she lands in the warnings instead.
-      if (event.target.closest("[data-skip]")) advance();
+      if (event.target.closest("[data-skip]")) step(1);
+      if (event.target.closest("[data-back]")) step(-1);
     });
-    show();
+    show(false);
   });
 
   // --- name entry: filling a line reveals the next one ----------------------
-  // The server always renders a fixed number of lines; this only hides the
-  // spare ones so an empty ward is not a wall of boxes. Without JS every line
-  // is visible from the start, which is the same form.
-  var lines = Array.prototype.slice.call(document.querySelectorAll(".sheet-row.is-entry"));
+  // The server renders a fixed number of lines; this only hides the spare ones
+  // so an empty ward is not a wall of boxes. Without JS every line is visible
+  // from the start, which is the same form.
+  var lines = Array.prototype.slice.call(
+    document.querySelectorAll(".sheet-row.is-entry:not(.is-adding)")
+  );
   if (lines.length > 1) {
     var typed = lines.filter(function (line) {
       var input = line.querySelector(".name-input");
@@ -54,14 +67,14 @@
     }).length;
     var shown = Math.max(typed + 1, 1);
 
-    function reveal() {
+    var reveal = function () {
       lines.forEach(function (line, i) {
         line.hidden = i >= shown;
       });
-    }
+    };
 
     document.addEventListener("input", function (event) {
-      if (!event.target.matches(".name-input")) return;
+      if (!event.target.matches(".sheet-row.is-entry:not(.is-adding) .name-input")) return;
       var index = lines.indexOf(event.target.closest(".sheet-row.is-entry"));
       if (event.target.value.trim() !== "" && index === shown - 1) {
         shown = Math.min(shown + 1, lines.length);
@@ -71,40 +84,188 @@
     reveal();
   }
 
+  // --- leaving with names typed but not saved -------------------------------
+  // Marks are kept for her (below); a typed name is not, so leaving asks first.
+  var submitting = false;
+  document.querySelectorAll("form").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      submitting = true;
+    });
+  });
+  window.addEventListener("beforeunload", function (event) {
+    if (submitting) return;
+    var unsaved = Array.prototype.some.call(
+      document.querySelectorAll(".sheet-row.is-entry .name-input"),
+      function (input) {
+        return input.value.trim() !== "" && input.value !== input.defaultValue;
+      }
+    );
+    if (unsaved) event.preventDefault();
+  });
+
+  // --- adding nurses to a team that already has a register -----------------
+  // The lines wait behind "Add a nurse". While any of them holds a name, the
+  // roster cannot be made: the new nurse is not on the team until she is saved.
+  var adding = Array.prototype.slice.call(document.querySelectorAll(".sheet-row.is-adding"));
+  var addBtn = document.querySelector("[data-add-nurse]");
+  var saveBtn = document.querySelector("[data-save-nurses]");
+  var barSay = document.querySelector("[data-bar-say]");
+  var generateBtn = document.querySelector("[data-generate]");
+  var barSayText = barSay ? barSay.textContent : "";
+
+  function addingTyped() {
+    return adding.some(function (line) {
+      var input = line.querySelector(".name-input");
+      return input && input.value.trim() !== "";
+    });
+  }
+
+  function syncAdding() {
+    var pending = addingTyped();
+    if (saveBtn) saveBtn.hidden = !pending;
+    if (generateBtn) generateBtn.disabled = pending;
+    if (barSay) barSay.textContent = pending ? I18N.saveFirst : barSayText;
+  }
+
+  function addLine() {
+    var next = adding.filter(function (line) {
+      return line.hidden;
+    })[0];
+    if (!next) return;
+    next.hidden = false;
+    var input = next.querySelector(".name-input");
+    if (input) input.focus();
+    if (addBtn && !adding.some(function (line) { return line.hidden; })) addBtn.hidden = true;
+  }
+
+  if (adding.length) {
+    adding.forEach(function (line) {
+      line.hidden = true;
+    });
+    if (addBtn) {
+      addBtn.hidden = false;
+      addBtn.addEventListener("click", addLine);
+    }
+    var barAdd = document.querySelector("[data-add-nurse-bar]");
+    if (barAdd) {
+      barAdd.addEventListener("click", function (event) {
+        event.preventDefault();
+        addLine();
+      });
+    }
+    document.addEventListener("input", function (event) {
+      if (event.target.closest(".sheet-row.is-adding")) syncAdding();
+    });
+    syncAdding();
+  }
+
+  // --- the marks she has made survive leaving the page ----------------------
+  // Marks are only posted when she makes the roster, so a trip to Team or
+  // Settings, or the phone's Back button, used to lose them. They are kept for
+  // this tab in sessionStorage, keyed by ward and week (decision 032).
+  var grid = document.querySelector(".sheet-grid[data-marks-key]");
+  var storeKey = grid ? "nr-marks:" + grid.dataset.marksKey : null;
+
+  function readMarks() {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(storeKey) || "{}") || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function writeMarks(marks) {
+    try {
+      if (Object.keys(marks).length) {
+        window.sessionStorage.setItem(storeKey, JSON.stringify(marks));
+      } else {
+        window.sessionStorage.removeItem(storeKey);
+      }
+    } catch (e) {
+      // Private mode or storage full: marking still works, it just won't
+      // survive leaving the page.
+    }
+  }
+
+  // "Redo this week": carry the week's days off and leave back to the
+  // register the redo lands on. Leave comes back without its kind, which the
+  // stored week does not keep.
+  document.querySelectorAll("[data-redo]").forEach(function (link) {
+    link.addEventListener("click", function () {
+      if (!storeKey) return;
+      var marks = {};
+      document.querySelectorAll(".cell-rest-req[data-nurse], .cell-leave[data-nurse]").forEach(
+        function (cell) {
+          var key = cell.dataset.nurse + "|" + cell.dataset.date;
+          marks[key] = cell.classList.contains("cell-leave") ? ["leave", ""] : ["requested", ""];
+        }
+      );
+      writeMarks(marks);
+    });
+  });
+
   // --- cell marking: the paper's own codes, one tap ------------------------
   // Replaces the old double-tap cycle, which had no visual affordance and
   // collides with pinch-zoom on a phone (design §4). The posted field names
   // are exactly what _parse_off_entries already reads — no second parser.
-  var I18N = window.SHEET_I18N;
   var menu = document.getElementById("markMenu");
   var genForm = document.getElementById("genForm");
   var cells = Array.prototype.slice.call(document.querySelectorAll(".cell.io"));
-  if (!I18N || !menu || !genForm || cells.length === 0) return;
+  if (!menu || !genForm || cells.length === 0) {
+    // A made week has nothing left to mark; whatever was kept for it is spent.
+    // ("Redo this week" writes afresh when tapped, after this has run.)
+    if (storeKey && document.querySelector(".cell[data-nurse]:not(.io)")) writeMarks({});
+    return;
+  }
 
   var title = document.getElementById("markTitle");
   var overlay = document.getElementById("genOverlay");
+  var status = document.getElementById("genStatus");
   var active = null;
   var opener = null; // where focus returns when the menu closes
+  var pushed = false; // whether opening the menu added a history entry
   var selection = [];
 
   function paint(cell) {
     cell.classList.toggle("is-selected", selection.indexOf(cell) !== -1);
   }
 
+  function describe(cell) {
+    var state = cell.dataset.state || "";
+    if (state === "requested") return I18N.full.requested;
+    if (state === "leave") return I18N.full[cell.dataset.leave] || I18N.leave;
+    return I18N.notMarked;
+  }
+
   function render(cell) {
     var state = cell.dataset.state || "";
     cell.classList.remove("is-off", "is-leave");
-    if (state === "requested") {
-      cell.classList.add("is-off");
+    if (state === "requested" || state === "leave") {
+      cell.classList.add(state === "requested" ? "is-off" : "is-leave");
       cell.innerHTML = '<span class="lab"></span>';
-      cell.firstChild.textContent = I18N.off;
-    } else if (state === "leave") {
-      cell.classList.add("is-leave");
-      cell.innerHTML = '<span class="lab"></span>';
-      cell.firstChild.textContent = I18N.short[cell.dataset.leave] || I18N.leave;
+      cell.firstChild.textContent = state === "requested" ? I18N.off : I18N.leave;
     } else {
-      cell.textContent = "\u00b7";
+      cell.textContent = "·";
     }
+    // The label is what a screen reader and voice control use, so it must say
+    // what the cell now shows, not only whose day it is.
+    cell.setAttribute(
+      "aria-label",
+      cell.dataset.nurse + " — " + cell.dataset.label + ": " + describe(cell)
+    );
+  }
+
+  function saveMarks() {
+    var marks = {};
+    cells.forEach(function (cell) {
+      var state = cell.dataset.state || "";
+      if (state) marks[cell.dataset.nurse + "|" + cell.dataset.date] = [state, cell.dataset.leave || ""];
+    });
+    writeMarks(marks);
+  }
+
+  function focusables() {
+    return Array.prototype.slice.call(menu.querySelectorAll("button:not([hidden])"));
   }
 
   function openMenu(targets, label, from) {
@@ -112,20 +273,53 @@
     opener = from || null;
     title.textContent = label;
     menu.hidden = false;
-    var first = menu.querySelector(".sheet-opt");
+    // Android's Back button should close the sheet, not leave the register.
+    window.history.pushState({ nrMarkMenu: true }, "");
+    pushed = true;
+    var first = focusables()[0];
     if (first) first.focus();
   }
 
-  function closeMenu() {
+  function closeMenu(fromHistory) {
     var restore = opener;
+    selection.forEach(function (cell) {
+      cell.classList.remove("is-selected");
+    });
+    selection = [];
     active = null;
     opener = null;
     menu.hidden = true;
+    if (pushed && !fromHistory) {
+      pushed = false;
+      window.history.back();
+    }
+    pushed = false;
     if (restore) restore.focus();
   }
 
+  window.addEventListener("popstate", function () {
+    if (!menu.hidden) closeMenu(true);
+  });
+
   document.addEventListener("keydown", function (event) {
-    if (event.key === "Escape" && !menu.hidden) closeMenu();
+    if (menu.hidden) return;
+    if (event.key === "Escape") {
+      closeMenu(false);
+      return;
+    }
+    // Keep Tab inside the open sheet; the register behind it is inert.
+    if (event.key === "Tab") {
+      var items = focusables();
+      var first = items[0];
+      var last = items[items.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    }
   });
 
   // Tapping a name marks her whole week at once — it pays for itself on any
@@ -140,13 +334,22 @@
     });
   });
 
+  // Restore what this tab kept; a mark the server stamped back (a refused
+  // generate re-renders with her marks) always wins over the kept copy.
+  var kept = readMarks();
   cells.forEach(function (cell) {
+    var mark = kept[cell.dataset.nurse + "|" + cell.dataset.date];
+    if (!cell.dataset.state && mark) {
+      cell.dataset.state = mark[0];
+      cell.dataset.leave = mark[1] || "";
+    }
     render(cell);
     cell.addEventListener("click", function () {
       selection = [cell];
       openMenu(selection, cell.dataset.nurse + " · " + cell.dataset.label, cell);
     });
   });
+  saveMarks();
 
   menu.querySelectorAll(".sheet-opt").forEach(function (opt) {
     opt.addEventListener("click", function () {
@@ -155,25 +358,24 @@
         cell.dataset.state = type === "" ? "" : type === "requested" ? "requested" : "leave";
         cell.dataset.leave = type === "requested" || type === "" ? "" : type;
         render(cell);
-        cell.classList.remove("is-selected");
       });
-      selection = [];
-      closeMenu();
+      saveMarks();
+      closeMenu(false);
     });
   });
+  menu.querySelector("[data-cancel]").addEventListener("click", function () {
+    closeMenu(false);
+  });
   menu.addEventListener("click", function (event) {
-    if (event.target === menu) {
-      selection.forEach(function (cell) {
-        cell.classList.remove("is-selected");
-      });
-      selection = [];
-      closeMenu();
-    }
+    if (event.target === menu) closeMenu(false);
   });
 
   // On submit, serialise the marked cells into hidden `off` inputs. The
   // server-rendered ones (the no-JS path) are dropped first so a mark cleared
   // in the page cannot come back from the previous render.
+  var submitters = function () {
+    return document.querySelectorAll('button[form="genForm"], #genForm button[type="submit"]');
+  };
   genForm.addEventListener("submit", function () {
     genForm.querySelectorAll('input[name="off"]').forEach(function (input) {
       input.remove();
@@ -184,20 +386,27 @@
       var input = document.createElement("input");
       input.type = "hidden";
       input.name = "off";
+      // A leave mark whose kind was not kept (a redo) posts as annual leave;
+      // the engine treats every kind of leave the same and stores none.
       input.value =
         cell.dataset.nurse +
         "|" +
         cell.dataset.date +
         "|" +
-        (state === "leave" ? "leave:" + (cell.dataset.leave || "sick") : "requested");
+        (state === "leave" ? "leave:" + (cell.dataset.leave || "annual") : "requested");
       genForm.appendChild(input);
     });
-    if (overlay) overlay.hidden = false;
+    if (overlay) {
+      overlay.hidden = false;
+      var heading = document.getElementById("genTitle");
+      if (heading) heading.focus();
+    }
+    if (status) status.textContent = I18N.working;
     // The disable must NOT happen while the submit event is dispatching: a
     // submitter disabled at form-data-construction time is dropped from the
-    // POST (found live 2026-07-14). One tick later the form is serialised.
+    // POST. One tick later the form is serialised.
     setTimeout(function () {
-      genForm.querySelectorAll('button[type="submit"]').forEach(function (b) {
+      submitters().forEach(function (b) {
         b.disabled = true;
       });
     }, 0);
@@ -207,8 +416,10 @@
   // still disabled — reset both.
   window.addEventListener("pageshow", function () {
     if (overlay) overlay.hidden = true;
-    genForm.querySelectorAll('button[type="submit"]').forEach(function (b) {
+    if (status) status.textContent = "";
+    submitters().forEach(function (b) {
       b.disabled = false;
     });
+    syncAdding();
   });
 })();

@@ -47,7 +47,9 @@
   min-width: max-content;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  overflow: hidden;
+  /* clip, not hidden: hidden makes the grid its own scroll container, and the
+     sticky name column then never sticks while the week scrolls sideways. */
+  overflow: clip;
   background: var(--color-surface);
 }
 
@@ -87,6 +89,9 @@
   gap: var(--space-2);
   padding: var(--space-2) var(--space-3);
   min-width: 0;
+  /* style.css sizes .name-col for the old table roster; in the grid the
+     column track sets the width. */
+  width: auto;
 }
 .name-col-head {
   font-weight: 600;
@@ -96,6 +101,12 @@
   place-items: center;
   border-left: 1px solid var(--border-subtle);
   font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-ink-muted);
+}
+.hrs-inline {
+  display: none;
+  font-size: 0.75rem;
   font-variant-numeric: tabular-nums;
   color: var(--color-ink-muted);
 }
@@ -117,7 +128,7 @@
   min-height: 3.25rem;
   width: 100%;
   padding: 0 var(--space-3);
-  border: 2px solid var(--border-strong);
+  border: 2px solid var(--border-input);
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-ink);
@@ -135,37 +146,10 @@
   box-shadow: var(--focus-ring);
 }
 
-.rank-pick {
-  display: flex;
-  gap: var(--space-1);
-}
-.rank-chip input {
-  position: absolute;
-  opacity: 0;
-  pointer-events: none;
-}
-.rank-chip span {
-  display: grid;
-  place-items: center;
-  min-width: var(--tap-min);
-  min-height: var(--tap-min);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: 0.8rem;
-  font-weight: 600;
-}
-.rank-chip input:checked + span {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-on-primary);
-}
-.rank-chip input:focus-visible + span {
-  box-shadow: var(--focus-ring);
-}
-
 /* --- rank bands (State 2+) ----------------------------------------------- */
 
 .rank-sep {
+  display: block;
   padding: var(--space-2) var(--space-3);
   background: var(--color-sunken);
   border-top: 1px solid var(--border-subtle);
@@ -213,8 +197,15 @@
   font: inherit;
   font-size: 0.75rem;
 }
+/* A marking button fills its table cell. */
+.cell-slot {
+  display: grid;
+}
+.cell-slot > .cell {
+  width: 100%;
+}
 .sheet-row .cell.io {
-  color: var(--color-ink-faint);
+  color: var(--color-ink-muted);
   cursor: pointer;
   /* Tapped repeatedly, one thumb: no 300ms double-tap-to-zoom delay, and a
      deliberate tap highlight rather than the browser's grey flash. */
@@ -244,6 +235,7 @@
   gap: var(--space-3);
   /* Notched phones: the bar is the one live control and must never sit under
      the home indicator. */
+  margin-top: var(--space-3);
   padding: var(--space-3) 0 calc(var(--space-3) + env(safe-area-inset-bottom));
   background: var(--color-bg);
   border-top: 1px solid var(--color-border);
@@ -252,6 +244,11 @@
   flex: 1 1 12rem;
   margin: 0;
   color: var(--color-ink-muted);
+}
+/* Under the bar, not in it: the sticky bar holds only what she does next. */
+.after-bar {
+  margin: 0;
+  text-align: center;
 }
 .sheet-bar .btn {
   min-height: var(--tap-min);
@@ -319,6 +316,15 @@
 .carry-skip {
   min-height: var(--tap-min);
 }
+.carry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.carry-actions .btn {
+  flex: 1 1 9rem;
+  width: auto;
+}
 
 /* The links around the register (team, saved weeks, settings, edit team): a
    left-aligned row that wraps on a narrow phone rather than spreading out. */
@@ -327,6 +333,139 @@
   flex-wrap: wrap;
   gap: var(--space-4);
   margin: var(--space-3) 0;
+}
+
+/* Lines for nurses joining an existing team, and the buttons that go with
+   them, sit under the register rather than in the action bar. */
+.add-nurses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.add-nurses .btn {
+  width: auto;
+  flex: 1 1 12rem;
+}
+
+.week-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: 0 0 var(--space-4);
+}
+.week-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-min);
+  font-weight: 600;
+  text-decoration: none;
+}
+.week-step:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.week-step-next {
+  margin-left: auto;
+}
+
+/* A focused cell scrolled into view must clear the sticky action bar. */
+html:has(.sheet-bar) {
+  scroll-padding-bottom: 9rem;
+}
+
+.redo-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+}
+
+#markMenu .sheet-cancel {
+  margin-top: var(--space-3);
+}
+
+/* --- phones: the whole week on one screen (decision 030) -------------------
+   Seven 36px day columns and an 82px name column fit a 360px screen inside a
+   12px page gutter, so a nurse's week reads at a glance with no sideways
+   scroll. The hours ride under the name, and the rank prefix goes because
+   the band above each group already says it. Entry lines drop the locked
+   day columns so the name field gets the whole width. */
+@media screen and (max-width: 37.5rem) {
+  main {
+    padding-inline: var(--space-3);
+  }
+  .sheet-grid {
+    min-width: 0;
+  }
+  .sheet-row {
+    grid-template-columns: minmax(5.125rem, 1.6fr) repeat(7, minmax(2.25rem, 1fr));
+  }
+  .sheet-row > .hrs-col {
+    display: none;
+  }
+  .hrs-inline {
+    display: block;
+  }
+  .sheet-row .rank-prefix {
+    display: none;
+  }
+  .name-col {
+    padding: var(--space-2) 0.375rem;
+    gap: var(--space-1);
+  }
+  .name-col-head {
+    font-size: 0.75rem;
+  }
+  .sheet-row .row-select {
+    font-size: 0.8125rem;
+    line-height: 1.25;
+    /* A surname breaks at a hyphen when it must, never letter by letter. */
+    overflow-wrap: break-word;
+    hyphens: auto;
+  }
+  /* The sticky bar must not cover the week: one short line and the button. */
+  .sheet-bar {
+    gap: var(--space-2);
+    padding-top: var(--space-2);
+  }
+  .bar-say {
+    flex-basis: 100%;
+    font-size: 0.875rem;
+    line-height: 1.35;
+  }
+  .sheet-bar .btn {
+    min-height: 48px;
+    padding-block: 0.55rem;
+  }
+  .sheet-cols .day-col {
+    padding: var(--space-1) 0;
+  }
+  .sheet-row .cell .lab {
+    font-size: 0.75rem;
+    padding: 0.2rem 0.1rem;
+    letter-spacing: -0.01em;
+  }
+  /* "Leave" / "Verlof" is the one label wider than a day column at 12px. */
+  .sheet-row .cell-leave .lab,
+  .sheet-row .cell.is-leave .lab {
+    font-size: 0.6875rem;
+    padding-inline: 0;
+  }
+  .sheet-row.is-entry {
+    grid-template-columns: 1fr;
+  }
+  .sheet-row.is-entry > .day-col,
+  .sheet-row.is-entry > .hrs-col {
+    display: none;
+  }
+}
+
+/* INSTITUTION / BRANCH: the form prints them even where the screen skips them. */
+@media screen {
+  .print-only {
+    display: none;
+  }
 }
 
 @media print {
@@ -344,5 +483,8 @@
   }
   .sheet-grid {
     min-width: 0;
+  }
+  .sheet-row.is-entry {
+    display: none;
   }
 }

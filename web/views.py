@@ -339,9 +339,15 @@ def legacy_facility(
     abort(404, f"No department named {department!r} in facility {name!r}.")
 
 
-# A starting ward's worth of empty name lines; sheet.js reveals more as they
-# fill, and the form parser reads however many actually come back.
-_BLANK_NAME_LINES = 6
+# A large ward's worth of empty name lines; sheet.js shows one more as each
+# fills, and the form parser reads however many actually come back. A ward
+# needs at least seven people (six on the floor plus the SRN), so the first
+# screen must never run out of lines before the team is in.
+_BLANK_NAME_LINES = 30
+
+# Lines for nurses joining a team that already has a register, behind
+# "Add a nurse"; more appear after each save.
+_ADD_NAME_LINES = 10
 
 
 def _team_edit_lines_from_form(form: Mapping[str, str]) -> list[_TeamEditLine]:
@@ -462,6 +468,7 @@ def sheet(department_id: int) -> ResponseReturnValue:
                     entered=lines,
                 ),
             )
+        joining_a_team = bool(fac.nurses)
         try:
             store.add_nurses(conn, fac.id, nurses)
         except ValueError as exc:
@@ -469,10 +476,8 @@ def sheet(department_id: int) -> ResponseReturnValue:
                 "sheet.html", **_sheet_context(fac, error=str(exc), entered=lines)
             )
         _audit("nurse.add", fac.id)
-        flash(
-            i18n.translate("flash.team_saved", g.lang).format(n=len(nurses)),
-            "success",
-        )
+        saved_key = "flash.nurses_added" if joining_a_team else "flash.team_saved"
+        flash(i18n.translate(saved_key, g.lang).format(n=len(nurses)), "success")
         # POST-redirect-GET, matching generate(): a refresh must never re-post
         # the team.
         return redirect(_unit_url("pages.sheet", fac))
@@ -621,6 +626,13 @@ def _run_generate(
                 wall_time_s=result.solve_stats.wall_time_s,
                 team_size=len(result.grid),
             )
+        week_end = week + datetime.timedelta(days=6)
+        flash(
+            i18n.translate("flash.roster_made", g.lang).format(
+                date=week_end.strftime("%a %d %b")
+            ),
+            "success",
+        )
         if result.quality_note:
             # About the solve run, not the roster — not derivable from the
             # stored grid, so it must ride the redirect or be lost (spec §7).
@@ -731,7 +743,14 @@ def _sheet_context(
     answered = store.load_carry_over_streaks(conn, fac.id) if fac.nurses else {}
     rostered = store.names_ever_rostered(conn, fac.id) if fac.nurses else set()
     unanswered = _nurses_without_history(fac, answered, rostered)
+    # Reopened on request: the answers stay changeable for every nurse the tool
+    # has never rostered — the same set the carry-over POST accepts (decision 008).
+    never_rostered = [n for n in fac.nurses if n.name not in rostered]
+    reopen = request.args.get("answers") == "1" and bool(never_rostered)
+    asked = never_rostered if reopen else unanswered
     seam = _seam_saturday(datetime.date.today())
+    stored_weeks = set(store.list_roster_weeks(conn, fac.id))
+    previous = week - datetime.timedelta(days=7)
 
     return {
         "facility": fac,
@@ -742,16 +761,26 @@ def _sheet_context(
         "week": week,
         "week_end": week + datetime.timedelta(days=6),
         "blank_lines": _BLANK_NAME_LINES,
+        "add_lines": _ADD_NAME_LINES,
         "floor": STATUTORY_LIMITS.coverage_floor,
         "bar_message": _bar_message(fac, state, week),
-        "show_carry": bool(unanswered),
+        "more_needed": state == "team" and _more_nurses_needed(fac) > 0,
+        "show_carry": bool(asked),
+        "change_answers": state == "team" and bool(never_rostered) and not asked,
         # Names only nurses with no derived history: anyone the tool has already
         # rostered is not "assumed" anything — her streak is a fact it produced.
         "carry_warning": _assumed_fresh_warning(unanswered),
         "carry_cards_list": [
-            {"nurse": n, "chips": _last_off_chips(seam, None, g.lang)}
-            for n in unanswered
+            {
+                "nurse": n,
+                "chips": _last_off_chips(seam, answered.get(n.name) or None, g.lang),
+            }
+            for n in asked
         ],
+        # Weeks are planned strictly forward (decision 013): a made week leads
+        # on to the next, which is either made too or the one to plan.
+        "prev_week": previous if previous in stored_weeks else None,
+        "next_week": week + datetime.timedelta(days=7) if stored is not None else None,
         # Explicit Nones rather than absent keys: an undefined in Jinja is
         # silently falsy, which hides a typo in a template that must never
         # quietly drop a nurse's typing.
@@ -1066,7 +1095,9 @@ def team_edit(department_id: int) -> ResponseReturnValue:
         ),
         "success",
     )
-    return redirect(_unit_url("pages.team", fac))
+    # Back to the register, the hub (decision 005), where any nurse just added
+    # is asked "When was she last off?" before the next roster.
+    return redirect(_unit_url("pages.sheet", fac))
 
 
 @bp.route("/d/<int:department_id>/team/delete", methods=["GET", "POST"])
@@ -1171,10 +1202,17 @@ def roster_delete(department_id: int, week: str) -> ResponseReturnValue:
     Weeks are planned strictly forward (decision 013), and the confirm page
     lists the later weeks that go with it. Weeks are regenerable, so a confirm
     page plus CSRF is enough; no typed-name ritual.
+
+    ``redo`` is the same delete reached from "Redo this week" (decision 031):
+    the page explains it as a redo and lands back on that week, where sheet.js
+    brings her days off and leave back.
     """
     conn = get_connection()
     fac = _resolve_department_or_404(department_id)
     week_start = _parse_week_or_404(week)
+    redo = (request.form if request.method == "POST" else request.args).get(
+        "redo"
+    ) == "1"
     try:
         store.load_roster(conn, fac.id, week_start)
     except KeyError:
@@ -1192,16 +1230,21 @@ def roster_delete(department_id: int, week: str) -> ResponseReturnValue:
             week=week,
             week_start=week_start,
             later_weeks=later_weeks,
+            redo=redo,
         )
 
     deleted = service.delete_week_and_later(conn, fac.id, week_start)
     for deleted_week in deleted:
         _audit("roster.delete", fac.id, deleted_week)
-    if len(deleted) == 1:
+    if redo:
+        flash(i18n.translate("flash.week_redo", g.lang), "success")
+    elif len(deleted) == 1:
         flash(i18n.translate("flash.week_deleted", g.lang), "success")
     else:
         message = i18n.translate("flash.weeks_deleted", g.lang)
         flash(message.format(n=len(deleted)), "success")
+    if redo:
+        return redirect(_unit_url("pages.sheet", fac, week=week_start.isoformat()))
     # The sheet opens on the next week to plan, which the delete just moved back.
     return redirect(_unit_url("pages.sheet", fac))
 

@@ -2,11 +2,13 @@
    saved rank bands (State 2+). They render for different reasons and change for
    different reasons, so they live apart. #}
 
-{% macro name_entry_lines(ranks, count, entered=none) %}
+{# `adding`: lines for nurses joining a team that already exists. They start
+   hidden behind "Add a nurse" (sheet.js) and are numbered after the team. #}
+{% macro name_entry_lines(ranks, count, entered=none, adding=false) %}
   {% for i in range(count) %}
     {% set line = entered[i] if entered and i < entered|length else none %}
-    <div class="sheet-row is-entry" data-line="{{ i }}">
-      <div class="name-col">
+    <div class="sheet-row is-entry{{ ' is-adding' if adding }}" data-line="{{ i }}" role="row">
+      <div class="name-col" role="cell">
         <input
           class="name-input"
           type="text"
@@ -41,45 +43,60 @@
 {% macro rank_band_rows(bands, days, off_map=none, cells_for=none, hours_for=none) %}
   {% for rank, names in bands %}
     {# Rank bands separated by a labelled row, exactly like form 9-1/0037. #}
-    <div class="rank-sep">{{ rank }}</div>
+    <div class="rank-sep" role="row"><span role="rowheader" aria-colspan="9">{{ rank }}</span></div>
     {% for name in names %}
-      <div class="sheet-row">
-        <div class="name-col">
+      {%- set hours = (hours_for or {}).get(name) -%}
+      {%- set hours_text = t('hours.office') if hours == 'office' else (hours or '') -%}
+      <div class="sheet-row" role="row">
+        <div class="name-col" role="rowheader">
           <button
             type="button"
             class="row-select"
+            translate="no"
             data-row="{{ name }}"
             aria-label="{{ t('bulk.select_row').format(name=name) }}"
           ><span class="rank-prefix">{{ rank }}</span> {{ name }}</button>
+          {# On a phone the hours column is dropped to fit the week; the hours
+             ride under the name instead. #}
+          {% if hours_text %}<span class="hrs-inline">{{ hours_text }} {{ t('col.hrs')|lower }}</span>{% endif %}
         </div>
         {% for day_name, day_num, iso in days %}
           {% set cell = cells_for.get(name)[loop.index0] if cells_for and cells_for.get(name) else none %}
           {% set preserved = (off_map or {}).get(name ~ "|" ~ iso) %}
           {% if cell %}
             {# State 4: the engine's own answer. Never colour alone — every cell
-               carries its text label (checklist §11). #}
-            <div class="day-col cell cell-{{ cell.css_class }}" title="{{ t(cell.title_key) }}">
-              <span class="lab">{{ t(cell.label_key) }}</span>
+               carries its text label (checklist §11), and its full meaning for
+               a screen reader. The data attributes let "Redo this week" carry
+               her days off back to the register. #}
+            <div
+              class="day-col cell cell-{{ cell.css_class }}"
+              role="cell"
+              title="{{ t(cell.title_key) }}"
+              data-nurse="{{ name }}"
+              data-date="{{ iso }}"
+            >
+              <span class="lab" aria-hidden="true" translate="no">{{ t(cell.label_key) }}</span>
+              <span class="sr-only">{{ t(cell.title_key) }}</span>
             </div>
           {% else %}
             {# A real <button>: the marking cell is a control, so it must be
                reachable by keyboard, not only by tap. type="button" because it
                sits inside the team form and must never submit it. #}
-            <button
-              type="button"
-              class="day-col cell io"
-              data-nurse="{{ name }}"
-              data-date="{{ iso }}"
-              data-label="{{ day_name }} {{ day_num }}"
-              aria-label="{{ name }} — {{ day_name }} {{ day_num }}"
-              {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
-            >&middot;</button>
+            <div class="day-col cell-slot" role="cell">
+              <button
+                type="button"
+                class="cell io"
+                translate="no"
+                data-nurse="{{ name }}"
+                data-date="{{ iso }}"
+                data-label="{{ day_name }} {{ day_num }}"
+                aria-label="{{ name }} — {{ day_name }} {{ day_num }}"
+                {% if preserved %}data-state="{{ preserved[0] }}" data-leave="{{ preserved[1] }}"{% endif %}
+              >&middot;</button>
+            </div>
           {% endif %}
         {% endfor %}
-        <div class="hrs-col">
-          {%- set hours = (hours_for or {}).get(name) -%}
-          {{ t('hours.office') if hours == 'office' else (hours or '') }}
-        </div>
+        <div class="hrs-col" role="cell">{{ hours_text }}</div>
       </div>
     {% endfor %}
   {% endfor %}

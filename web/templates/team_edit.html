@@ -3,7 +3,7 @@
 {% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('team_edit.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+  <a class="back-link" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
@@ -35,17 +35,22 @@
             {% if line.original_name and not line.remove %}required{% endif %}
           />
         </label>
-        <label class="field">
-          <span class="field-label">{{ t('field.rank') }}</span>
-          <select name="edit-rank-{{ line.index }}">
-            <option value="" {% if not line.rank %}selected{% endif %}>{{ t('field.choose') }}</option>
+        <div class="field">
+          <span class="field-label" id="rank-label-{{ line.index }}">{{ t('field.rank') }}</span>
+          <div class="rank-pick" role="radiogroup" aria-labelledby="rank-label-{{ line.index }}">
             {% for rank in ranks %}
-              <option value="{{ rank.value }}" {% if line.rank == rank %}selected{% endif %}>
-                {{ rank.value }}
-              </option>
+              <label class="rank-chip">
+                <input
+                  type="radio"
+                  name="edit-rank-{{ line.index }}"
+                  value="{{ rank.value }}"
+                  {% if line.rank == rank %}checked{% endif %}
+                />
+                <span>{{ rank.value }}</span>
+              </label>
             {% endfor %}
-          </select>
-        </label>
+          </div>
+        </div>
         <label class="check">
           <input
             type="checkbox"
@@ -67,7 +72,7 @@
       </fieldset>
     {% endfor %}
     <div class="action-bar">
-      <a class="btn btn-secondary" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+      <a class="btn btn-secondary" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
         {{ t('action.cancel') }}
       </a>
       <button type="submit" class="btn btn-primary" name="phase" value="review">

@@ -1,22 +1,27 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_unit_header.html" import unit_name %}
-{% block title %}{{ t('week_delete.title') }}{% endblock %}
+{% set page_title = t('week_redo.title') if redo else t('week_delete.title') %}
+{% block title %}{{ page_title }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
   <a class="back-link" href="{{ url_for('pages.sheet', week=week, **facility.url_kwargs) }}">
     {{ icon('chevron-right', 18) }} {{ t('action.back') }}
   </a>
 
-  <h1>{{ t('week_delete.title') }}</h1>
+  <h1>{{ page_title }}</h1>
   <p class="muted">
     {{ unit_name(facility) }} &middot; {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}
   </p>
 
-  <div class="banner-warn">
-    <span class="ico">{{ icon("alert", 22) }}</span>
-    <span>{{ t('week_delete.warning') }}</span>
-  </div>
+  {% if redo %}
+    <p>{{ t('week_redo.explain') }}</p>
+  {% else %}
+    <div class="banner-warn">
+      <span class="ico">{{ icon("alert", 22) }}</span>
+      <span>{{ t('week_delete.warning') }}</span>
+    </div>
+  {% endif %}
 
   <p class="muted">{{ t('week_delete.seam_note') }}</p>
 
@@ -42,9 +47,12 @@
     action="{{ url_for('pages.roster_delete', week=week, **facility.url_kwargs) }}"
   >
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+    {% if redo %}<input type="hidden" name="redo" value="1" />{% endif %}
     <div class="action-bar">
-      <button type="submit" class="btn danger">
-        {{ t('week_delete.confirm_button') }}
+      {# A redo is the everyday way to change a made week, so it is not dressed
+         as a danger; deleting outright still is. #}
+      <button type="submit" class="btn {{ 'btn-primary' if redo and not later_weeks else 'danger' }}">
+        {{ t('week_redo.confirm_button') if redo else t('week_delete.confirm_button') }}
       </button>
       <a
         class="btn btn-secondary"

@@ -322,7 +322,7 @@ still resolve, owner-scoped, as permanent redirects onto the register.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/f/<id>` | Departments landing (departmental), else a redirect to the register |
-| GET/POST | `…/sheet` | **The register** — the one screen: team entry, marks, the generated week (`?week=` opens a stored one) |
+| GET/POST | `…/sheet` | **The register** — the one screen: team entry, adding nurses, marks, the generated week (`?week=` opens a stored one; `?answers=1` reopens the last-off cards for never-rostered nurses, decision 031) |
 | POST | `…/sheet/carry-over` | Store the last-off answers from the carry-over cards |
 | POST | `…/sheet/generate` | **The main job** — generate and persist a week, back onto the sheet |
 | GET | `…/week/<week>` | 301 to the register on that week (old bookmarks and printed links) |
@@ -333,7 +333,7 @@ still resolve, owner-scoped, as permanent redirects onto the register.
 | GET | `…/weeks` | Every saved week (`?select=1` for bulk-delete mode) |
 | GET | `…/settings` | Standing facts (read-only) |
 | POST | `…/settings/short-staffed` | Flip the short-staffed declaration |
-| GET/POST | `…/week/<week>/delete`, `…/weeks/delete` | Delete week(s), after confirm |
+| GET/POST | `…/week/<week>/delete`, `…/weeks/delete` | Delete week(s), after confirm; `redo=1` is "Redo this week", which lands back on that week (decision 031) |
 | GET/POST | `/facility/new`, `/f/<id>/departments/new` | Create facility / department |
 | GET/POST | `/f/<id>/delete`, `/d/<id>/delete` | Delete a facility / a ward, typed-name confirm |
 | GET | `/account`, `/account/export` | Account home, data export (JSON) |
