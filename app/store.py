@@ -36,6 +36,7 @@ from typing import Any, TypeAlias
 import psycopg
 from psycopg_pool import ConnectionPool
 
+from app.last_off import LastOff, streak_on
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 
 # The connection type every layer above annotates with. Aliased here so the
@@ -85,6 +86,8 @@ _SCHEMA: dict[str, frozenset[str]] = {
             "rank",
             "is_midwife",
             "carry_over_streak",
+            "last_off_as_of",
+            "last_off",
             "active",
         }
     ),
@@ -97,7 +100,7 @@ _SCHEMA: dict[str, frozenset[str]] = {
 
 # The shape of export_owner_data()'s result; bumped when a field is added,
 # dropped or re-keyed, so a reader of an old file knows what it is looking at.
-EXPORT_FORMAT = 2
+EXPORT_FORMAT = 3
 
 
 class RosterExistsError(ValueError):
@@ -786,6 +789,23 @@ def load_carry_over_streaks(conn: Connection, department_id: int) -> dict[str, i
     return {_as_str(r[0]): _as_int(r[1]) for r in rows}
 
 
+def load_last_off(conn: Connection, department_id: int) -> dict[str, LastOff]:
+    """The stored last-off answer of each active nurse who has given one, by name.
+
+    A nurse never asked has no entry. Raises ``KeyError`` for an unknown department.
+    """
+    _require_department(conn, department_id)
+    rows = conn.execute(
+        "SELECT name, last_off_as_of, last_off FROM nurse "
+        "WHERE department_id = %s AND active AND last_off_as_of IS NOT NULL",
+        (department_id,),
+    ).fetchall()
+    return {
+        _as_str(r[0]): LastOff(_as_date(r[1]), None if r[2] is None else _as_date(r[2]))
+        for r in rows
+    }
+
+
 def names_ever_rostered(conn: Connection, department_id: int) -> set[str]:
     """The names of the department's active nurses that any stored week holds.
 
@@ -819,6 +839,31 @@ def set_carry_over_streaks(
             "UPDATE nurse SET carry_over_streak = %s "
             "WHERE department_id = %s AND name = %s AND active",
             [(streak, department_id, name) for name, streak in streaks.items()],
+        )
+
+
+def set_last_off(
+    conn: Connection, department_id: int, answers: dict[str, LastOff]
+) -> None:
+    """Store the named nurses' last-off answers, in one transaction.
+
+    Also writes the count the answer implies on its own seam into
+    ``carry_over_streak``, so older code reading that column stays sensible.
+    Names not on the team are ignored. Raises ``KeyError`` if the department
+    is unknown.
+    """
+    _require_department(conn, department_id)
+    if not answers:
+        return
+    with conn.transaction(), conn.cursor() as cur:
+        cur.executemany(
+            "UPDATE nurse SET last_off_as_of = %s, last_off = %s, "
+            "carry_over_streak = %s "
+            "WHERE department_id = %s AND name = %s AND active",
+            [
+                (a.as_of, a.day, streak_on(a, a.as_of), department_id, name)
+                for name, a in answers.items()
+            ],
         )
 
 
@@ -1166,6 +1211,7 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
         departments: list[dict[str, Any]] = []
         for department_id, _dept_name in list_departments(conn, facility_id):
             department = load_department(conn, department_id)
+            last_off = load_last_off(conn, department_id)
             rosters = [
                 _roster_to_dict(load_roster(conn, department_id, week))
                 for week in list_roster_weeks(conn, department_id)
@@ -1179,6 +1225,8 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
                             "rank": member.rank.value if member.rank else None,
                             "is_midwife": member.is_midwife,
                             "active": member.active,
+                            "last_off_as_of": _iso(last_off.get(member.name), "as_of"),
+                            "last_off": _iso(last_off.get(member.name), "day"),
                         }
                         for member in department.members
                     ],
@@ -1195,6 +1243,12 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
         "exported_at": datetime.datetime.now(datetime.UTC).isoformat(),
         "facilities": facilities,
     }
+
+
+def _iso(answer: LastOff | None, field: str) -> str | None:
+    """One date of a last-off answer as an ISO string, None when unanswered."""
+    value: datetime.date | None = getattr(answer, field, None)
+    return None if value is None else value.isoformat()
 
 
 def _roster_to_dict(roster: StoredRoster) -> dict[str, Any]:
