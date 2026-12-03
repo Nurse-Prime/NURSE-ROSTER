@@ -16,7 +16,7 @@
 - The cap is `STATUTORY_LIMITS.max_consecutive_days` (`engine/config.py`). Never write a literal 6.
 - "Asked" = never rostered **and** no current answer (spec §6). Exactly one function computes it, used by both redirects (spec §5.1).
 - An answer is current when `last_off_as_of == S`, where S is the Saturday before the week being planned (spec §6).
-- Derived count = `min(cap, (S − last_off).days)`, or the cap for "Longer ago". It is never below 0 (spec §6).
+- Derived count = `min(cap, (S − last_off).days)`, or the cap for "Longer ago", or the cap when the answer is about a **later** Saturday than S (`as_of > S`: it says nothing about the run up to S). It is never below 0 (spec §6).
 - Stale or forged answers may only ever **raise** a count, never lower it (spec §6 "safe upper bound").
 - Nurses who appear in a stored week are never shown and their posts are discarded (decision 008, unchanged).
 - Both new columns are nullable; `carry_over_streak` stays and the new code keeps writing the derived count into it (spec §6 deploy-safe).
@@ -74,8 +74,9 @@ def test_a_stale_answer_only_ever_counts_higher():
     # Answered for Sat 5 Dec, read for Sat 12 Dec: Wed 2 Dec is 10 days back → capped.
     assert streak_on(LastOff(SAT_5, date(2026, 12, 2)), date(2026, 12, 12)) == 6
 
-def test_a_day_after_the_seam_never_goes_negative():
-    assert streak_on(LastOff(SAT_5, SAT_5), date(2026, 11, 28)) == 0
+def test_an_answer_about_a_later_saturday_counts_as_the_cap():
+    # Planned week moved back (a week deleted): Sat 5 Dec says nothing about Sat 28 Nov.
+    assert streak_on(LastOff(SAT_5, SAT_5), date(2026, 11, 28)) == STATUTORY_LIMITS.max_consecutive_days
 
 def test_current_only_for_the_same_seam():
     assert is_current(LastOff(SAT_5, None), SAT_5)
@@ -114,7 +115,7 @@ def test_seam_before_is_the_saturday_before_the_week():
   - `test_last_off_unknown_department_raises`: `pytest.raises(KeyError)` for both functions.
   - `test_last_off_out_of_range_is_refused_by_the_database`: a raw `UPDATE` setting `last_off = as_of + 1` raises `psycopg.errors.CheckViolation`.
   - `test_export_carries_last_off_answers`: extend the existing export round-trip. Each nurse entry in the department's export gains `"last_off_as_of"` / `"last_off"` (ISO strings or `None`), and `EXPORT_FORMAT == 3`.
-- [ ] **Step 3:** Apply the migration locally (`npx --yes supabase@2.122.0 db reset` or the project's usual local apply), then run the new tests. Expected: FAIL (functions missing).
+- [ ] **Step 3:** Apply the migration locally with `npx --yes supabase@2.122.0 migration up --local` (never `db reset`: it wipes the local `app_user` password fix the tests log in with), then run the new tests. Expected: FAIL (functions missing).
 - [ ] **Step 4:** Implement. Add both columns to `_SCHEMA["nurse"]`. Bump `EXPORT_FORMAT` to 3 and add the two fields where the export builds each nurse dict (keep `carry_over_streaks` as is).
 - [ ] **Step 5:** `./venv/bin/pytest -m db tests/test_store.py -q`. Expected: PASS, including the old `test_carry_over_streaks_*`.
 - [ ] **Step 6:** `git commit -m "feat(store): save the day she was last off and the Saturday it was asked for"`
@@ -232,4 +233,4 @@ def test_seam_before_is_the_saturday_before_the_week():
 - [ ] **Step 2:** Phone walk-through at 360px with the existing harness (port 5055): first-setup page 1, page 2, change mode, a mid-run joiner. Show the screenshots to Primus.
 - [ ] **Step 3:** Run the `web-design-guidelines` audit over `last_off.html`, `_carry_cards.html`, `sheet.html` and `sheet.css`; fix findings or list them.
 - [ ] **Step 4:** Push the branch, open the PR, wait for green CI (decisions 015/017).
-- [ ] **Step 5:** Deploy per `docs/runbook.md` §Deploy: `supabase db push` the migration from the branch **before** merging. Then Primus merges, Render deploys, and the live check confirms the last-off page on the live site.
+- [ ] **Step 5:** **Stop and ask Primus** before this step: deploy per `docs/runbook.md` §Deploy, `supabase db push` the migration to production from the branch **before** merging. Then Primus merges, Render deploys, and the live check confirms the last-off page on the live site.
