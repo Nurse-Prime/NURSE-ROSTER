@@ -18,6 +18,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app import store
+from app.last_off import seam_before, streak_on
 from engine import (
     OVERDUE_MARGIN,
     DayOffRequest,
@@ -162,7 +163,7 @@ def generate_week(
             department,
             week_start,
             recent,
-            store.load_carry_over_streaks(conn, department.id),
+            entered_streaks(conn, department.id, week_start),
             store.names_ever_rostered(conn, department.id),
         ),
         allow_short_staffed=facility.short_staffed,
@@ -188,6 +189,18 @@ class CadenceFacts:
     weeks_since_weekend_off: dict[str, int]
 
 
+def entered_streaks(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> dict[str, int]:
+    """The onboarding carry-over for ``week_start``, worked out from each nurse's
+    stored last-off answer (spec §6); a nurse with none keeps her legacy number."""
+    streaks = store.load_carry_over_streaks(conn, department_id)
+    seam = seam_before(week_start)
+    for name, answer in store.load_last_off(conn, department_id).items():
+        streaks[name] = streak_on(answer, seam)
+    return streaks
+
+
 def week_history_for(
     conn: store.Connection,
     department: store.StoredDepartment,
@@ -204,7 +217,7 @@ def week_history_for(
         department,
         week_start,
         _recent_weeks_before(conn, department.id, week_start),
-        store.load_carry_over_streaks(conn, department.id),
+        entered_streaks(conn, department.id, week_start),
         store.names_ever_rostered(conn, department.id),
     )
 
