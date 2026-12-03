@@ -46,6 +46,7 @@ _ALLOWED_EXTRA_FIELDS = frozenset(
         "failing_constraint",  # infeasible: which rule refused (H3/H4/unknown)
         "reason_key",  # infeasible: machine-readable refusal kind
         "failing_day",  # infeasible: ISO date of the first failing day, if known
+        "error_type",  # db_unreachable: the exception class only, never its text
     }
 )
 
@@ -228,6 +229,18 @@ def log_infeasible(
             "reason_key": reason_key,
             "failing_day": failing_day,
         },
+    )
+
+
+def log_db_unreachable(*, error_type: str) -> None:
+    """Emit one structured line when the keep-alive probe cannot reach the database.
+
+    The public probe answers only "unavailable" (decision 036); the reason
+    lands here as the exception's class name; its message can name hosts and
+    roles, so it stays out of the log.
+    """
+    logger.warning(
+        "db_unreachable", extra={"event": "db_unreachable", "error_type": error_type}
     )
 
 
