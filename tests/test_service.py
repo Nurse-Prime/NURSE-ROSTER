@@ -1253,11 +1253,12 @@ def test_view_time_history_matches_generation(
         seen["ri"] = ri
         return _output(ri.week_start, {"A": 1})
 
-    service.generate_week(conn, solo_facility, _PLAN_WEEK, solve=fake_solve)
+    # A week after the answer's seam: the legacy column still holds 3, the
+    # derivation says 6, so only the new path passes.
+    week = _PLAN_WEEK + datetime.timedelta(days=7)
+
+    service.generate_week(conn, solo_facility, week, solve=fake_solve)
     department = store.load_department(conn, solo_facility)
 
-    assert seen["ri"].history.carry_over == {"A": 3}
-    assert (
-        service.week_history_for(conn, department, _PLAN_WEEK).carry_over
-        == seen["ri"].history.carry_over
-    )
+    assert seen["ri"].history.carry_over == {"A": 6}
+    assert service.week_history_for(conn, department, week).carry_over == {"A": 6}
