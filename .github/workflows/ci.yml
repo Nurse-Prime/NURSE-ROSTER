@@ -24,6 +24,9 @@
 # *real* GoTrue auth service (sign-up/sign-in/refresh). `supabase start` brings up
 # both, and the well-known local demo anon key is already the baked-in default in
 # web/__init__.py — so the whole marked set runs green in CI with no skips.
+#
+# The runner image and the Supabase CLI are pinned versions, never "latest": see
+# docs/decisions/033-ci-pins-what-it-does-not-control.md.
 
 name: CI
 
@@ -47,7 +50,7 @@ jobs:
   # ---------------------------------------------------------------------------
   lint:
     name: Lint & type-check
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
@@ -78,7 +81,7 @@ jobs:
   # ---------------------------------------------------------------------------
   test-app:
     name: Application tests (store, service, web, auth)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
@@ -98,7 +101,7 @@ jobs:
       - name: Install Supabase CLI
         uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 2.122.0
 
       # Brings up Postgres (54322) with all migrations applied AND GoTrue (54321).
       # config.toml already disables the analytics container (it needs a Docker
@@ -128,7 +131,7 @@ jobs:
   test-engine:
     name: Engine tests (real solves)
     if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
 
@@ -152,7 +155,7 @@ jobs:
   # ---------------------------------------------------------------------------
   audit:
     name: Dependency audit (pip-audit)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     # Report-only: this job surfaces advisories in its log but does NOT fail the
     # build. Rationale — a CVE in a *transitive* pin we can't immediately bump
     # (e.g. an ortools/psycopg sub-dependency) must not block an unrelated merge.
