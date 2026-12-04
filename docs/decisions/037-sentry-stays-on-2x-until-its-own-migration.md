@@ -18,6 +18,10 @@ Dependabot ignores **major** `sentry-sdk` version updates (`.github/dependabot.y
 Minor and patch updates within 2.x still arrive in the weekly group, and security
 updates are not affected by the ignore rule. Moving to 3.x is its own pull request.
 
+#110 was merged before this rule landed, so 3.0.2 reached `main` and production
+(inert there only because `SENTRY_DSN` is unset). `requirements.txt` pins it back
+to 2.77.0, the newest 2.x.
+
 ## Why
 
 Primus chose this over migrating now. The reasoning presented, which Primus
