@@ -71,14 +71,27 @@ def init_sentry(production: bool = False) -> bool:
             # that preceded it.
             LoggingIntegration(event_level=None),
         ],
-        # Keeps cookies, the client IP and the auth headers off events. It does
-        # NOT keep off form bodies, frame locals, the query string or Referer —
-        # the two options below and _scrub_event handle those (§8).
-        send_default_pii=False,
+        # Every category set explicitly: the defaults collect more than we send
+        # (§8). Header allow-listing here substring-matches and keeps the names,
+        # so _scrub_event's exact allow-list still decides what leaves.
+        # see docs/decisions/038-*.md
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "url_query_params": {"mode": "off"},
+            "http_headers": {
+                "request": {"mode": "allowlist", "terms": sorted(_SENTRY_HEADERS_KEPT)}
+            },
+            "http_bodies": [],
+            "stack_frame_variables": False,
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+        },
         # A form body can hold a nurse's name, a marked day-off grid, an email.
         max_request_body_size="never",
-        # Every frame's locals would otherwise ride along — nurse_name included.
-        include_local_variables=False,
         environment=(
             "production" if production else os.environ.get("ENV", "development")
         ),
