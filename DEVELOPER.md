@@ -322,8 +322,9 @@ still resolve, owner-scoped, as permanent redirects onto the register.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/f/<id>` | Departments landing (departmental), else a redirect to the register |
-| GET/POST | `…/sheet` | **The register** — the one screen: team entry, adding nurses, marks, the generated week (`?week=` opens a stored one; `?answers=1` reopens the last-off cards for never-rostered nurses, decision 031) |
-| POST | `…/sheet/carry-over` | Store the last-off answers from the carry-over cards |
+| GET/POST | `…/sheet` | **The register** — the one screen: team entry, adding nurses, marks, the generated week (`?week=` opens a stored one; redirects to the last-off page while a nurse to be planned is unanswered, decision 034) |
+| GET/POST | `…/last-off` | **The last-off page** — one card per asked nurse, saved as dates; `?change=1` reopens it to change answers for never-rostered nurses (decisions 034, 035) |
+| POST | `…/sheet/carry-over` | Redirect-only onto the last-off page; writes nothing (kept for old forms) |
 | POST | `…/sheet/generate` | **The main job** — generate and persist a week, back onto the sheet |
 | GET | `…/week/<week>` | 301 to the register on that week (old bookmarks and printed links) |
 | GET | `/facility/<name>/…` | 301 onto the register or landing (the pre-018 URLs, one release) |
