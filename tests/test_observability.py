@@ -561,3 +561,22 @@ def test_log_solve_timeout_emits_event(
     assert line["event"] == "solve_timeout"
     assert line["facility_id"] == 7
     assert line["week"] == "2026-07-19"
+
+
+def test_the_keep_alive_probe_logs_an_unreachable_database(
+    captured_logs: list[logging.LogRecord], db: str
+) -> None:
+    """The public probe only says "unavailable" (decision 036); the reason goes
+    to the server log, so a paused database is diagnosable without a guess."""
+    from web.db import close_pool
+
+    app = create_app(db)
+    client = app.test_client()
+    client.get("/healthz/db")  # opens the pool
+    close_pool(app)  # an opened pool, once closed, never reopens: every call fails
+    client.get("/healthz/db")
+
+    [record] = [r for r in captured_logs if r.getMessage() == "db_unreachable"]
+    line = json.loads(logging_config.JsonFormatter().format(record))
+    assert line["event"] == "db_unreachable"
+    assert line["error_type"] == "PoolClosed"

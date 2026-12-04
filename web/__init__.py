@@ -58,6 +58,8 @@ _PUBLIC_ENDPOINTS = frozenset(
         # Readiness probe for deploy/uptime monitoring — must answer without a
         # session, or a monitor gets a 302 to /login instead of {"status": "ok"}.
         "pages.healthz",
+        # The keep-alive probe (decision 036): a scheduled job with no session.
+        "pages.healthz_db",
         "pages.login",
         "pages.login_google",
         "pages.auth_callback",

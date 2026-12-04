@@ -104,6 +104,8 @@ restore from a database backup (below) instead.
 
 1. Confirm backups are **on**: Supabase → Database → **Backups** (managed daily / PITR
    depending on plan). Encryption at rest is on by default — confirm it.
+   **On the free plan (decision 036) Supabase makes no automatic backups:** until the
+   upgrade, a backup exists only if someone exports one.
 2. **Test a restore at least once** so you know the procedure works:
    restore the latest backup into a *scratch* Supabase project (never over production),
    point a local `DATABASE_URL` at it, and confirm a known facility + roster loads.
@@ -148,6 +150,12 @@ forward-only and have no down file, so the backup is the rollback. Before mergin
    (*Roll back a bad release*); do not patch rows by hand.
 
 ## Common breakages
+
+- **Sign-in says "Could not reach the sign-in service", or every deploy fails at boot with
+  `tenant/user … not found`** → the free-plan database is paused (2026-12-01).
+  `dig <project-ref>.supabase.co` answers NXDOMAIN. Supabase → the project → **Resume
+  project**, then Render → **Manual Deploy**. The keep-alive (decision 036) exists to prevent
+  this; if it happened anyway, check the Actions tab for failed "Database keep-alive" runs.
 
 - **`ENV=production` boot failure naming a variable** → that secret is missing in Render. Set it.
 - **A deploy fails to start with `this database is missing <table.column> …`** → the code is

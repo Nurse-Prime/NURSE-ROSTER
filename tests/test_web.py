@@ -44,6 +44,7 @@ from tests.conftest import (
     unit_path,
 )
 from web import auth, create_app, i18n, logging_config
+from web.db import close_pool
 from web.views import (
     _last_off_chips,
     _parse_carry_streak,
@@ -117,6 +118,28 @@ def test_healthz_is_public_and_reports_ok(db: str) -> None:
     resp = create_app(db).test_client().get("/healthz")
     assert resp.status_code == 200  # not a 302 to /login
     assert resp.get_json() == {"status": "ok"}
+
+
+def test_db_health_is_public_and_reaches_the_database(db: str) -> None:
+    """The keep-alive probe (decision 036) answers without a session — the
+    scheduled job that calls it has none — after a real database round trip."""
+    app = create_app(db)
+    resp = app.test_client().get("/healthz/db")
+    close_pool(app)
+    assert resp.status_code == 200  # not a 302 to /login
+    assert resp.get_json() == {"status": "ok"}
+
+
+def test_db_health_says_unavailable_and_nothing_more(db: str) -> None:
+    """A database it cannot reach is a 503 the scheduled job fails on, and the
+    body names no host, user or error: the page is public."""
+    app = create_app(db)
+    client = app.test_client()
+    client.get("/healthz/db")  # opens the pool
+    close_pool(app)  # an opened pool, once closed, never reopens: every call fails
+    resp = client.get("/healthz/db")
+    assert resp.status_code == 503
+    assert resp.get_json() == {"status": "unavailable"}
 
 
 def test_login_google_redirects_to_supabase(client: FlaskClient) -> None:
