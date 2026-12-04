@@ -86,3 +86,11 @@ def test_cache_version_changes_when_any_watched_file_changes(tmp_path: Path) -> 
 
     (templates / "base.html").write_text("base.html, edited")
     assert assets.worker_cache_version(static, templates) != after_css
+
+
+def test_last_off_buttons_that_start_hidden_really_hide() -> None:
+    """.btn and .quiet-link set `display`, which beats the browser's [hidden]
+    rule — without these overrides Save and Back show on every card."""
+    css = (_STATIC / "sheet.css").read_text()
+    for selector in (".carry-save[hidden]", ".carry-back[hidden]"):
+        assert re.search(re.escape(selector) + r"[^{]*\{\s*display:\s*none", css)

@@ -325,6 +325,11 @@
   width: 100%;
   margin-top: var(--space-6);
 }
+/* .btn and .quiet-link set display, which beats the UA's [hidden] rule. */
+.carry-save[hidden],
+.carry-back[hidden] {
+  display: none;
+}
 
 /* The links around the register (team, saved weeks, settings, edit team): a
    left-aligned row that wraps on a narrow phone rather than spreading out. */

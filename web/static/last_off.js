@@ -1,12 +1,13 @@
 // Progressive enhancement for the last-off page (spec §5). With JS off every
 // nurse's card renders stacked and one Save posts them all — nothing in this
-// file is load-bearing.
+// file is load-bearing. With JS on: one nurse at a time, a tap on any chip
+// (even the one already ticked) answers and moves on, Back steps to the
+// previous card, and Save appears once every card has an answer.
 (function () {
   "use strict";
 
-  // One nurse at a time: answering moves to the next card, Back steps to the
-  // previous one. Save stays hidden until every card has an answer, so the
-  // last answer can still be corrected before anything is posted.
+  // Save stays hidden until every card has an answer, so the last answer can
+  // still be corrected before anything is posted.
   document.querySelectorAll(".carry-stack").forEach(function (stack) {
     var cards = Array.prototype.slice.call(stack.querySelectorAll(".carry-card"));
     var save = stack.querySelector(".carry-save");
@@ -56,10 +57,14 @@
       });
     }
 
-    stack.addEventListener("change", function (event) {
+    // click, not change: re-tapping the ticked chip fires no change, and in
+    // change mode every card starts ticked. Save takes focus only when the tap
+    // did not move her to another card.
+    stack.addEventListener("click", function (event) {
       if (!event.target.matches('input[type="radio"]')) return;
-      if (stepping && at < cards.length - 1) step(1);
-      showSave(true);
+      var moved = stepping && at < cards.length - 1;
+      if (moved) step(1);
+      showSave(!moved);
     });
 
     show(false);
