@@ -19,6 +19,10 @@ updates:
       python-dependencies:
         patterns:
           - "*"
+    # see docs/decisions/037-*.md — security updates still come through.
+    ignore:
+      - dependency-name: "sentry-sdk"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: "deps"
 
