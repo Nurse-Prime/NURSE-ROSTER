@@ -757,7 +757,6 @@ _CATALOG: dict[str, dict[str, str]] = {
     "carry.longer_ago": {"en": "Longer ago", "af": "Langer gelede"},  # review
     "action.back": {"en": "Back", "af": "Terug"},
     "action.cancel": {"en": "Cancel", "af": "Kanselleer"},
-    "action.done": {"en": "Done", "af": "Klaar"},  # review
     # --- success confirmations (shown briefly after an action) ---
     "flash.team_saved": {
         "en": (
@@ -1122,22 +1121,15 @@ _CATALOG: dict[str, dict[str, str]] = {
     "warn.assumed_fresh": {
         "en": (
             "Not answered yet: {names}. The roster treats them as off on "
-            "Saturday — answer “When was she last off?” above."
+            "Saturday — answer “When was she last off?” on the Last days off page."
         ),
         "af": (
             "Nog nie beantwoord nie: {names}. Die rooster neem aan hulle was "
-            "Saterdag af — beantwoord “Wanneer was sy laas af?” hierbo."
+            "Saterdag af — beantwoord “Wanneer was sy laas af?” op die "
+            "Laaste afdae-bladsy."
         ),  # review
     },
     "carry.of": {"en": "of", "af": "van"},  # review
-    "carry.skip_her": {
-        "en": "I don't know",
-        "af": "Ek weet nie",  # review
-    },
-    "carry.back": {
-        "en": "Back to the last nurse",
-        "af": "Terug na die vorige verpleegster",  # review
-    },
     # --- the last-off page and the first-setup steps (spec §5) ---
     "carry.new_or_leave": {
         "en": "New here, or on leave",

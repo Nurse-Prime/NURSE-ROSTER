@@ -4,6 +4,7 @@
 {% block title %}{{ t('last_off.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
+  <script src="{{ url_for('static', filename='last_off.js') }}" defer></script>
 {% endblock %}
 {% block content %}
   {# Names only the week the chips cover (spec §5.2): never the register's

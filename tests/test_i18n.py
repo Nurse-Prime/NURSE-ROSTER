@@ -200,9 +200,26 @@ def test_rotation_summary_text_weekend_teed_up_localises() -> None:
 
 
 def test_carry_over_picker_copy_exists_in_both_languages() -> None:
-    for key in ("carry.longer_ago", "carry.of", "carry.skip_her", "field.last_off"):
+    for key in (
+        "carry.longer_ago",
+        "carry.of",
+        "carry.new_or_leave",
+        "carry.back_link",
+        "carry.save",
+        "field.last_off",
+        "step.team",
+        "step.last_off",
+        "step.next_week",
+        "last_off.title",
+        "last_off.before_first",
+        "last_off.up_to",
+        "sheet.planning_heading",
+        "flash.last_off_saved",
+    ):
         assert i18n.translate(key, "en") != key
         assert i18n.translate(key, "af") != key
+    for gone in ("carry.skip_her", "carry.back"):
+        assert i18n.translate(gone, "en") == gone
 
 
 # Keys the interface builds at render time rather than writing out in full, so
