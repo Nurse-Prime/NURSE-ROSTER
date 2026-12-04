@@ -1,7 +1,6 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_sheet_rows.html" import name_entry_lines, rank_band_rows with context %}
-{% from "_carry_cards.html" import carry_cards with context %}
 {% from "_unit_header.html" import unit_name %}
 {% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
@@ -53,23 +52,31 @@
     <section class="team-entry-instruction" aria-labelledby="team-entry-title">
       {{ icon('users', 22) }}
       <div>
+        {% if before_first_roster %}
+          <p class="muted step-label">{{ t('step.team') }}</p>
+        {% endif %}
         <h2 id="team-entry-title">{{ t('sheet.team_entry_title') }}</h2>
         <p>{{ t('sheet.team_entry_instruction') }}</p>
       </div>
     </section>
   {% endif %}
 
-  {# Asked of any nurse the tool has never rostered (decision 008); once a week
-     is stored her streak carries forward and this never appears for her again. #}
-  {% if show_carry %}
-    {{ carry_cards(
-         carry_cards_list,
-         url_for('pages.sheet_carry_over', **facility.url_kwargs),
-         csrf_token()
-       ) }}
-  {% elif change_answers %}
+  {# The week being planned says which week the grid is for, so it is never
+     taken for the last-off question's week (spec §5.4). #}
+  {% if state == 'team' %}
+    <section class="planning-head no-print" aria-labelledby="planning-title">
+      {% if before_first_roster %}
+        <p class="muted step-label">{{ t('step.next_week') }}</p>
+      {% endif %}
+      <h2 id="planning-title">{{ planning_heading }}</h2>
+    </section>
+  {% endif %}
+
+  {# Reopens the last-off answers of every nurse the tool has never rostered
+     (decision 008); once a week is stored her streak carries forward. #}
+  {% if change_answers %}
     <p class="no-print">
-      <a class="quiet-link" href="{{ url_for('pages.sheet', week=week.isoformat(), answers=1, **facility.url_kwargs) }}">
+      <a class="quiet-link" href="{{ url_for('pages.last_off', change=1, **facility.url_kwargs) }}">
         {{ t('sheet.change_answers') }}
       </a>
     </p>

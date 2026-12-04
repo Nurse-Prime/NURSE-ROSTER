@@ -13,10 +13,25 @@ import pytest
 from flask.testing import FlaskClient
 
 from app import service, store
-from engine import Nurse, Rank, RosterOutput, ShiftState
+from app.last_off import LastOff
+from engine import STATUTORY_LIMITS, Nurse, Rank, RosterOutput, ShiftState
 from tests.conftest import OWNER, facility_path, someone_elses_ward, unit_path
+from web import views
 
 _SUNDAY2 = "2026-06-07"  # the Sunday after the seeded week
+
+# Time is pinned for every test here (spec §8): on Tue 1 Dec 2026 a cold ward
+# plans the week of Sun 6 Dec, so "When was she last off?" counts up to Sat
+# 5 Dec. The seeded ward plans the week after its stored one whatever the date.
+_TODAY = datetime.date(2026, 12, 1)
+_SEAM = datetime.date(2026, 12, 5)
+_PLANNED = "2026-12-06"
+_SEEDED_SEAM = datetime.date(2026, 6, 6)  # the Saturday before _SUNDAY2
+
+
+@pytest.fixture(autouse=True)
+def _pinned_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(views, "_today", lambda: _TODAY)
 
 
 def _cold_facility(db: str, name: str = "Gobabis") -> int:
@@ -115,7 +130,7 @@ def test_a_duplicate_name_is_reported_and_nothing_is_saved(
 
 
 # ---------------------------------------------------------------------------
-# The carry-over card stack (design 2026-08-20 §3)
+# The last-off page: its own compulsory page (spec §5)
 # ---------------------------------------------------------------------------
 
 
@@ -125,43 +140,84 @@ def _save_team(db: str, dept_id: int, *nurses: tuple[str, Rank]) -> None:
     conn.close()
 
 
-def test_carry_cards_appear_once_the_team_is_saved(
+def _answer_everyone(client: FlaskClient, db: str, dept_id: int) -> None:
+    """Answer 'Longer ago' for the whole team, so the register opens."""
+    conn = store.connect(db, owner=OWNER)
+    team = store.load_department(conn, dept_id).nurses
+    conn.close()
+    client.post(
+        f"/d/{dept_id}/last-off", data={f"last_off:{n.name}": "longer" for n in team}
+    )
+
+
+def _answers(db: str, dept_id: int) -> dict[str, LastOff]:
+    conn = store.connect(db, owner=OWNER)
+    try:
+        return store.load_last_off(conn, dept_id)
+    finally:
+        conn.close()
+
+
+def _cards(body: str) -> list[str]:
+    """The names the last-off page asks about, in card order."""
+    return re.findall(r'name="last_off:([^"]+)"\s+value="longer"', body)
+
+
+def test_register_sends_her_to_the_last_off_page_while_someone_is_asked(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+
+    response = client.get(f"{path}/sheet")
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"{path}/last-off")
+
+
+def test_carry_cards_appear_on_the_last_off_page_once_the_team_is_saved(
     client: FlaskClient, db: str
 ) -> None:
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
 
-    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
+    body = client.get(f"{unit_path(db, 'Gobabis')}/last-off").get_data(as_text=True)
 
     assert "When was she last off?" in body
-    assert 'name="last_off:A. Eiman"' in body
+    assert _cards(body) == ["A. Eiman"]
+    assert "Step 2 of 3 · Last days off" in body
+    assert "Before your first roster" in body
 
 
-def test_a_tapped_chip_stores_the_documented_streak(
+def test_a_tapped_chip_stores_the_date_and_its_count(
     client: FlaskClient, db: str
 ) -> None:
-    """A chip's value IS the stored streak: Wednesday → 3 (spec §10)."""
+    """Wednesday 2 Dec is three days before the Saturday seam (spec §6)."""
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
 
     client.post(
-        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
-        data={"last_off:A. Eiman": "3"},
-        follow_redirects=True,
+        f"{unit_path(db, 'Gobabis')}/last-off",
+        data={"last_off:A. Eiman": "2026-12-02"},
     )
 
+    assert _answers(db, dept_id) == {
+        "A. Eiman": LastOff(_SEAM, datetime.date(2026, 12, 2))
+    }
     conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, dept_id)["A. Eiman"] == 3
     conn.close()
 
 
-def test_carry_cards_never_appear_once_a_roster_exists(client: FlaskClient) -> None:
-    """The seeded `db` fixture already generated a week — streaks now carry forward."""
+def test_carry_cards_never_appear_on_the_register(client: FlaskClient) -> None:
+    """The question and the grid are never on screen together (spec §2)."""
     body = client.get("/d/1/sheet").get_data(as_text=True)
     assert "When was she last off?" not in body
+    assert 'class="carry-card"' not in body
 
 
-def test_a_late_carry_over_post_cannot_overwrite_derived_history(
+def test_a_late_last_off_post_cannot_overwrite_derived_history(
     client: FlaskClient, db: str
 ) -> None:
     """Once a week is stored the streak is derived; a stale POST must not win."""
@@ -169,15 +225,120 @@ def test_a_late_carry_over_post_cannot_overwrite_derived_history(
     before = store.load_carry_over_streaks(conn, 1)
     conn.close()
 
-    client.post(
-        "/d/1/sheet/carry-over",
-        data={"last_off:RN1": "6"},
-        follow_redirects=True,
-    )
+    client.post("/d/1/last-off", data={"last_off:RN1": "longer"})
 
     conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, 1) == before
     conn.close()
+    assert _answers(db, 1) == {}
+
+
+def test_the_last_off_page_sends_her_back_when_nobody_is_asked(
+    client: FlaskClient, db: str
+) -> None:
+    """Phone Back from the register, after everyone is answered, never loops
+    and never strands her (plan Review Focus 3)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+    client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-12-02"})
+
+    back = client.get(f"{path}/last-off")
+
+    assert back.status_code == 302
+    assert back.headers["Location"].endswith(f"{path}/sheet")
+    assert client.get(f"{path}/sheet").status_code == 200
+
+    seeded = client.get("/d/1/last-off")  # every nurse here is rostered
+    assert seeded.status_code == 302
+    assert seeded.headers["Location"].endswith("/d/1/sheet")
+
+
+def test_saturday_and_new_here_each_count_as_answered(
+    client: FlaskClient, db: str
+) -> None:
+    """Both post the seam's own date, and both are answers (spec §5.2): she is
+    not asked again and not named as unanswered."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    path = unit_path(db, "Gobabis")
+    page = client.get(f"{path}/last-off").get_data(as_text=True)
+    assert re.search(r'value="2026-12-05"\s*/>\s*<span>\s*New here, or on leave', page)
+
+    response = client.post(
+        f"{path}/last-off",
+        data={"last_off:A. Eiman": "2026-12-05", "last_off:C. Saul": "2026-12-05"},
+    )
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"{path}/sheet")
+    body = client.get(response.headers["Location"]).get_data(as_text=True)
+    assert "Saved. Now mark next week&#39;s days off and leave." in body
+    assert "Not answered yet:" not in body
+    assert _answers(db, dept_id) == {
+        "A. Eiman": LastOff(_SEAM, _SEAM),
+        "C. Saul": LastOff(_SEAM, _SEAM),
+    }
+
+
+def test_longer_ago_is_stored_and_pre_ticked_in_change_mode(
+    client: FlaskClient, db: str
+) -> None:
+    """'Longer ago' is at or past the H7 limit: stored with no day, counted
+    as the cap, and shown ticked when she reopens the answers."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+
+    client.post(f"{path}/last-off", data={"last_off:A. Eiman": "longer"})
+
+    assert _answers(db, dept_id) == {"A. Eiman": LastOff(_SEAM, None)}
+    conn = store.connect(db, owner=OWNER)
+    streaks = store.load_carry_over_streaks(conn, dept_id)
+    conn.close()
+    assert streaks["A. Eiman"] == STATUTORY_LIMITS.max_consecutive_days
+    reopened = client.get(f"{path}/last-off?change=1").get_data(as_text=True)
+    assert re.search(r'name="last_off:A\. Eiman"\s+value="longer"\s+checked', reopened)
+    assert "Step 2 of 3" not in reopened
+
+
+def test_a_partial_post_keeps_what_was_answered_and_asks_the_rest(
+    client: FlaskClient, db: str
+) -> None:
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    path = unit_path(db, "Gobabis")
+
+    response = client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-12-02"})
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"{path}/last-off")
+    assert _answers(db, dept_id) == {
+        "A. Eiman": LastOff(_SEAM, datetime.date(2026, 12, 2))
+    }
+    body = client.get(f"{path}/last-off").get_data(as_text=True)
+    assert _cards(body) == ["C. Saul"]
+    assert client.get(f"{path}/sheet").status_code == 302  # still compulsory
+
+
+def test_an_asked_nurse_is_named_if_the_register_renders_anyway(
+    client: FlaskClient, db: str
+) -> None:
+    """The redirect keeps her off the register; a direct POST still renders it,
+    and there the "assumed to start fresh" warning is the safety net (spec §6):
+    it names exactly the nurses still asked."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    path = unit_path(db, "Gobabis")
+    client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-12-02"})
+
+    body = client.post(f"{path}/sheet/generate", data={"week": _PLANNED}).get_data(
+        as_text=True
+    )
+
+    warning = _fresh_warning(body)
+    assert "C. Saul" in warning
+    assert "A. Eiman" not in warning  # she was answered, so she is not named
 
 
 def _fresh_warning(body: str) -> str:
@@ -187,40 +348,165 @@ def _fresh_warning(body: str) -> str:
     return body.split("Not answered yet:")[1].split("</li>")[0]
 
 
-def test_skipped_nurses_are_named_in_the_warnings_on_the_sheet(
-    client: FlaskClient, db: str
-) -> None:
-    """An unanswered nurse stores 0 — "starts fresh" — the most permissive
-    assumption available, and the exact door back to an 11-day run (design §3)."""
-    dept_id = _cold_facility(db)
-    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
-    client.post(
-        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
-        data={"last_off:A. Eiman": "3"},  # C. Saul deliberately skipped
-        follow_redirects=True,
-    )
-
-    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
-
-    warning = _fresh_warning(body)
-    assert "C. Saul" in warning
-    assert "A. Eiman" not in warning  # she was answered, so she is not named
-
-
 def test_no_fresh_warning_once_every_nurse_is_answered(
     client: FlaskClient, db: str
 ) -> None:
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    path = unit_path(db, "Gobabis")
     client.post(
-        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
-        data={"last_off:A. Eiman": "3", "last_off:C. Saul": "2"},
-        follow_redirects=True,
+        f"{path}/last-off",
+        data={"last_off:A. Eiman": "2026-12-02", "last_off:C. Saul": "2026-12-03"},
     )
 
-    body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
+    body = client.get(f"{path}/sheet").get_data(as_text=True)
 
     assert "Not answered yet:" not in body
+
+
+def test_time_moves_on_and_she_is_asked_again(
+    client: FlaskClient, db: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Answered on Tue 1 Dec about Sat 5 Dec; by Mon 7 Dec the week being
+    planned ends on Sat 12 Dec, and the old answer says nothing about the run
+    up to it (spec §8)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+    client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-12-02"})
+    assert client.get(f"{path}/sheet").status_code == 200
+
+    monkeypatch.setattr(views, "_today", lambda: datetime.date(2026, 12, 7))
+
+    response = client.get(f"{path}/sheet")
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"{path}/last-off")
+    body = client.get(f"{path}/last-off").get_data(as_text=True)
+    assert _cards(body) == ["A. Eiman"]
+    assert "Up to Saturday 12 Dec" in body
+    assert 'value="2026-12-02"' not in body  # last week's chips are gone
+
+
+def test_a_stale_tab_date_outside_the_week_is_ignored(
+    client: FlaskClient, db: str
+) -> None:
+    """A tab rendered for an older Saturday can post a date before this seam's
+    week; it says nothing provable about the run up to Saturday, so it is
+    dropped and she is asked again (plan Review Focus 1)."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+
+    response = client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-11-27"})
+
+    assert _answers(db, dept_id) == {}
+    assert response.headers["Location"].endswith(f"{path}/last-off")
+    assert _cards(client.get(f"{path}/last-off").get_data(as_text=True)) == ["A. Eiman"]
+
+
+def test_an_answer_for_a_renamed_nurse_writes_nothing(
+    client: FlaskClient, db: str
+) -> None:
+    """Renamed between GET and POST: the old name has no field on this team,
+    so her answer is ignored and nobody else's row changes (plan Review
+    Focus 2). The page she lands on still loads."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    path = unit_path(db, "Gobabis")
+    client.get(f"{path}/last-off")
+    conn = store.connect(db, owner=OWNER)
+    store.rename_nurse(conn, dept_id, "A. Eiman", "A. Eiman-Nangolo")
+    conn.close()
+
+    response = client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-12-02"})
+
+    assert _answers(db, dept_id) == {}
+    landed = client.get(response.headers["Location"])
+    assert landed.status_code == 200
+    assert _cards(landed.get_data(as_text=True)) == ["A. Eiman-Nangolo", "C. Saul"]
+
+
+def test_save_and_continue_is_visible_without_js(client: FlaskClient, db: str) -> None:
+    """With JS off every card is stacked and one Save posts them all (plan
+    Review Focus 4): nothing the no-JS path needs is rendered hidden."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+
+    body = client.get(f"{unit_path(db, 'Gobabis')}/last-off").get_data(as_text=True)
+
+    save = re.search(r"<button[^>]*carry-save[^>]*>", body)
+    assert save is not None
+    assert 'type="submit"' in save.group(0)
+    assert "hidden" not in save.group(0)
+    assert "Save and continue" in body
+    cards = re.findall(r'<section class="carry-card"[^>]*>', body)
+    assert len(cards) == 2
+    assert not any("hidden" in card for card in cards)
+    assert "I don&#39;t know" not in body  # the skip is gone (spec §5.2)
+
+
+def test_the_old_carry_over_post_redirects_and_writes_nothing(
+    client: FlaskClient, db: str
+) -> None:
+    """A tab open from before the deploy lands somewhere useful."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+
+    response = client.post(f"{path}/sheet/carry-over", data={"last_off:A. Eiman": "3"})
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith(f"{path}/last-off")
+    assert _answers(db, dept_id) == {}
+    conn = store.connect(db, owner=OWNER)
+    assert store.load_carry_over_streaks(conn, dept_id) == {"A. Eiman": 0}
+    conn.close()
+
+
+def test_last_off_header_names_only_the_saturday(client: FlaskClient, db: str) -> None:
+    """The page names the one week its chips cover, never next week's date
+    (spec §5.2), and keeps the register's links to fix a mistaken team."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    path = unit_path(db, "Gobabis")
+
+    body = client.get(f"{path}/last-off").get_data(as_text=True)
+
+    assert "<h1>Last days off</h1>" in body
+    assert "Gobabis" in body
+    assert "Up to Saturday 5 Dec" in body
+    assert "Week ending" not in body
+    for link in ("/team", "/team/edit", "/weeks", "/settings"):
+        assert f'href="{path}{link}"' in body, link
+
+
+def test_the_register_labels_each_step_before_the_first_roster(
+    client: FlaskClient, db: str
+) -> None:
+    """Team, then last days off, then next week (spec §5.4)."""
+    dept_id = _cold_facility(db)
+    path = unit_path(db, "Gobabis")
+    assert "Step 1 of 3 · Your team" in client.get(f"{path}/sheet").get_data(
+        as_text=True
+    )
+
+    _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    client.post(f"{path}/last-off", data={"last_off:A. Eiman": "2026-12-02"})
+    body = client.get(f"{path}/sheet").get_data(as_text=True)
+
+    assert "Step 3 of 3 · Next week" in body
+    assert "Next week · Sun 6 – Sat 12 Dec — tap a day if someone must be off." in body
+    assert "Step 1 of 3" not in body
+
+
+def test_a_rostered_ward_plans_next_week_without_a_step_label(
+    client: FlaskClient,
+) -> None:
+    body = client.get("/d/1/sheet").get_data(as_text=True)
+    assert "Next week · Sun 7 – Sat 13 Jun — tap a day if someone must be off." in body
+    assert "Step 3 of 3" not in body
+    stored = client.get(f"/d/1/sheet?week={_SUNDAY}").get_data(as_text=True)
+    assert "tap a day if someone must be off" not in stored
 
 
 # ---------------------------------------------------------------------------
@@ -333,44 +619,48 @@ def test_a_malformed_off_value_is_a_clean_400(client: FlaskClient) -> None:
 
 
 def test_the_whole_flow_works_without_javascript(client: FlaskClient, db: str) -> None:
-    """Empty → team → carry-over → generate, with plain form posts only
+    """Empty → team → last days off → generate, with plain form posts only
     (design §7: she loses convenience, never capability)."""
     dept_id = _cold_facility(db, "Karasburg")
+    path = unit_path(db, "Karasburg")
 
     # 1. the blank register
-    assert client.get(f"{unit_path(db, 'Karasburg')}/sheet").status_code == 200
+    assert client.get(f"{path}/sheet").status_code == 200
 
-    # 2. the whole team in one submit
+    # 2. the whole team in one submit, which lands on the last-off page
     team = [("SRN1", "SRN"), ("RN1", "RN"), ("RN2", "RN")] + [
         (f"EN{i}", "EN") for i in range(1, 5)
     ]
-    client.post(
-        f"{unit_path(db, 'Karasburg')}/sheet",
+    asked = client.post(
+        f"{path}/sheet",
         data={
             key: value
             for i, (name, rank) in enumerate(team)
             for key, value in ((f"name-{i}", name), (f"rank-{i}", rank))
         },
         follow_redirects=True,
-    )
+    ).get_data(as_text=True)
     conn = store.connect(db, owner=OWNER)
     assert len(store.load_department(conn, dept_id).nurses) == len(team)
     conn.close()
+    assert len(_cards(asked)) == len(team)
 
-    # 3. the carry-over cards, posted all at once (the no-JS fallback)
-    client.post(
-        f"{unit_path(db, 'Karasburg')}/sheet/carry-over",
-        data={f"last_off:{name}": "2" for name, _ in team},
+    # 3. every card posted at once (the no-JS fallback): Thu 3 Dec is 2 days
+    # before the seam, and the register opens for next week
+    landed = client.post(
+        f"{path}/last-off",
+        data={f"last_off:{name}": "2026-12-03" for name, _ in team},
         follow_redirects=True,
-    )
+    ).get_data(as_text=True)
+    assert "Step 3 of 3 · Next week" in landed
     conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, dept_id)["RN1"] == 2
     conn.close()
 
     # 4. generate, landing back on the same sheet with the grid filled
     body = client.post(
-        f"{unit_path(db, 'Karasburg')}/sheet/generate",
-        data={"week": _SUNDAY2},
+        f"{path}/sheet/generate",
+        data={"week": _PLANNED},
         follow_redirects=True,
     ).get_data(as_text=True)
     assert "Off Duty Register" in body
@@ -387,6 +677,7 @@ def test_a_thin_team_is_told_how_many_more_are_needed(
 ) -> None:
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN))
+    _answer_everyone(client, db, dept_id)
 
     body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
 
@@ -431,6 +722,7 @@ def test_a_declared_facility_is_never_told_it_is_too_thin(
         ("D. Nangolo", Rank.EN),
         ("E. Shikongo", Rank.EN),
     )
+    _answer_everyone(client, db, dept_id)
 
     body = client.get(f"{unit_path(db, 'Bethanie')}/sheet").get_data(as_text=True)
 
@@ -720,45 +1012,64 @@ def test_generating_on_an_empty_team_shows_the_engines_own_error(
 
 
 # ---------------------------------------------------------------------------
-# The carry-over cards' write path (ported from the retired carry-over page)
+# The last-off page's write path (spec §6)
 # ---------------------------------------------------------------------------
 
 
-def test_longer_ago_clamps_to_the_legal_maximum(client: FlaskClient, db: str) -> None:
-    """'Longer ago' (value 7) means at/past the H7 limit — stored as 6."""
+def test_each_answer_kind_derives_its_count(client: FlaskClient, db: str) -> None:
+    """A date counts the days up to the Saturday seam; 'Longer ago' is the cap."""
     dept_id = _cold_facility(db)
-    _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    _save_team(
+        db,
+        dept_id,
+        ("A. Eiman", Rank.RN),
+        ("C. Saul", Rank.EN),
+        ("D. Nangolo", Rank.EN),
+        ("E. Shikongo", Rank.EN),
+    )
 
     client.post(
-        f"{unit_path(db, 'Gobabis')}/sheet/carry-over",
-        data={"last_off:A. Eiman": "7", "last_off:C. Saul": "4"},
+        f"{unit_path(db, 'Gobabis')}/last-off",
+        data={
+            "last_off:A. Eiman": "longer",
+            "last_off:C. Saul": "2026-12-01",  # Tue
+            "last_off:D. Nangolo": "2026-12-05",  # Sat, or "New here"
+            "last_off:E. Shikongo": "2026-11-29",  # Sun, the seam week's first
+        },
     )
 
     conn = store.connect(db, owner=OWNER)
-    assert store.load_carry_over_streaks(conn, dept_id) == {"A. Eiman": 6, "C. Saul": 4}
+    streaks = store.load_carry_over_streaks(conn, dept_id)
     conn.close()
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    assert streaks == {
+        "A. Eiman": cap,
+        "C. Saul": 4,
+        "D. Nangolo": 0,
+        "E. Shikongo": 6,
+    }
 
 
 def test_an_untouched_card_never_overwrites_a_stored_answer(
     client: FlaskClient, db: str
 ) -> None:
     """An untouched radio group posts nothing, so answering one nurse never
-    silently zeroes another's stored streak."""
+    silently clears another's stored answer."""
     dept_id = _cold_facility(db)
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
+    saul = LastOff(_SEAM, datetime.date(2026, 11, 30))
     conn = store.connect(db, owner=OWNER)
-    store.set_carry_over_streaks(conn, dept_id, {"C. Saul": 5})
+    store.set_last_off(conn, dept_id, {"C. Saul": saul})
     conn.close()
 
     client.post(
-        f"{unit_path(db, 'Gobabis')}/sheet/carry-over", data={"last_off:A. Eiman": "3"}
+        f"{unit_path(db, 'Gobabis')}/last-off",
+        data={"last_off:A. Eiman": "2026-12-02"},
     )
 
-    conn = store.connect(db, owner=OWNER)
-    stored = store.load_carry_over_streaks(conn, dept_id)
-    conn.close()
-    assert stored["A. Eiman"] == 3
-    assert stored["C. Saul"] == 5  # untouched group never overwrites her value
+    stored = _answers(db, dept_id)
+    assert stored["A. Eiman"] == LastOff(_SEAM, datetime.date(2026, 12, 2))
+    assert stored["C. Saul"] == saul  # untouched group never overwrites her answer
 
 
 # ---------------------------------------------------------------------------
@@ -787,18 +1098,20 @@ def test_a_cross_tenant_team_post_writes_nothing(client: FlaskClient, db: str) -
     conn.close()
 
 
-def test_a_cross_tenant_carry_over_post_writes_nothing(
+def test_a_cross_tenant_last_off_post_writes_nothing(
     client: FlaskClient, db: str
 ) -> None:
     other, dept_id = someone_elses_ward(db, team=[Nurse(name="Their RN", rank=Rank.RN)])
 
     response = client.post(
-        f"/d/{dept_id}/sheet/carry-over", data={"last_off:Their RN": "5"}
+        f"/d/{dept_id}/last-off", data={"last_off:Their RN": "2026-12-02"}
     )
 
     assert response.status_code == 404
+    assert client.get(f"/d/{dept_id}/last-off").status_code == 404
+    assert client.post(f"/d/{dept_id}/sheet/carry-over").status_code == 404
     conn = store.connect(db, owner=other)
-    assert not store.load_carry_over_streaks(conn, dept_id).get("Their RN")
+    assert store.load_last_off(conn, dept_id) == {}
     conn.close()
 
 
@@ -858,33 +1171,53 @@ def test_marks_ride_a_second_no_js_submit_into_the_engine(
 # ---------------------------------------------------------------------------
 
 
-def test_a_nurse_added_after_the_first_week_is_still_asked(
-    client: FlaskClient, db: str
-) -> None:
-    """The seeded Aranos ward already has a week; a transfer-in has no history."""
+def _add_late_joiner(db: str) -> None:
     conn = store.connect(db, owner=OWNER)
     store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     conn.close()
 
-    body = client.get("/d/1/sheet").get_data(as_text=True)
 
-    assert 'name="last_off:Late Joiner"' in body
-    assert 'name="last_off:RN1"' not in body  # already rostered — never re-asked
+def test_a_mid_run_joiner_is_asked_alone_without_a_step_label(
+    client: FlaskClient, db: str
+) -> None:
+    """The seeded Aranos ward already has a week; a transfer-in has no history,
+    so the next unplanned week asks about her and only her (spec §5)."""
+    _add_late_joiner(db)
+
+    response = client.get("/d/1/sheet")
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/d/1/last-off")
+    body = client.get("/d/1/last-off").get_data(as_text=True)
+    assert _cards(body) == ["Late Joiner"]  # already rostered — never re-asked
+    assert "Step 2 of 3" not in body
+    assert "Before your first roster" not in body
+    assert "Up to Saturday 06 Jun" not in body and "Up to Saturday 6 Jun" in body
+
+
+def test_a_stored_week_never_redirects(client: FlaskClient, db: str) -> None:
+    """A nurse added later was not part of a stored week (spec §5.1), and the
+    'assumed to start fresh' line never names her there."""
+    _add_late_joiner(db)
+
+    response = client.get(f"/d/1/sheet?week={_SUNDAY}")
+
+    assert response.status_code == 200
+    assert "Not answered yet:" not in response.get_data(as_text=True)
 
 
 def test_the_joiners_answer_is_stored_on_a_ward_that_has_weeks(
     client: FlaskClient, db: str
 ) -> None:
-    conn = store.connect(db, owner=OWNER)
-    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
-    conn.close()
+    """Her chips are dated from the seeded ward's own seam, not from today."""
+    _add_late_joiner(db)
 
-    client.post(
-        "/d/1/sheet/carry-over",
-        data={"last_off:Late Joiner": "4"},
-        follow_redirects=True,
-    )
+    response = client.post("/d/1/last-off", data={"last_off:Late Joiner": "2026-06-02"})
 
+    assert response.headers["Location"].endswith("/d/1/sheet")
+    assert _answers(db, 1) == {
+        "Late Joiner": LastOff(_SEEDED_SEAM, datetime.date(2026, 6, 2))
+    }
     conn = store.connect(db, owner=OWNER)
     assert store.load_carry_over_streaks(conn, 1)["Late Joiner"] == 4
     conn.close()
@@ -894,15 +1227,14 @@ def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
     client: FlaskClient, db: str
 ) -> None:
     """Derived history is the tool's own record — a hand answer never wins."""
+    _add_late_joiner(db)
     conn = store.connect(db, owner=OWNER)
-    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
     before = store.load_carry_over_streaks(conn, 1)["RN1"]
     conn.close()
 
     client.post(
-        "/d/1/sheet/carry-over",
-        data={"last_off:RN1": "6", "last_off:Late Joiner": "4"},
-        follow_redirects=True,
+        "/d/1/last-off",
+        data={"last_off:RN1": "longer", "last_off:Late Joiner": "2026-06-02"},
     )
 
     conn = store.connect(db, owner=OWNER)
@@ -910,18 +1242,20 @@ def test_a_rostered_nurses_streak_cannot_be_overwritten_by_the_card(
     conn.close()
     assert after["RN1"] == before  # untouched
     assert after["Late Joiner"] == 4  # the joiner in the same POST still lands
+    assert set(_answers(db, 1)) == {"Late Joiner"}
 
 
-def test_an_unanswered_joiner_is_named_in_the_warnings(
+def test_an_unanswered_joiner_is_named_if_the_planned_week_renders_anyway(
     client: FlaskClient, db: str
 ) -> None:
-    """The 'assumed fresh' warning must reach warm wards too — before this it
-    only ever rendered at cold start, so a skipped joiner was silent."""
-    conn = store.connect(db, owner=OWNER)
-    store.add_nurses(conn, 1, [Nurse(name="Late Joiner", rank=Rank.RN)])
-    conn.close()
+    """The safety net reaches warm wards too: a stale tab's generate across a
+    gap re-renders the week being planned, and the warning names the joiner
+    still asked — never a nurse with real history."""
+    _add_late_joiner(db)
 
-    body = client.get("/d/1/sheet").get_data(as_text=True)
+    body = client.post("/d/1/sheet/generate", data={"week": "2026-06-14"}).get_data(
+        as_text=True
+    )
 
     warning = _fresh_warning(body)
     assert "Late Joiner" in warning
@@ -933,12 +1267,13 @@ def test_an_unanswered_joiner_is_named_in_the_warnings(
 # ---------------------------------------------------------------------------
 
 # What one sheet view of a stored week runs today, counted at the driver:
-# resolving the unit (3), the week itself (3), the carry-over answers and the
-# ever-rostered names for the cards (2 + 2), the week's history for its
-# warnings (3 for the 26-week lookback, plus 2 + 2 for the same two facts
-# read by the service's own loader), and the pool's per-request plumbing
-# (liveness check, owner scope, reset: 3). 20 in all; the ceiling leaves a
-# little room, and a per-week read would add 26 and fail it at once.
+# resolving the unit (3), the week itself (3), the list of stored weeks (1),
+# the week's history for its warnings (3 for the 26-week lookback, plus
+# 2 + 2 + 2 for the carry-over count, the last-off answers and the
+# ever-rostered names read by the service's own loader), and the pool's
+# per-request plumbing (liveness check, owner scope, reset: 3). 19 in all; a
+# stored week asks nobody, so the register reads no answers of its own. The
+# ceiling leaves a little room, and a per-week read would add 26 and fail it.
 _SHEET_QUERY_CEILING = 24
 
 
@@ -1029,8 +1364,16 @@ def test_a_made_week_offers_print_first_and_redo_quietly(client: FlaskClient) ->
 
 
 def test_redo_explains_itself_and_lands_back_on_the_week(
-    client: FlaskClient, db: str
+    client: FlaskClient, db: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # Redoing the only week un-rosters everyone, so the week reopens only for
+    # a team whose last days off are answered for it: planned on Wed 27 May.
+    monkeypatch.setattr(views, "_today", lambda: datetime.date(2026, 5, 27))
+    answer = LastOff(datetime.date(2026, 5, 30), None)
+    conn = store.connect(db, owner=OWNER)
+    team = store.load_department(conn, 1).nurses
+    store.set_last_off(conn, 1, {n.name: answer for n in team})
+    conn.close()
     page = client.get(f"/d/1/week/{_SUNDAY}/delete?redo=1").get_data(as_text=True)
     assert "come back on the register" in page
     assert 'class="btn btn-primary"' in page  # no later week, so nothing else goes
@@ -1069,7 +1412,7 @@ def test_the_week_links_lead_forward_and_back(client: FlaskClient) -> None:
 
     next_one = client.get("/d/1/sheet").get_data(as_text=True)
     assert f"/d/1/sheet?week={_SUNDAY}" in next_one
-    assert "Next week" not in next_one  # the week being planned is the newest
+    assert "week-step-next" not in next_one  # the week being planned is the newest
 
 
 def test_last_off_answers_can_be_reopened_until_she_is_rostered(
@@ -1081,21 +1424,32 @@ def test_last_off_answers_can_be_reopened_until_she_is_rostered(
     _save_team(db, dept_id, ("A. Eiman", Rank.RN), ("C. Saul", Rank.EN))
     path = unit_path(db, "Gobabis")
     client.post(
-        f"{path}/sheet/carry-over",
-        data={"last_off:A. Eiman": "3", "last_off:C. Saul": "2"},
+        f"{path}/last-off",
+        data={"last_off:A. Eiman": "2026-12-02", "last_off:C. Saul": "2026-12-03"},
     )
 
     body = client.get(f"{path}/sheet").get_data(as_text=True)
-    assert "answers=1" in body
+    assert f'href="{path}/last-off?change=1"' in body
     assert 'class="carry-card"' not in body
 
-    reopened = client.get(f"{path}/sheet?answers=1").get_data(as_text=True)
-    assert reopened.count('class="carry-card"') == 2
-    assert re.search(r'name="last_off:A\. Eiman"\s+value="3"\s+checked', reopened)
+    reopened = client.get(f"{path}/last-off?change=1").get_data(as_text=True)
+    assert _cards(reopened) == ["A. Eiman", "C. Saul"]
+    assert re.search(
+        r'name="last_off:A\. Eiman"\s+value="2026-12-02"\s+checked', reopened
+    )
+    assert 'name="change" value="1"' in reopened
+
+    changed = client.post(
+        f"{path}/last-off",
+        data={"last_off:A. Eiman": "longer", "change": "1"},
+    )
+    assert changed.headers["Location"].endswith(f"{path}/sheet")
+    assert _answers(db, dept_id)["A. Eiman"] == LastOff(_SEAM, None)
 
 
 def test_a_rostered_nurse_is_never_offered_a_hand_answer(client: FlaskClient) -> None:
     """Everyone on the seeded ward appears in a stored week, so nothing reopens."""
-    body = client.get("/d/1/sheet?answers=1").get_data(as_text=True)
-    assert 'class="carry-card"' not in body
-    assert "answers=1" not in body
+    response = client.get("/d/1/last-off?change=1")
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/d/1/sheet")
+    assert "change=1" not in client.get("/d/1/sheet").get_data(as_text=True)

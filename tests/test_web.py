@@ -24,6 +24,7 @@ from werkzeug.exceptions import HTTPException
 
 import web
 from app import cli, service, store
+from app.last_off import LastOff
 from engine import (
     DayOffRequest,
     InfeasibleResult,
@@ -45,10 +46,11 @@ from tests.conftest import (
 )
 from web import auth, create_app, i18n, logging_config
 from web.views import (
+    ResolvedUnit,
     _last_off_chips,
-    _parse_carry_streak,
+    _last_off_from_form,
     _parse_off_entries,
-    _seam_saturday,
+    _week_range,
 )
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
@@ -915,6 +917,12 @@ def _post_team(client: FlaskClient, base: str, team: list[tuple[str, str]]) -> N
     assert client.post(base + "/sheet", data=data).status_code == 302
 
 
+def _answer_last_off(client: FlaskClient, base: str, names: list[str]) -> None:
+    """Answer 'Longer ago' for ``names``, so the register opens (spec §5)."""
+    data = {f"last_off:{name}": "longer" for name in names}
+    assert client.post(base + "/last-off", data=data).status_code == 302
+
+
 def _saved_weeks(client: FlaskClient) -> list[str]:
     """The seeded facility's stored weeks, newest first, as ISO dates."""
     conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
@@ -1009,6 +1017,7 @@ def test_nested_pages_emit_nested_links_never_broken_flat_ones(
     """
     _make_departmental(client, "KH", "ICU")
     _post_team(client, f"{unit_path(client, 'KH', 'ICU')}", [("RN1", "RN")])
+    _answer_last_off(client, unit_path(client, "KH", "ICU"), ["RN1"])
 
     sheet = client.get(f"{unit_path(client, 'KH', 'ICU')}/sheet").get_data(as_text=True)
     # The register's always-present links carry the nested prefix.
@@ -1151,6 +1160,9 @@ def test_departmental_pages_carry_a_facility_breadcrumb(client: FlaskClient) -> 
     linking back up to the departments landing (spec: header consistency)."""
     _make_departmental(client, "KH", "ICU")
     _post_team(client, f"{unit_path(client, 'KH', 'ICU')}", [("RN1", "RN")])
+    last_off = client.get(f"{unit_path(client, 'KH', 'ICU')}/last-off")
+    assert 'class="unit-crumb"' in last_off.get_data(as_text=True)
+    _answer_last_off(client, unit_path(client, "KH", "ICU"), ["RN1"])
     for path in _UNIT_PAGES:
         body = client.get(f"{unit_path(client, 'KH', 'ICU')}{path}").get_data(
             as_text=True
@@ -1305,9 +1317,15 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     saved_body = saved.get_data(as_text=True)
     assert saved.status_code == 200
     assert "Team updated: 1 added, 1 changed, 1 removed." in saved_body
-    assert "RN1 Renamed" in saved_body
-    assert "Late RN" in saved_body
-    assert "EN1" not in saved_body
+    # The joiner is asked her last day off before the register opens; the
+    # renamed nurse keeps her derived history and is never asked.
+    assert 'name="last_off:Late RN"' in saved_body
+    assert "last_off:RN1 Renamed" not in saved_body
+    _answer_last_off(client, "/d/1", ["Late RN"])
+    sheet = client.get("/d/1/sheet").get_data(as_text=True)
+    assert "RN1 Renamed" in sheet
+    assert "Late RN" in sheet
+    assert "EN1" not in sheet
 
     conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
     department_id = _department_id(conn, "Aranos")
@@ -1322,8 +1340,6 @@ def test_bulk_team_editor_reviews_and_saves_changes_without_erasing_history(
     assert "EN1" not in current_names
     assert "RN1 Renamed" in historical_names
     assert "EN1" in historical_names
-    sheet = client.get("/d/1/sheet").get_data(as_text=True)
-    assert 'name="last_off:Late RN"' in sheet
 
 
 def test_bulk_team_editor_rejects_duplicate_names_without_saving(
@@ -1685,47 +1701,83 @@ def _department_id(conn: store.Connection, name: str) -> int:
     return store.list_departments(conn, facility.id)[0][0]
 
 
-def test_parse_carry_streak_clamps_to_the_legal_range() -> None:
-    """The 0–6 bound is enforced here: blank/junk → 0, over-6 clamps to 6."""
-    assert _parse_carry_streak("3") == 3
-    assert _parse_carry_streak("0") == 0
-    assert _parse_carry_streak("6") == 6
-    assert _parse_carry_streak("8") == 6  # cannot lawfully be past 6 in a row
-    assert _parse_carry_streak("-2") == 0
-    assert _parse_carry_streak("") == 0  # a nurse currently on days off
-    assert _parse_carry_streak(None) == 0
-    assert _parse_carry_streak("abc") == 0
+_CHIP_SEAM = datetime.date(2026, 7, 18)  # a Saturday
 
 
-def test_seam_saturday_is_the_day_before_the_upcoming_sunday() -> None:
-    """The chips' anchor date (design 2026-07-18 §2): the week-one seam."""
-    assert _seam_saturday(datetime.date(2026, 7, 15)) == datetime.date(
-        2026, 7, 18
-    )  # Wed
-    assert _seam_saturday(datetime.date(2026, 7, 18)) == datetime.date(
-        2026, 7, 18
-    )  # Sat = itself
-    assert _seam_saturday(datetime.date(2026, 7, 19)) == datetime.date(
-        2026, 7, 18
-    )  # Sun = yesterday
-    assert _seam_saturday(datetime.date(2026, 7, 20)) == datetime.date(
-        2026, 7, 25
-    )  # Mon = this week's Sat
-
-
-def test_last_off_chips_map_dates_to_streaks() -> None:
-    """Chip value IS the derived streak: days between that day and the seam."""
-    chips = _last_off_chips(datetime.date(2026, 7, 18), selected=3, lang="en")
-    assert [c["value"] for c in chips] == [7, 6, 5, 4, 3, 2, 1, 0]
+def test_last_off_chips_offer_longer_ago_then_the_seam_week() -> None:
+    """Oldest first, toward the new week: a chip's value is what it stores."""
+    chips = _last_off_chips(_CHIP_SEAM, None, lang="en")
+    assert [c["value"] for c in chips] == ["longer"] + [
+        f"2026-07-{d}" for d in range(12, 19)
+    ]
     assert chips[0]["day"] == "Longer ago" and chips[0]["date"] == ""
     assert chips[1]["day"] == "Sun" and chips[1]["date"] == "12 Jul"
     assert chips[7]["day"] == "Sat" and chips[7]["date"] == "18 Jul"
-    assert [c["selected"] for c in chips] == [False] * 4 + [True] + [False] * 3
-
-
-def test_last_off_chips_unanswered_selects_nothing() -> None:
-    chips = _last_off_chips(datetime.date(2026, 7, 18), selected=None, lang="en")
     assert not any(c["selected"] for c in chips)
+
+
+def test_last_off_chips_pre_tick_her_current_answer() -> None:
+    wednesday = _last_off_chips(
+        _CHIP_SEAM, LastOff(_CHIP_SEAM, datetime.date(2026, 7, 15)), lang="en"
+    )
+    assert [c["value"] for c in wednesday if c["selected"]] == ["2026-07-15"]
+    longer = _last_off_chips(_CHIP_SEAM, LastOff(_CHIP_SEAM, None), lang="en")
+    assert [c["value"] for c in longer if c["selected"]] == ["longer"]
+
+
+def test_last_off_chips_never_pre_tick_an_answer_about_another_saturday() -> None:
+    """An answer about last week's seam says nothing about this one (spec §6)."""
+    stale = LastOff(datetime.date(2026, 7, 11), None)
+    assert not any(c["selected"] for c in _last_off_chips(_CHIP_SEAM, stale, "en"))
+
+
+def test_week_range_names_the_first_month_only_when_it_differs() -> None:
+    assert _week_range(datetime.date(2026, 12, 6), "en") == "Sun 6 – Sat 12 Dec"
+    assert _week_range(datetime.date(2026, 11, 29), "en") == "Sun 29 Nov – Sat 5 Dec"
+    assert _week_range(datetime.date(2026, 12, 6), "af") == "Son 6 – Sat 12 Dec"
+
+
+def _unit(*names: str) -> ResolvedUnit:
+    """A roster unit with an RN team of ``names``, built without a database."""
+    members = [
+        store.StoredNurse(id=i, name=n, rank=Rank.RN, is_midwife=True, active=True)
+        for i, n in enumerate(names, start=1)
+    ]
+    return ResolvedUnit(
+        store.StoredDepartment(id=1, facility_id=1, name="Ward", members=members),
+        store.StoredFacility(
+            id=1, owner_id=OWNER, name="Clinic", kind=store.FACILITY_KIND_COMBINED
+        ),
+    )
+
+
+def test_last_off_from_form_reads_dates_and_longer_ago() -> None:
+    form = {
+        "last_off:A": "2026-07-15",
+        "last_off:B": "longer",
+        "last_off:C": "2026-07-12",  # the seam week's Sunday, its oldest chip
+        "last_off:D": "2026-07-18",  # the Saturday itself, or "New here"
+    }
+    assert _last_off_from_form(_unit("A", "B", "C", "D"), form, _CHIP_SEAM) == {
+        "A": LastOff(_CHIP_SEAM, datetime.date(2026, 7, 15)),
+        "B": LastOff(_CHIP_SEAM, None),
+        "C": LastOff(_CHIP_SEAM, datetime.date(2026, 7, 12)),
+        "D": LastOff(_CHIP_SEAM, _CHIP_SEAM),
+    }
+
+
+def test_last_off_from_form_drops_what_is_not_an_answer() -> None:
+    """Only the server's own seam week is an answer: a day after the Saturday
+    would read as "worked 0 days", a day before its week as a count the chips
+    never offered. Junk, a blank and an untouched card post nothing."""
+    form = {
+        "last_off:A": "2026-07-19",  # after the seam
+        "last_off:B": "2026-07-11",  # before the seam week
+        "last_off:C": "3",  # the retired streak value
+        "last_off:D": "",
+        "last_off:Gone": "2026-07-15",  # not on this team
+    }
+    assert _last_off_from_form(_unit("A", "B", "C", "D", "E"), form, _CHIP_SEAM) == {}
 
 
 # --- C2: facility settings ---------------------------------------------------
