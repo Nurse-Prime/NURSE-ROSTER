@@ -17,6 +17,9 @@ would each have sent more than today if migrated naively:
   connection's IP, the `session` cookie and `nurse_name` from the frame.
 - An enabled `LoggingIntegration` now also sends every INFO-and-above log line
   to Sentry as a "Sentry Log" — a new stream, separate from crash reports.
+- With tracing off, an incoming `sentry-trace` header marked "sampled" still
+  starts spans, so any caller could open a span stream. Spans never pass
+  `before_send`, and they are billed against a span quota.
 
 ## Decision
 
@@ -27,6 +30,8 @@ would each have sent more than today if migrated naively:
   `_SENTRY_HEADERS_KEPT`. `max_request_body_size="never"` stays.
 - `LoggingIntegration(event_level=None, level=None)`: no event from a log line,
   no Sentry Logs; breadcrumbs stay.
+- `ignore_spans=[re.compile(".*")]`: every span is dropped where it is created,
+  from Flask, httpx or any later integration, and tracing stays off.
 - `_scrub_event` stays unchanged as a second layer. Sentry's header allow-list
   matches by substring (`host` also admits `x-forwarded-host`) and keeps blocked
   names with a `[Filtered]` value; the scrubber's exact allow-list is what
@@ -39,7 +44,7 @@ Primus: keep Sentry current without sending anything new, and at no cost. Every
 category is spelled out rather than relying on Sentry's "roughly equivalent"
 migration config, so a reader can see what leaves the app, and the tests in
 `tests/test_observability.py` fail if a cookie, an IP, a body, a query string, a
-frame variable, a stray header or a Sentry Log ever goes out.
+frame variable, a stray header, a Sentry Log or a span ever goes out.
 
 ## Rejected alternatives
 

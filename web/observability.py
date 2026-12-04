@@ -8,6 +8,7 @@ per-request id and request log; and opt-in Sentry, inert without
 """
 
 import os
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING
@@ -90,6 +91,9 @@ def init_sentry(production: bool = False) -> bool:
         },
         # A form body can hold a nurse's name, a marked day-off grid, an email.
         max_request_body_size="never",
+        # No spans, ever: a caller's sampled ``sentry-trace`` header would
+        # otherwise start them, and they bypass _scrub_event and are billed.
+        ignore_spans=[re.compile(".*")],
         environment=(
             "production" if production else os.environ.get("ENV", "development")
         ),

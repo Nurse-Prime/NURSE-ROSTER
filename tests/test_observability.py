@@ -349,6 +349,45 @@ def test_log_lines_are_never_sent_as_sentry_logs(sentry_logs: list[object]) -> N
     assert sentry_logs == []
 
 
+def test_a_trace_header_from_outside_sends_no_spans(
+    sentry_events: list[dict[str, Any]],
+) -> None:
+    """Sentry 3 lets an incoming ``sentry-trace`` header that says "sampled"
+    switch on span sending even with tracing off. Spans bypass _scrub_event and
+    count against a billed quota, so any bot sending that header would open a
+    new, paid stream out of the app. Every envelope is recorded at the
+    transport, the only place spans can be seen."""
+    import sentry_sdk
+    from sentry_sdk.transport import Transport
+
+    item_types: list[str] = []
+
+    class _Recorder(Transport):
+        def capture_envelope(self, envelope: Any) -> None:
+            item_types.extend(item.type for item in envelope.items)
+
+    client = sentry_sdk.get_client()
+    client.transport = _Recorder(client.options)
+
+    response = (
+        _app()
+        .test_client()
+        .get(
+            "/healthz",
+            headers={
+                "sentry-trace": "771a43a4192642f0b136d5159a501700-1234567890abcdef-1",
+                "baggage": "sentry-trace_id=771a43a4192642f0b136d5159a501700,"
+                "sentry-sampled=true",
+            },
+        )
+    )
+    sentry_sdk.flush()
+
+    assert response.status_code == 200
+    assert "span" not in item_types
+    assert "transaction" not in item_types
+
+
 def test_no_route_takes_a_name(client: FlaskClient) -> None:
     """URLs carry ids, never names (decision 018), so a path is loggable as it
     is. The only free-text converters are the legacy name-keyed redirects, the
