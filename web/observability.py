@@ -62,14 +62,12 @@ def init_sentry(production: bool = False) -> bool:
         dsn=dsn,
         integrations=[
             FlaskIntegration(),
-            # ``event_level=None`` turns OFF the logging integration's default of
-            # promoting every ERROR record to a Sentry event. Left at its default
-            # it would raise an event for _log_traceback's ``logger.error`` while
-            # _capture_to_sentry raises another for the same exception — one bug,
-            # two alerts. Breadcrumbs stay on (``level`` keeps its INFO default),
-            # so an event still arrives carrying the request/solve/audit lines
-            # that preceded it.
-            LoggingIntegration(event_level=None),
+            # ``event_level=None``: an ERROR record never becomes its own event,
+            # or _log_traceback's ``logger.error`` and _capture_to_sentry would
+            # raise two alerts for one bug. ``level=None``: no record is sent as
+            # a Sentry Log either. Breadcrumbs stay on (INFO), so an event still
+            # carries the request/solve/audit lines that preceded it.
+            LoggingIntegration(event_level=None, level=None),
         ],
         # Every category set explicitly: the defaults collect more than we send
         # (§8). Header allow-listing here substring-matches and keeps the names,

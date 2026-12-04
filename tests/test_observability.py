@@ -320,6 +320,35 @@ def test_error_log_alone_raises_no_sentry_event(
     assert sentry_events == []
 
 
+@pytest.fixture
+def sentry_logs(sentry_events: list[dict[str, Any]]) -> list[object]:
+    """Log lines the shipped config would send as Sentry Logs, recorded offline.
+
+    Rides on ``sentry_events`` for the real client; ``before_send_log`` records
+    each log and returns ``None`` so nothing is ever transported.
+    """
+    import sentry_sdk
+
+    logs: list[object] = []
+
+    def _record(log: object, _hint: object) -> None:
+        logs.append(log)
+        return None
+
+    sentry_sdk.get_client().options["before_send_log"] = _record
+    return logs
+
+
+def test_log_lines_are_never_sent_as_sentry_logs(sentry_logs: list[object]) -> None:
+    """Sentry 3's logging integration ships every INFO line as a Sentry Log by
+    default — a new stream out of the app, with nothing to gain from it. Log
+    lines stay breadcrumbs on a crash report, never sent on their own."""
+    logging_config.logger.info("solve finished")
+    logging_config.logger.error("something failed")
+
+    assert sentry_logs == []
+
+
 def test_no_route_takes_a_name(client: FlaskClient) -> None:
     """URLs carry ids, never names (decision 018), so a path is loggable as it
     is. The only free-text converters are the legacy name-keyed redirects, the
