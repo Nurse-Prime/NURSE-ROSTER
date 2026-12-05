@@ -320,6 +320,74 @@ def test_error_log_alone_raises_no_sentry_event(
     assert sentry_events == []
 
 
+@pytest.fixture
+def sentry_logs(sentry_events: list[dict[str, Any]]) -> list[object]:
+    """Log lines the shipped config would send as Sentry Logs, recorded offline.
+
+    Rides on ``sentry_events`` for the real client; ``before_send_log`` records
+    each log and returns ``None`` so nothing is ever transported.
+    """
+    import sentry_sdk
+
+    logs: list[object] = []
+
+    def _record(log: object, _hint: object) -> None:
+        logs.append(log)
+        return None
+
+    sentry_sdk.get_client().options["before_send_log"] = _record
+    return logs
+
+
+def test_log_lines_are_never_sent_as_sentry_logs(sentry_logs: list[object]) -> None:
+    """Sentry 3's logging integration ships every INFO line as a Sentry Log by
+    default — a new stream out of the app, with nothing to gain from it. Log
+    lines stay breadcrumbs on a crash report, never sent on their own."""
+    logging_config.logger.info("solve finished")
+    logging_config.logger.error("something failed")
+
+    assert sentry_logs == []
+
+
+def test_a_trace_header_from_outside_sends_no_spans(
+    sentry_events: list[dict[str, Any]],
+) -> None:
+    """Sentry 3 lets an incoming ``sentry-trace`` header that says "sampled"
+    switch on span sending even with tracing off. Spans bypass _scrub_event and
+    count against a billed quota, so any bot sending that header would open a
+    new, paid stream out of the app. Every envelope is recorded at the
+    transport, the only place spans can be seen."""
+    import sentry_sdk
+    from sentry_sdk.transport import Transport
+
+    item_types: list[str] = []
+
+    class _Recorder(Transport):
+        def capture_envelope(self, envelope: Any) -> None:
+            item_types.extend(item.type for item in envelope.items)
+
+    client = sentry_sdk.get_client()
+    client.transport = _Recorder(client.options)
+
+    response = (
+        _app()
+        .test_client()
+        .get(
+            "/healthz",
+            headers={
+                "sentry-trace": "771a43a4192642f0b136d5159a501700-1234567890abcdef-1",
+                "baggage": "sentry-trace_id=771a43a4192642f0b136d5159a501700,"
+                "sentry-sampled=true",
+            },
+        )
+    )
+    sentry_sdk.flush()
+
+    assert response.status_code == 200
+    assert "span" not in item_types
+    assert "transaction" not in item_types
+
+
 def test_no_route_takes_a_name(client: FlaskClient) -> None:
     """URLs carry ids, never names (decision 018), so a path is loggable as it
     is. The only free-text converters are the legacy name-keyed redirects, the
@@ -343,10 +411,11 @@ def test_sentry_event_carries_no_query_body_referer_or_locals(
 ) -> None:
     """Nothing that can name a nurse reaches Sentry (§8, review 2026-09-30).
 
-    ``send_default_pii=False`` stops none of these: the query string (the
-    refusal page's go-back link carries ``?off=Name|date|leave:sick``), the form
-    body, the Referer (the previous page's full URL), an edge-added client-IP
-    header, and the crashing frame's local variables.
+    Sentry 3's ``data_collection`` defaults would send most of these: the query
+    string (the refusal page's go-back link carries ``?off=Name|date|leave:sick``),
+    the form body, the Referer (the previous page's full URL), cookies, the
+    client IP (from the connection or an edge-added header), a header that only
+    resembles an allowed one, and the crashing frame's local variables.
     """
     app = _app()
 
@@ -355,13 +424,17 @@ def test_sentry_event_carries_no_query_body_referer_or_locals(
         nurse_name = request.form["nurse_name"]  # a local the frame would carry
         raise RuntimeError(f"synthetic failure ({len(nurse_name)} chars)")
 
-    response = app.test_client().post(
+    test_client = app.test_client()
+    test_client.set_cookie("session", "Maria Nangolo")
+    response = test_client.post(
         "/boom-form?off=Maria%20Nangolo|2026-10-04|leave:sick",
         data={"nurse_name": "Maria Nangolo"},
         headers={
             "Referer": "https://off-on-duty.com/sheet?nurses=Maria%20Nangolo",
             "Cf-Connecting-Ip": "203.0.113.9",
+            "X-Forwarded-Host": "maria-nangolo.example",
         },
+        environ_base={"REMOTE_ADDR": "198.51.100.7"},
     )
 
     assert response.status_code == 500
@@ -377,6 +450,16 @@ def test_sentry_event_carries_no_query_body_referer_or_locals(
     assert "Maria" not in sent and "Nangolo" not in sent
     assert "leave:sick" not in sent
     assert "203.0.113.9" not in sent
+    assert "198.51.100.7" not in sent
+    assert "maria-nangolo" not in sent.lower()
+    assert not event.get("user", {}).get("ip_address")
+    assert {name.lower() for name in event["request"].get("headers", {})} <= {
+        "user-agent",
+        "content-type",
+        "content-length",
+        "host",
+    }
+    assert not event["request"].get("cookies")
 
 
 def test_gunicorn_writes_no_access_line_even_when_render_turns_it_on() -> None:
@@ -430,10 +513,26 @@ def test_sentry_records_the_release_and_keeps_pii_off(
         assert options["release"] == "abc123def456"
         # Bodies and headers carry the email, password, or session cookie that the
         # log formatter's allow-list is built to keep out (§8) — same rule here.
-        assert options["send_default_pii"] is False
-        # send_default_pii does not cover these two (review 2026-09-30).
+        # Every category is set explicitly: Sentry 3's defaults collect more.
+        collected = options["data_collection"]
+        assert collected["user_info"] is False
+        assert collected["cookies"]["mode"] == "off"
+        assert collected["url_query_params"]["mode"] == "off"
+        assert collected["http_bodies"] == []
+        assert collected["stack_frame_variables"] is False
+        assert collected["http_headers"]["request"]["mode"] == "allowlist"
+        assert sorted(collected["http_headers"]["request"]["terms"]) == [
+            "content-length",
+            "content-type",
+            "host",
+            "user-agent",
+        ]
+        assert collected["database_query_data"] is False
+        assert collected["queues"] is False
+        assert collected["graphql"] == {"document": False, "variables": False}
+        assert collected["gen_ai"] == {"inputs": False, "outputs": False}
+        assert collected["mcp"] == {"inputs": False, "outputs": False}
         assert options["max_request_body_size"] == "never"
-        assert options["include_local_variables"] is False
     finally:
         sentry_sdk.get_global_scope().set_client(None)
 

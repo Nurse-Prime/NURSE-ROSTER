@@ -8,6 +8,7 @@ per-request id and request log; and opt-in Sentry, inert without
 """
 
 import os
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING
@@ -62,23 +63,37 @@ def init_sentry(production: bool = False) -> bool:
         dsn=dsn,
         integrations=[
             FlaskIntegration(),
-            # ``event_level=None`` turns OFF the logging integration's default of
-            # promoting every ERROR record to a Sentry event. Left at its default
-            # it would raise an event for _log_traceback's ``logger.error`` while
-            # _capture_to_sentry raises another for the same exception — one bug,
-            # two alerts. Breadcrumbs stay on (``level`` keeps its INFO default),
-            # so an event still arrives carrying the request/solve/audit lines
-            # that preceded it.
-            LoggingIntegration(event_level=None),
+            # ``event_level=None``: an ERROR record never becomes its own event,
+            # or _log_traceback's ``logger.error`` and _capture_to_sentry would
+            # raise two alerts for one bug. ``level=None``: no record is sent as
+            # a Sentry Log either. Breadcrumbs stay on (INFO), so an event still
+            # carries the request/solve/audit lines that preceded it.
+            LoggingIntegration(event_level=None, level=None),
         ],
-        # Keeps cookies, the client IP and the auth headers off events. It does
-        # NOT keep off form bodies, frame locals, the query string or Referer —
-        # the two options below and _scrub_event handle those (§8).
-        send_default_pii=False,
+        # Every category set explicitly: the defaults collect more than we send
+        # (§8). Header allow-listing here substring-matches and keeps the names,
+        # so _scrub_event's exact allow-list still decides what leaves.
+        # see docs/decisions/038-*.md
+        data_collection={
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "url_query_params": {"mode": "off"},
+            "http_headers": {
+                "request": {"mode": "allowlist", "terms": sorted(_SENTRY_HEADERS_KEPT)}
+            },
+            "http_bodies": [],
+            "stack_frame_variables": False,
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+        },
         # A form body can hold a nurse's name, a marked day-off grid, an email.
         max_request_body_size="never",
-        # Every frame's locals would otherwise ride along — nurse_name included.
-        include_local_variables=False,
+        # No spans, ever: a caller's sampled ``sentry-trace`` header would
+        # otherwise start them, and they bypass _scrub_event and are billed.
+        ignore_spans=[re.compile(".*")],
         environment=(
             "production" if production else os.environ.get("ENV", "development")
         ),

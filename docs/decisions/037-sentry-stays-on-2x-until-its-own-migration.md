@@ -2,6 +2,7 @@
 
 - **Date:** 2026-12-04
 - **Owner:** Primus (chose between two options Claude presented)
+- **Superseded by 038** (2026-12-04).
 
 ## Context
 
