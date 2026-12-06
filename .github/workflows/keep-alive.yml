@@ -1,0 +1,30 @@
+# Keeps the production database awake (decision 036).
+#
+# Supabase pauses a free-plan project after about a week without user database
+# activity, and a paused project breaks sign-in and makes every Render deploy
+# fail at boot (runbook, Common breakages). Twice a day this opens /healthz/db,
+# which does one real database read through the live app. A failed run means
+# the database is unreachable, and GitHub's failed-run email is the alert.
+
+name: Database keep-alive
+
+on:
+  schedule:
+    # 05:17 and 17:17 UTC. Off the hour, because GitHub delays or drops
+    # scheduled runs at busy times; two a day leave room for a missed one.
+    - cron: "17 5,17 * * *"
+  workflow_dispatch: # run it by hand from the Actions tab
+
+permissions: {}
+
+jobs:
+  ping:
+    name: Touch the production database
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: GET /healthz/db
+        run: >-
+          curl --fail --silent --show-error
+          --max-time 60 --retry 2 --retry-delay 30 --retry-all-errors
+          https://off-on-duty.com/healthz/db

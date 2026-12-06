@@ -49,6 +49,21 @@ def get_connection() -> store.Connection:
     return scoped
 
 
+def ping_database() -> None:
+    """One round trip on a pooled connection that is never scoped (decision 036).
+
+    For the public keep-alive probe, which has no owner, so it does not go
+    through :func:`get_connection`; that refusal stands for every page that
+    reads data. Unscoped, the connection can see no one's rows. Raises
+    ``psycopg.Error`` when the database cannot be reached.
+    """
+    pool = _pool(current_app)
+    if pool.closed:
+        pool.open(wait=True)
+    with pool.connection() as conn:
+        store.ping(conn)
+
+
 def close_connection(_exc: BaseException | None = None) -> None:
     """Unscope the request's connection and return it to the pool at teardown.
 

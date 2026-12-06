@@ -294,6 +294,7 @@ is raised to 120s.
 |---|---|---|
 | GET | `/` | Landing page when logged out; your facilities when logged in |
 | GET | `/healthz` | Readiness probe — returns `{"status": "ok"}` |
+| GET | `/healthz/db` | Keep-alive probe — one real database read; `{"status": "ok"}`, or 503 `{"status": "unavailable"}` (decision 036) |
 | GET/POST | `/login` | Email + password sign-in (checked at Supabase) |
 | GET/POST | `/signup` | Create an account |
 | GET | `/login/google` | Start Google OAuth (PKCE) |

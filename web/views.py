@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+import psycopg
 from flask import (
     Blueprint,
     Response,
@@ -53,9 +54,15 @@ from engine import (
     team_summary,
 )
 from web import assets, auth, directory, i18n
-from web.db import get_connection
+from web.db import get_connection, ping_database
 from web.display import NurseRow, group_by_rank, order_by_rank, roster_rows
-from web.logging_config import log_audit, log_infeasible, log_solve, log_solve_timeout
+from web.logging_config import (
+    log_audit,
+    log_db_unreachable,
+    log_infeasible,
+    log_solve,
+    log_solve_timeout,
+)
 
 bp = Blueprint("pages", __name__)
 
@@ -176,6 +183,22 @@ def home() -> str:
 @bp.route("/healthz")
 def healthz() -> tuple[dict[str, str], int]:
     """Public health endpoint for deployment probes and uptime monitoring."""
+    return {"status": "ok"}, 200
+
+
+@bp.route("/healthz/db")
+def healthz_db() -> tuple[dict[str, str], int]:
+    """Public keep-alive probe: one real database round trip (decision 036).
+
+    Opened twice a day by ``.github/workflows/keep-alive.yml`` so the free-plan
+    database never looks idle, and failed loudly there when it is unreachable.
+    Says only ok or unavailable; the reason goes to the log.
+    """
+    try:
+        ping_database()
+    except psycopg.Error as exc:
+        log_db_unreachable(error_type=type(exc).__name__)
+        return {"status": "unavailable"}, 503
     return {"status": "ok"}, 200
 
 

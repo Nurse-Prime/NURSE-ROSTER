@@ -304,6 +304,17 @@ def clear_scope(conn: Connection) -> None:
     conn.execute("RESET ALL")
 
 
+def ping(conn: Connection) -> None:
+    """One real read of a user table, for the keep-alive probe (decision 036).
+
+    The free plan pauses a database that sees too few user queries, so the
+    probe reads a real table rather than ``SELECT 1``. Run unscoped,
+    ``auth.uid()`` is null and Row-Level Security shows it no rows; it returns
+    nothing either way. Raises ``psycopg.Error`` if the database is unreachable.
+    """
+    conn.execute("SELECT 1 FROM facility LIMIT 1").fetchall()
+
+
 def open_pool(dsn: str, *, min_size: int = 1, max_size: int = 4) -> Pool:
     """Build the connection pool a long-running process draws on (decision 024).
 
