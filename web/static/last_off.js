@@ -57,14 +57,40 @@
       });
     }
 
-    // click, not change: re-tapping the ticked chip fires no change, and in
-    // change mode every card starts ticked. Save takes focus only when the tap
-    // did not move her to another card.
-    stack.addEventListener("click", function (event) {
-      if (!event.target.matches('input[type="radio"]')) return;
+    // Save takes focus only when the answer did not move her to another card.
+    function answer() {
       var moved = stepping && at < cards.length - 1;
       if (moved) step(1);
       showSave(!moved);
+    }
+
+    // Arrow keys move the tick inside a radio group and fire click as they go;
+    // those clicks browse, they do not answer. Space or Enter answers: Space on
+    // a ticked radio fires no click, and Enter would submit the whole form.
+    var arrowing = false;
+    stack.addEventListener("keydown", function (event) {
+      var onRadio = event.target.matches('input[type="radio"]');
+      if (onRadio && (event.key === " " || event.key === "Enter")) {
+        event.preventDefault();
+        event.target.checked = true;
+        answer();
+        return;
+      }
+      arrowing = /^Arrow/.test(event.key);
+    });
+    stack.addEventListener("keyup", function () {
+      arrowing = false;
+    });
+
+    // click, not change: re-tapping the ticked chip fires no change, and in
+    // change mode every card starts ticked.
+    stack.addEventListener("click", function (event) {
+      if (!event.target.matches('input[type="radio"]')) return;
+      if (arrowing) {
+        showSave(false);
+        return;
+      }
+      answer();
     });
 
     show(false);
