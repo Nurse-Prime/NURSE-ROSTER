@@ -12,6 +12,7 @@ import uuid
 import pytest
 
 from app import cli, service, store
+from app.last_off import LastOff
 from engine.model import (
     DayOffRequest,
     InfeasibleResult,
@@ -1192,3 +1193,72 @@ def test_generation_and_the_view_read_the_same_history(
     department = store.load_department(conn, department_id)
     assert seen["ri"].history == service.week_history_for(conn, department, _week(1))
     assert seen["ri"].history.carry_over == streaks
+
+
+_PLAN_WEEK = datetime.date(2026, 12, 6)  # a Sunday; its seam is Sat 5 Dec
+
+
+def test_entered_streak_is_derived_for_the_planned_week(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """Last off Wed 2 Dec, asked as of Sat 5 Dec: three days worked into the week."""
+    answer = LastOff(datetime.date(2026, 12, 5), datetime.date(2026, 12, 2))
+    store.set_last_off(conn, solo_facility, {"A": answer})
+
+    assert service.entered_streaks(conn, solo_facility, _PLAN_WEEK)["A"] == 3
+
+
+def test_time_moves_on_and_the_count_only_rises(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """The same answer read a week later gives the cap, never less (spec §8)."""
+    answer = LastOff(datetime.date(2026, 12, 5), datetime.date(2026, 12, 2))
+    store.set_last_off(conn, solo_facility, {"A": answer})
+
+    later = service.entered_streaks(conn, solo_facility, datetime.date(2026, 12, 13))
+
+    assert later["A"] == 6
+
+
+def test_a_legacy_streak_still_reaches_the_engine(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """An old row with only the stored number keeps feeding that number."""
+    store.set_carry_over_streaks(conn, solo_facility, {"A": 4})
+
+    assert service.entered_streaks(conn, solo_facility, _PLAN_WEEK) == {"A": 4}
+
+
+def test_a_ward_planned_ahead_derives_from_its_own_seam(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """An answer about a Saturday months ahead still reads by the formula."""
+    answer = LastOff(datetime.date(2027, 3, 6), datetime.date(2027, 3, 4))
+    store.set_last_off(conn, solo_facility, {"A": answer})
+
+    streaks = service.entered_streaks(conn, solo_facility, datetime.date(2027, 3, 7))
+
+    assert streaks["A"] == 2
+
+
+def test_view_time_history_matches_generation(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """Generation and the view-time loader read one derivation, so they agree."""
+    answer = LastOff(datetime.date(2026, 12, 5), datetime.date(2026, 12, 2))
+    store.set_last_off(conn, solo_facility, {"A": answer})
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1})
+
+    # A week after the answer's seam: the legacy column still holds 3, the
+    # derivation says 6, so only the new path passes.
+    week = _PLAN_WEEK + datetime.timedelta(days=7)
+
+    service.generate_week(conn, solo_facility, week, solve=fake_solve)
+    department = store.load_department(conn, solo_facility)
+
+    assert seen["ri"].history.carry_over == {"A": 6}
+    assert service.week_history_for(conn, department, week).carry_over == {"A": 6}

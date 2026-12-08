@@ -1,13 +1,15 @@
 """Pages for the web interface.
 
 The register (the sheet) is the interface (decision 005): one screen per roster
-unit that enters the team, asks the carry-over question, takes the week's marks,
-and calls :func:`app.service.generate_week` to fill itself in place. Around it sit
-the team page and its editor, the saved-weeks list, settings, and the facility and
-department forms, all wrapping the existing :mod:`app.store` functions. Each
-handler is thin — load/act via :mod:`app`, hand the data to a template; no SQL and no
-scheduling logic live here, exactly as in :mod:`app.cli`. An unknown facility or a
-bad date becomes a clean 404 — never a stack trace.
+unit that enters the team, takes the week's marks, and calls
+:func:`app.service.generate_week` to fill itself in place. The carry-over
+question ("When was she last off?") has a page of its own that the register
+sends her to first (spec §5). Around them sit the team page and its editor, the
+saved-weeks list, settings, and the facility and department forms, all wrapping
+the existing :mod:`app.store` functions. Each handler is thin — load/act via
+:mod:`app`, hand the data to a template; no SQL and no scheduling logic live
+here, exactly as in :mod:`app.cli`. An unknown facility or a bad date becomes a
+clean 404 — never a stack trace.
 """
 
 import datetime
@@ -36,6 +38,7 @@ from flask import (
 from flask.typing import ResponseReturnValue
 
 from app import service, store
+from app.last_off import LastOff, is_current, seam_before
 from engine import (
     STATUTORY_LIMITS,
     DayOffRequest,
@@ -505,26 +508,86 @@ def sheet(department_id: int) -> ResponseReturnValue:
         # the team.
         return redirect(_unit_url("pages.sheet", fac))
 
-    return render_template("sheet.html", **_sheet_context(fac))
+    context = _sheet_context(fac)
+    # Compulsory (spec §5.1): the week being planned waits for every asked
+    # nurse's answer. Only state "team" ever has anyone asked.
+    if context["asked"]:
+        return redirect(_unit_url("pages.last_off", fac))
+    return render_template("sheet.html", **context)
+
+
+@bp.route("/d/<int:department_id>/last-off", methods=["GET", "POST"])
+def last_off(department_id: int) -> ResponseReturnValue:
+    """The "When was she last off?" question, on a page of its own (spec §5.2).
+
+    The register sends her here while anyone is asked, and this page sends her
+    back once nobody is; both decide through :func:`_asked_nurses` on the same
+    seam, so they can never disagree and loop. ``?change=1`` reopens every
+    nurse the tool has never rostered, current answers pre-ticked (spec §5.3).
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(department_id)
+    seam = _planned_seam(conn, fac.id)
+    answers = store.load_last_off(conn, fac.id)
+    rostered = store.names_ever_rostered(conn, fac.id)
+    if request.method == "POST":
+        return _save_last_off(fac, seam, answers, rostered)
+
+    change = request.args.get("change") == "1"
+    shown = (
+        [n for n in fac.nurses if n.name not in rostered]
+        if change
+        else _asked_nurses(fac, answers, rostered, seam)
+    )
+    if not shown:
+        return redirect(_unit_url("pages.sheet", fac))
+    return render_template(
+        "last_off.html",
+        facility=fac,
+        seam=seam,
+        change=change,
+        up_to=i18n.translate("last_off.up_to", g.lang).format(date=_day_month(seam)),
+        before_first_roster=not change and not store.list_roster_weeks(conn, fac.id),
+        cards=[
+            {"nurse": n, "chips": _last_off_chips(seam, answers.get(n.name), g.lang)}
+            for n in shown
+        ],
+    )
+
+
+def _save_last_off(
+    fac: ResolvedUnit,
+    seam: datetime.date,
+    answers: dict[str, LastOff],
+    rostered: set[str],
+) -> ResponseReturnValue:
+    """Store the posted answers, then go where the answers now point.
+
+    A nurse a stored week holds is dropped rather than trusted: her streak is
+    derived from that week, and a hand answer must never overwrite it
+    (decision 008). A partial post stores what it carries and comes back for
+    the rest — fewer cards each visit, so never a loop (spec §5.2).
+    """
+    posted = _last_off_from_form(fac, request.form, seam)
+    kept = {name: a for name, a in posted.items() if name not in rostered}
+    store.set_last_off(get_connection(), fac.id, kept)
+    if request.form.get("change") == "1":
+        return redirect(_unit_url("pages.sheet", fac))
+    if _asked_nurses(fac, {**answers, **kept}, rostered, seam):
+        return redirect(_unit_url("pages.last_off", fac))
+    flash(i18n.translate("flash.last_off_saved", g.lang), "success")
+    return redirect(_unit_url("pages.sheet", fac))
 
 
 @bp.route("/d/<int:department_id>/sheet/carry-over", methods=["POST"])
 def sheet_carry_over(department_id: int) -> ResponseReturnValue:
-    """Store the tapped last-off answers from the card stack (spec §10, H7).
+    """The retired card-stack POST: writes nothing, lands on the last-off page.
 
-    Answerable for any nurse the tool has never rostered (decision 008). A
-    nurse who appears in a stored week is filtered out rather than trusted:
-    her streak is derived from that week, and a hand answer must never
-    overwrite it.
+    A tab open from before the question moved posts a bare streak, which
+    names no Saturday; the page it lands on asks again (spec §6).
     """
-    conn = get_connection()
     fac = _resolve_department_or_404(department_id)
-    rostered = store.names_ever_rostered(conn, fac.id)
-    posted = _streaks_from_last_off_form(fac, request.form)
-    store.set_carry_over_streaks(
-        conn, fac.id, {n: s for n, s in posted.items() if n not in rostered}
-    )
-    return redirect(_unit_url("pages.sheet", fac))
+    return redirect(_unit_url("pages.last_off", fac))
 
 
 @bp.route("/d/<int:department_id>/sheet/generate", methods=["POST"])
@@ -753,25 +816,25 @@ def _sheet_context(
     else:
         state = "roster" if stored is not None else "team"
 
-    # The carry-over question is asked of any nurse the tool has never rostered
-    # (decision 008). An unanswered nurse stores 0 and load_carry_over_streaks
-    # never omits a name, so "answered" is truthiness, the same convention
-    # app/service.py applies when it reads this for the engine.
     rows = (
         roster_rows(stored.grid, stored.weekly_hours, _team_in(fac, stored))
         if stored is not None
         else []
     )
 
-    answered = store.load_carry_over_streaks(conn, fac.id) if fac.nurses else {}
-    rostered = store.names_ever_rostered(conn, fac.id) if fac.nurses else set()
-    unanswered = _nurses_without_history(fac, answered, rostered)
-    # Reopened on request: the answers stay changeable for every nurse the tool
-    # has never rostered — the same set the carry-over POST accepts (decision 008).
-    never_rostered = [n for n in fac.nurses if n.name not in rostered]
-    reopen = request.args.get("answers") == "1" and bool(never_rostered)
-    asked = never_rostered if reopen else unanswered
-    seam = _seam_saturday(datetime.date.today())
+    # The last-off question belongs to the week being planned only: a stored
+    # week was planned already, and an empty ward has nobody to ask.
+    never_rostered: list[Nurse] = []
+    asked: list[Nurse] = []
+    if state == "team":
+        rostered = store.names_ever_rostered(conn, fac.id)
+        never_rostered = [n for n in fac.nurses if n.name not in rostered]
+        asked = _asked_nurses(
+            fac,
+            store.load_last_off(conn, fac.id),
+            rostered,
+            _planned_seam(conn, fac.id),
+        )
     stored_weeks = set(store.list_roster_weeks(conn, fac.id))
     previous = week - datetime.timedelta(days=7)
 
@@ -788,18 +851,23 @@ def _sheet_context(
         "floor": STATUTORY_LIMITS.coverage_floor,
         "bar_message": _bar_message(fac, state, week),
         "more_needed": state == "team" and _more_nurses_needed(fac) > 0,
-        "show_carry": bool(asked),
-        "change_answers": state == "team" and bool(never_rostered) and not asked,
-        # Names only nurses with no derived history: anyone the tool has already
-        # rostered is not "assumed" anything — her streak is a fact it produced.
-        "carry_warning": _assumed_fresh_warning(unanswered),
-        "carry_cards_list": [
-            {
-                "nurse": n,
-                "chips": _last_off_chips(seam, answered.get(n.name) or None, g.lang),
-            }
-            for n in asked
-        ],
+        # The steps of a first setup are labelled until a week is stored
+        # (spec §5.4); the planning heading names the week the grid is for.
+        "before_first_roster": not stored_weeks,
+        "planning_heading": (
+            i18n.translate("sheet.planning_heading", g.lang).format(
+                range=_week_range(week, g.lang)
+            )
+            if state == "team"
+            else None
+        ),
+        # The answers stay changeable for every nurse the tool has never
+        # rostered — the same set the last-off POST accepts (decision 008).
+        "change_answers": bool(never_rostered),
+        # Only reached when the redirect was bypassed (a POST re-render, a
+        # stale tab): the safety net names whoever is still asked (spec §6).
+        "asked": asked,
+        "carry_warning": _assumed_fresh_warning(asked),
         # Weeks are planned strictly forward (decision 013): a made week leads
         # on to the next, which is either made too or the one to plan.
         "prev_week": previous if previous in stored_weeks else None,
@@ -899,31 +967,35 @@ def _more_nurses_needed(fac: ResolvedUnit) -> int:
     return max(0, 2 * STATUTORY_LIMITS.coverage_floor - len(floor_nurses))
 
 
-def _nurses_without_history(
-    fac: ResolvedUnit, answered: dict[str, int], rostered: set[str]
+def _asked_nurses(
+    fac: ResolvedUnit,
+    answers: dict[str, LastOff],
+    rostered: set[str],
+    seam: datetime.date,
 ) -> list[Nurse]:
-    """Nurses with neither a stored streak nor an appearance in any stored week.
+    """The nurses "When was she last off?" must still be asked (spec §6).
 
-    The only nurses the carry-over question can still say anything about: a
-    rostered nurse's streak comes from the grid the tool itself produced
-    (decision 008).
+    Never rostered — a rostered nurse's streak comes from the grid the tool
+    itself produced (decision 008) — and with no answer about this ``seam``.
+    The one definition both redirects use, so they can never disagree.
     """
     return [
-        n for n in fac.nurses if not answered.get(n.name) and n.name not in rostered
+        n
+        for n in fac.nurses
+        if n.name not in rostered and not is_current(answers.get(n.name), seam)
     ]
 
 
-def _assumed_fresh_warning(without_history: list[Nurse]) -> str | None:
-    """Name every nurse whose last-off went unanswered (decision 008).
+def _assumed_fresh_warning(asked: list[Nurse]) -> str | None:
+    """Name every nurse whose last-off is still unanswered (decision 008).
 
-    An unanswered nurse is stored as streak 0, the most permissive assumption,
+    An unanswered nurse reads as streak 0, the most permissive assumption,
     which left silent re-opens the over-6-day run H7 exists to prevent.
-    Skipping stays allowed; surfaced where she signs, it can still be caught.
     """
-    if not without_history:
+    if not asked:
         return None
     return i18n.translate("warn.assumed_fresh", g.lang).format(
-        names=", ".join(n.name for n in without_history)
+        names=", ".join(n.name for n in asked)
     )
 
 
@@ -1776,41 +1848,31 @@ def department_delete(department_id: int) -> ResponseReturnValue:
     return redirect(url_for("pages.facility", facility_id=fac.parent.id))
 
 
-# The legal ceiling on consecutive worked days (spec H7): a nurse can carry a
-# streak of 0–6 into week one.
-_MAX_CARRY_STREAK = 6
+# The "Longer ago" chip's form value: off before the seam week, so at or past
+# the H7 cap.
+_LONGER_AGO = "longer"
 
 
-def _parse_carry_streak(value: str | None) -> int:
-    """A carry-over streak (consecutive worked days) from a form value, clamped 0–6.
+def _last_off_from_form(
+    fac: ResolvedUnit, form: Mapping[str, str], seam: datetime.date
+) -> dict[str, LastOff]:
+    """Each answered nurse's last-off, about the server's own ``seam``.
 
-    Blank or non-numeric → 0 (a nurse currently on days off). Anything above the
-    legal maximum of 6 is clamped to 6 — you cannot lawfully be past it. This is
-    the single place the 0–6 bound is enforced (the store trusts its caller; the
-    law itself lives in the engine), so every carry-over answer goes through it.
+    Only the days the chips offer are answers: a day after the Saturday would
+    read as "worked 0 days", so with the database's range check this is what
+    keeps a stored day from ever passing its seam. Anything else — a stale
+    tab's older date, junk, an untouched card — is dropped, and she is asked
+    again. Names not on the team have no field and are never read.
     """
-    try:
-        streak = int(value or 0)
-    except ValueError:
-        return 0
-    return max(0, min(streak, _MAX_CARRY_STREAK))
-
-
-def _streaks_from_last_off_form(
-    facility: ResolvedUnit, form: Mapping[str, str]
-) -> dict[str, int]:
-    """Each answered nurse's derived streak from the last-off radios.
-
-    The radio value is the streak (days before the seam Saturday), clamped by
-    :func:`_parse_carry_streak`. Only answered nurses appear: an untouched
-    group posts nothing, which is the "unanswered" state the sheet warns
-    about. Names not on the team have no field and are never read.
-    """
-    return {
-        nurse.name: _parse_carry_streak(form[f"last_off:{nurse.name}"])
-        for nurse in facility.nurses
-        if f"last_off:{nurse.name}" in form
-    }
+    offered = {day.isoformat(): day for day in _last_off_days(seam)}
+    answers: dict[str, LastOff] = {}
+    for nurse in fac.nurses:
+        value = form.get(f"last_off:{nurse.name}", "")
+        if value == _LONGER_AGO:
+            answers[nurse.name] = LastOff(seam, None)
+        elif value in offered:
+            answers[nurse.name] = LastOff(seam, offered[value])
+    return answers
 
 
 def _parse_rank(value: str) -> Rank | None:
@@ -1834,7 +1896,12 @@ def _default_week(conn: store.Connection, facility_id: int) -> datetime.date:
     weeks = store.list_roster_weeks(conn, facility_id)
     if weeks:
         return weeks[0] + datetime.timedelta(days=7)
-    return _upcoming_sunday(datetime.date.today())
+    return _upcoming_sunday(_today())
+
+
+def _today() -> datetime.date:
+    """Today, from the one place the pages read the clock (tests pin it)."""
+    return datetime.date.today()
 
 
 def _upcoming_sunday(day: datetime.date) -> datetime.date:
@@ -1842,45 +1909,71 @@ def _upcoming_sunday(day: datetime.date) -> datetime.date:
     return day + datetime.timedelta(days=(6 - day.weekday()) % 7)
 
 
-def _seam_saturday(today: datetime.date) -> datetime.date:
-    """The Saturday before the upcoming Sunday — the week-one seam (spec §10).
+def _planned_seam(conn: store.Connection, facility_id: int) -> datetime.date:
+    """The Saturday before the week being planned: what the question is about.
 
-    "When was she last off?" is answered relative to the week the first roster
-    joins onto. On a Sunday the seam is yesterday (the generated week starts
-    today); any other day it is the Saturday closing the current week.
+    The chips are dated from it, not from today, so the question and the
+    roster always refer to the same seam (spec §6).
     """
-    return _upcoming_sunday(today) - datetime.timedelta(days=1)
+    return seam_before(_default_week(conn, facility_id))
+
+
+def _last_off_days(seam: datetime.date) -> list[datetime.date]:
+    """The days a last-off chip can name, oldest first, ending on the seam.
+
+    The cap's worth of days before the Saturday: any earlier day counts the
+    cap too, which "Longer ago" already says.
+    """
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    return [seam - datetime.timedelta(days=back) for back in range(cap, -1, -1)]
 
 
 def _last_off_chips(
-    seam: datetime.date, selected: int | None, lang: str
+    seam: datetime.date, current: LastOff | None, lang: str
 ) -> list[dict[str, object]]:
     """Chip descriptors for the last-off picker, oldest first (design §2/§4).
 
-    Chronological left → right toward the new week: "longer ago" (value 7 —
-    :func:`_parse_carry_streak` clamps it to the legal 6, so no new parse
-    logic exists), then Sun … Sat of the seam week. A chip's value IS the
-    derived streak: days between that day off and the seam Saturday.
+    Chronological left → right toward the new week: "Longer ago", then
+    Sun … Sat of the seam week. A chip's value is what it posts. Her answer
+    is pre-ticked only when it is about this seam — an older one says nothing
+    about the run up to this Saturday.
     """
+    known = current if is_current(current, seam) else None
     chips: list[dict[str, object]] = [
         {
-            "value": 7,
+            "value": _LONGER_AGO,
             "day": i18n.translate("carry.longer_ago", lang),
             "date": "",
-            "selected": False,  # stored streaks are 0-6; 7 never round-trips
+            "selected": known is not None and known.day is None,
         }
     ]
-    day_names = i18n.day_names(lang)  # Sun-first, matching seam-6 … seam
-    for i in range(7):
+    for day in _last_off_days(seam):
         chips.append(
             {
-                "value": 6 - i,
-                "day": day_names[i],
-                "date": (seam - datetime.timedelta(days=6 - i)).strftime("%d %b"),
-                "selected": selected == 6 - i,
+                "value": day.isoformat(),
+                "day": _day_name(day, lang),
+                "date": day.strftime("%d %b"),
+                "selected": known is not None and known.day == day,
             }
         )
     return chips
+
+
+def _day_name(day: datetime.date, lang: str) -> str:
+    """The short day name in the reader's language (``weekday()`` is Mon=0)."""
+    return i18n.day_names(lang)[(day.weekday() + 1) % 7]
+
+
+def _day_month(day: datetime.date) -> str:
+    """A day as "5 Dec", in the app's English month abbreviations (i18n.format_day)."""
+    return f"{day.day} {day.strftime('%b')}"
+
+
+def _week_range(week: datetime.date, lang: str) -> str:
+    """The week as "Sun 6 – Sat 12 Dec", naming the first month only if it differs."""
+    end = week + datetime.timedelta(days=6)
+    start = _day_month(week) if week.month != end.month else str(week.day)
+    return f"{_day_name(week, lang)} {start} – {_day_name(end, lang)} {_day_month(end)}"
 
 
 def _parse_off_entries(

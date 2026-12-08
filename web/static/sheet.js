@@ -1,57 +1,9 @@
 // Progressive enhancement for the sheet (design 2026-08-20 §7). With JS off the
-// cards render stacked and one Save posts them all, and the name lines are a
-// plain form — nothing in this file is load-bearing.
+// name lines are a plain form — nothing in this file is load-bearing.
 (function () {
   "use strict";
 
   var I18N = window.SHEET_I18N || {};
-
-  // --- the carry-over card stack: one nurse at a time ----------------------
-  // Answering moves to the next nurse; the last answer waits for Done, so a
-  // mis-tap on the final card can still be corrected with Back.
-  document.querySelectorAll(".carry-stack").forEach(function (stack) {
-    var cards = Array.prototype.slice.call(stack.querySelectorAll(".carry-card"));
-    if (cards.length < 2) return;
-    var at = 0;
-    var done = stack.querySelector('button[type="submit"]');
-
-    function show(focus) {
-      cards.forEach(function (card, i) {
-        card.hidden = i !== at;
-      });
-      if (focus) {
-        var who = cards[at].querySelector(".carry-who");
-        if (who) who.focus();
-      }
-    }
-
-    function step(by) {
-      var next = at + by;
-      if (next < 0) return;
-      if (next >= cards.length) {
-        if (done) done.focus();
-        return;
-      }
-      at = next;
-      show(true);
-    }
-
-    stack.querySelectorAll("[data-skip], [data-back]").forEach(function (btn) {
-      btn.hidden = false; // dead without JS, so they stay hidden until now
-    });
-    if (cards[0].querySelector("[data-back]")) cards[0].querySelector("[data-back]").hidden = true;
-    stack.addEventListener("change", function (event) {
-      if (!event.target.matches('input[type="radio"]')) return;
-      step(1);
-    });
-    stack.addEventListener("click", function (event) {
-      // Skipping is a real answer here: it leaves her radio group untouched,
-      // so nothing is posted for her and she lands in the warnings instead.
-      if (event.target.closest("[data-skip]")) step(1);
-      if (event.target.closest("[data-back]")) step(-1);
-    });
-    show(false);
-  });
 
   // --- name entry: filling a line reveals the next one ----------------------
   // The server renders a fixed number of lines; this only hides the spare ones

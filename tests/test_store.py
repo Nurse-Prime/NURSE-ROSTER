@@ -23,6 +23,7 @@ import pytest
 from psycopg.conninfo import make_conninfo
 
 from app import store
+from app.last_off import LastOff
 from engine.config import STATUTORY_LIMITS
 from engine.model import Nurse, Rank, RosterInput, RosterOutput, ShiftState
 from tests.conftest import (
@@ -230,6 +231,68 @@ def test_carry_over_streaks_unknown_department_raises(conn: store.Connection) ->
         store.load_carry_over_streaks(conn, 999)
     with pytest.raises(KeyError):
         store.set_carry_over_streaks(conn, 999, {"X": 1})
+
+
+# ---------------------------------------------------------------------------
+# Last-off answers (spec §6)
+# ---------------------------------------------------------------------------
+
+_SEAM = datetime.date(2026, 12, 5)  # a Saturday
+
+
+def test_last_off_is_empty_until_answered(conn: store.Connection) -> None:
+    did = _save_unit(conn)
+    assert store.load_last_off(conn, did) == {}
+
+
+def test_last_off_round_trips_each_answer_kind(conn: store.Connection) -> None:
+    did = _save_unit(conn)
+    answers = {
+        "A.M. Uukongo": LastOff(_SEAM, datetime.date(2026, 12, 2)),
+        "J.P. Fillipus": LastOff(_SEAM, _SEAM),
+        "C.C. Saul": LastOff(_SEAM, None),
+    }
+    store.set_last_off(conn, did, {**answers, "Nobody": LastOff(_SEAM, None)})
+    assert store.load_last_off(conn, did) == answers
+
+
+def test_set_last_off_also_writes_the_derived_streak(conn: store.Connection) -> None:
+    did = _save_unit(conn)
+    store.set_last_off(
+        conn,
+        did,
+        {
+            "A.M. Uukongo": LastOff(_SEAM, datetime.date(2026, 12, 2)),
+            "C.C. Saul": LastOff(_SEAM, None),
+        },
+    )
+    streaks = store.load_carry_over_streaks(conn, did)
+    assert streaks["A.M. Uukongo"] == 3
+    assert streaks["C.C. Saul"] == 6
+
+
+def test_last_off_unknown_department_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.load_last_off(conn, 999)
+    with pytest.raises(KeyError):
+        store.set_last_off(conn, 999, {"X": LastOff(_SEAM, None)})
+
+
+def test_last_off_out_of_range_is_refused_by_the_database(
+    conn: store.Connection,
+) -> None:
+    did = _save_unit(conn)
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "UPDATE nurse SET last_off_as_of = %s, last_off = %s "
+            "WHERE department_id = %s AND name = %s",
+            (
+                _SEAM,
+                _SEAM + datetime.timedelta(days=1),
+                did,
+                "A.M. Uukongo",
+            ),
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -669,6 +732,11 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
     assert export["format"] == store.EXPORT_FORMAT
     assert all(n["active"] is True for n in department["nurses"])
+    assert store.EXPORT_FORMAT == 3
+    assert all(
+        n["last_off_as_of"] is None and n["last_off"] is None
+        for n in department["nurses"]
+    )
     # It must be plain JSON — no custom encoder needed (dates/enums are strings).
     json.dumps(export)
 

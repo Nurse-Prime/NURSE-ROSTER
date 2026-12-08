@@ -2,14 +2,15 @@
    every card renders stacked and one Save posts them all — the fields are the
    same either way, so nothing here is load-bearing (design §7).
 
-   A chip's value IS the stored streak: days between that day off and the seam
-   Saturday. Sat → 0, Wed → 3, Sun → 6, "Longer ago" posts 7 and
-   _parse_carry_streak clamps it to the legal 6. An untouched card posts
-   nothing, which is the "unanswered" state. A chip already stored for her is
-   pre-ticked when the answers are reopened for a change. #}
-{% macro carry_cards(cards, action, csrf) %}
+   A chip posts the day it names (ISO), or "longer" for "Longer ago"; the view
+   reads only the days of this seam's week (spec §6). "New here, or on leave"
+   is an answer, not a skip: it posts the Saturday itself, which counts 0 the
+   same as the Saturday chip. An untouched card posts nothing. Her current
+   answer is pre-ticked when the answers are reopened for a change. #}
+{% macro carry_cards(cards, action, change, seam, csrf) %}
   <form class="carry-stack" method="post" action="{{ action }}">
     <input type="hidden" name="csrf_token" value="{{ csrf }}" />
+    {% if change %}<input type="hidden" name="change" value="1" />{% endif %}
     {% for card in cards %}
       <section class="carry-card" data-card="{{ loop.index0 }}" aria-labelledby="c{{ loop.index0 }}">
         <p class="carry-who" id="c{{ loop.index0 }}" tabindex="-1">
@@ -17,38 +18,41 @@
           <span class="carry-count">{{ loop.index }} {{ t('carry.of') }} {{ cards|length }}</span>
         </p>
         <p class="carry-q" id="q{{ loop.index0 }}">{{ t('field.last_off') }}</p>
+        {# One radio group per nurse: the dates and "New here, or on leave" are
+           alternatives to each other, named by her and the question. #}
         <div
-          class="lastoff-row"
+          class="lastoff-answers"
           role="radiogroup"
           aria-labelledby="c{{ loop.index0 }} q{{ loop.index0 }}"
         >
-          {% for chip in card.chips %}
-            <label class="lastoff-chip">
-              <input
-                type="radio"
-                name="last_off:{{ card.nurse.name }}"
-                value="{{ chip.value }}"
-                {% if chip.selected %}checked{% endif %}
-              />
-              <span>
-                {{ chip.day }}
-                {% if chip.date %}<small>{{ chip.date }}</small>{% endif %}
-              </span>
-            </label>
-          {% endfor %}
+          <div class="lastoff-row">
+            {% for chip in card.chips %}
+              <label class="lastoff-chip">
+                <input
+                  type="radio"
+                  name="last_off:{{ card.nurse.name }}"
+                  value="{{ chip.value }}"
+                  {% if chip.selected %}checked{% endif %}
+                />
+                <span>
+                  {{ chip.day }}
+                  {% if chip.date %}<small>{{ chip.date }}</small>{% endif %}
+                </span>
+              </label>
+            {% endfor %}
+          </div>
+          <label class="lastoff-chip lastoff-new">
+            <input
+              type="radio"
+              name="last_off:{{ card.nurse.name }}"
+              value="{{ seam.isoformat() }}"
+            />
+            <span>{{ t('carry.new_or_leave') }}</span>
+          </label>
         </div>
-        {# Skipping stays allowed (decision 7) — and is named in the warnings
-           on the finished sheet, so it is never silent. #}
-        <div class="carry-actions">
-          <button type="button" class="btn btn-secondary carry-skip" data-back hidden>
-            {{ t('carry.back') }}
-          </button>
-          <button type="button" class="btn btn-secondary carry-skip" data-skip hidden>
-            {{ t('carry.skip_her') }}
-          </button>
-        </div>
+        <button type="button" class="quiet-link carry-back" data-back hidden>{{ t('carry.back_link') }}</button>
       </section>
     {% endfor %}
-    <button type="submit" class="btn btn-primary">{{ t('action.done') }}</button>
+    <button type="submit" class="btn btn-primary carry-save">{{ t('carry.save') }}</button>
   </form>
 {% endmacro %}

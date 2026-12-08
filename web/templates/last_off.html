@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_carry_cards.html" import carry_cards with context %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ t('last_off.title') }} &mdash; {{ facility.full_name }}{% endblock %}
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
+  <script src="{{ url_for('static', filename='last_off.js') }}" defer></script>
+{% endblock %}
+{% block content %}
+  {# Names only the week the chips cover (spec §5.2): never the register's
+     "Week ending" field, which is next week's date. #}
+  <header class="sheet-head">
+    {% if before_first_roster %}
+      <p class="muted step-label">
+        {{ t('step.last_off') }}<br />{{ t('last_off.before_first') }}
+      </p>
+    {% endif %}
+    <h1>{{ t('last_off.title') }}</h1>
+    <p class="muted">{{ unit_name(facility) }}</p>
+    <p>{{ up_to }}</p>
+  </header>
+
+  {{ carry_cards(
+       cards,
+       url_for('pages.last_off', **facility.url_kwargs),
+       change,
+       seam,
+       csrf_token()
+     ) }}
+
+  {# The register's own links, so a nurse added by mistake can be removed
+     without first being given an answer (spec §5.2). #}
+  <nav class="section-row sheet-nav no-print" aria-label="{{ t('last_off.title') }}">
+    <a class="quiet-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
+      {{ t('team.heading') }}
+    </a>
+    <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
+      {{ t('team.edit') }}
+    </a>
+    <a class="quiet-link" href="{{ url_for('pages.weeks', **facility.url_kwargs) }}">
+      {{ t('saved_weeks.heading') }}
+    </a>
+    <a class="quiet-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
+      {{ t('settings.title') }}
+    </a>
+  </nav>
+{% endblock %}

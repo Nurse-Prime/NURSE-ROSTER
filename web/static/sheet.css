@@ -313,17 +313,27 @@
 .carry-q {
   margin: 0 0 var(--space-3);
 }
-.carry-skip {
+.lastoff-new {
+  display: block;
+  margin-top: var(--space-4);
+}
+.carry-back {
+  padding: 0;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  margin-top: var(--space-4);
   min-height: var(--tap-min);
 }
-.carry-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
+.carry-save {
+  width: 100%;
+  margin-top: var(--space-6);
 }
-.carry-actions .btn {
-  flex: 1 1 9rem;
-  width: auto;
+/* .btn and .quiet-link set display, which beats the UA's [hidden] rule. */
+.carry-save[hidden],
+.carry-back[hidden] {
+  display: none;
 }
 
 /* The links around the register (team, saved weeks, settings, edit team): a
