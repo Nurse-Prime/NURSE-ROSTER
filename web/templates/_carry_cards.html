@@ -14,7 +14,7 @@
     {% for card in cards %}
       <section class="carry-card" data-card="{{ loop.index0 }}" aria-labelledby="c{{ loop.index0 }}">
         <p class="carry-who" id="c{{ loop.index0 }}" tabindex="-1">
-          <span class="rank-prefix">{{ card.nurse.rank.value }}</span> <span translate="no">{{ card.nurse.name }}</span>
+          <span class="rank-prefix">{{ card.nurse.rank.value }}</span> <span class="carry-name" translate="no">{{ card.nurse.name }}</span>
           <span class="carry-count">{{ loop.index }} {{ t('carry.of') }} {{ cards|length }}</span>
         </p>
         <p class="carry-q" id="q{{ loop.index0 }}">{{ t('field.last_off').format(name=card.nurse.name) }}</p>
