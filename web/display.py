@@ -19,8 +19,12 @@ _RANK_ORDER: dict[Rank, int] = {Rank.SRN: 0, Rank.RN: 1, Rank.EN: 2}
 
 
 def order_by_rank(nurses: list[Nurse]) -> list[Nurse]:
-    """Sort nurses highest-rank-first, then alphabetically within each rank."""
-    return sorted(nurses, key=lambda n: (_RANK_ORDER[n.rank], n.name))
+    """Sort nurses highest-rank-first, in the order entered within each rank.
+
+    ``sorted`` is stable, so a team loaded in entry order stays in entry order
+    inside its rank band — the order she copied the names from.
+    """
+    return sorted(nurses, key=lambda n: _RANK_ORDER[n.rank])
 
 
 def group_by_rank(nurses: list[Nurse]) -> list[tuple[str, list[Nurse]]]:

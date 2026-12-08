@@ -89,8 +89,23 @@ def test_save_then_load_round_trips(conn: store.Connection) -> None:
 
     assert loaded.id == department_id
     assert loaded.name == "Aranos HC"
-    # _load_nurses orders by name, so compare against the same ordering.
-    assert loaded.nurses == sorted(_team(), key=lambda n: n.name)
+    # The team comes back in the order it was typed, not alphabetically.
+    assert loaded.nurses == _team()
+
+
+def test_team_loads_in_the_order_it_was_entered(conn: store.Connection) -> None:
+    """In-charges copy names off their current roster and answer the last-off
+    question by following that list again, so entry order must survive."""
+    team = [
+        Nurse(name="Zed", rank=Rank.RN),
+        Nurse(name="Amy", rank=Rank.RN),
+        Nurse(name="Bob", rank=Rank.EN),
+    ]
+    department_id = _save_unit(conn, "Aranos HC", team)
+
+    loaded = store.load_department(conn, department_id)
+
+    assert [n.name for n in loaded.nurses] == ["Zed", "Amy", "Bob"]
 
 
 def test_is_midwife_flag_survives_round_trip(conn: store.Connection) -> None:

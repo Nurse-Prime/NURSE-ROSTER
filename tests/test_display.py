@@ -44,14 +44,14 @@ def test_fully_idle_week_shows_zero() -> None:
     assert rows[0].hours_label == "0"
 
 
-def test_order_by_rank_is_highest_first_then_name() -> None:
+def test_order_by_rank_is_highest_first_then_entry_order() -> None:
     nurses = [
         _nurse("Zara", Rank.EN),
-        _nurse("Anna", Rank.RN),
-        _nurse("Sam", Rank.SRN),
         _nurse("Bea", Rank.RN),
+        _nurse("Sam", Rank.SRN),
+        _nurse("Anna", Rank.RN),
     ]
-    assert [n.name for n in order_by_rank(nurses)] == ["Sam", "Anna", "Bea", "Zara"]
+    assert [n.name for n in order_by_rank(nurses)] == ["Sam", "Bea", "Anna", "Zara"]
 
 
 def test_group_by_rank_blocks_in_rank_order() -> None:

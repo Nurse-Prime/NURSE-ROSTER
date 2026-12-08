@@ -21,7 +21,7 @@ from web import views
 _SUNDAY2 = "2026-06-07"  # the Sunday after the seeded week
 
 # Time is pinned for every test here (spec §8): on Tue 1 Dec 2026 a cold ward
-# plans the week of Sun 6 Dec, so "When was she last off?" counts up to Sat
+# plans the week of Sun 6 Dec, so "When was <name> last off?" counts up to Sat
 # 5 Dec. The seeded ward plans the week after its stored one whatever the date.
 _TODAY = datetime.date(2026, 12, 1)
 _SEAM = datetime.date(2026, 12, 5)
@@ -184,7 +184,7 @@ def test_carry_cards_appear_on_the_last_off_page_once_the_team_is_saved(
 
     body = client.get(f"{unit_path(db, 'Gobabis')}/last-off").get_data(as_text=True)
 
-    assert "When was she last off?" in body
+    assert "When was A. Eiman last off?" in body
     assert _cards(body) == ["A. Eiman"]
     assert "Step 2 of 3 · Last days off" in body
     assert "Before your first roster" in body
@@ -213,8 +213,21 @@ def test_a_tapped_chip_stores_the_date_and_its_count(
 def test_carry_cards_never_appear_on_the_register(client: FlaskClient) -> None:
     """The question and the grid are never on screen together (spec §2)."""
     body = client.get("/d/1/sheet").get_data(as_text=True)
-    assert "When was she last off?" not in body
+    assert "last off?" not in body
     assert 'class="carry-card"' not in body
+
+
+def test_the_last_off_page_asks_in_the_order_the_team_was_typed(
+    client: FlaskClient, db: str
+) -> None:
+    """She follows the list she copied the names from, so the cards must too —
+    not alphabetical, and not regrouped by rank."""
+    dept_id = _cold_facility(db)
+    _save_team(db, dept_id, ("Zed", Rank.EN), ("Amy", Rank.RN), ("Bob", Rank.EN))
+
+    body = client.get(f"{unit_path(db, 'Gobabis')}/last-off").get_data(as_text=True)
+
+    assert _cards(body) == ["Zed", "Amy", "Bob"]
 
 
 def test_a_late_last_off_post_cannot_overwrite_derived_history(
@@ -691,7 +704,7 @@ def test_a_thin_team_is_told_how_many_more_are_needed(
 def test_an_empty_sheet_says_what_to_type(client: FlaskClient, db: str) -> None:
     _cold_facility(db)
     body = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
-    assert "Type each name and tap her rank." in body
+    assert "Type each name and tap the rank." in body
 
 
 def test_a_ready_team_is_offered_the_week_by_name(client: FlaskClient) -> None:

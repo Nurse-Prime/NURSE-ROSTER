@@ -408,11 +408,9 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     "team.rotation.sunday_self_requested": {
-        "en": (
-            " She asked to be off on {misses} of the last {window} Sundays " "herself."
-        ),
+        "en": (" Asked to be off on {misses} of the last {window} Sundays."),
         "af": (  # review
-            " Sy het self gevra om af te wees op {misses} van die laaste "
+            " Het self gevra om af te wees op {misses} van die laaste "
             "{window} Sondae."
         ),
     },
@@ -422,14 +420,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "team.rotation.weekend_teed_up": {
         "en": (
-            "She's resting this Friday and Saturday — if the week allows, "
-            "she'll also get next Sunday and Monday off, completing a full "
-            "weekend."
+            "Resting this Friday and Saturday — if the week allows, also off "
+            "next Sunday and Monday, completing a full weekend."
         ),
         "af": (  # review
-            "Sy rus hierdie Vrydag en Saterdag — as die week dit toelaat, "
-            "kry sy ook volgende Sondag en Maandag af, wat 'n volle naweek "
-            "voltooi."
+            "Rus hierdie Vrydag en Saterdag — as die week dit toelaat, ook "
+            "volgende Sondag en Maandag af, wat 'n volle naweek voltooi."
         ),
     },
     "team.rotation.weekend_overdue": {
@@ -669,8 +665,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     "field.rank": {"en": "Rank", "af": "Rang"},
     "field.midwife": {"en": "Practises midwifery", "af": "Beoefen verloskunde"},
     "field.last_off": {
-        "en": "When was she last off?",
-        "af": "Wanneer was sy laas af?",  # review
+        "en": "When was {name} last off?",
+        "af": "Wanneer was {name} laas af?",  # review
     },
     "error.choose_rank": {
         "en": "Please choose a rank.",
@@ -704,14 +700,15 @@ _CATALOG: dict[str, dict[str, str]] = {
     "team_edit.confirm_note": {
         "en": (
             "Check the changes before saving. A new name shows on past weeks "
-            "too; removing someone keeps her past weeks as they were. New "
-            "nurses are asked “When was she last off?” on the register."
+            "too; removing someone keeps their past weeks as they were. New "
+            "nurses are asked when they were last off, on the Last days off "
+            "page."
         ),
         "af": (
             "Gaan die veranderinge na voordat jy stoor. 'n Nuwe naam wys ook op "
-            "vorige weke; as jy iemand verwyder, bly haar vorige weke soos "
-            "hulle was. Nuwe verpleegsters word op die register gevra “Wanneer "
-            "was sy laas af?”."
+            "vorige weke; as jy iemand verwyder, bly hul vorige weke soos "
+            "hulle was. Nuwe verpleegsters word op die Laaste afdae-bladsy "
+            "gevra wanneer hulle laas af was."
         ),  # review
     },
     "team_edit.added_prefix": {"en": "Add:", "af": "Voeg by:"},
@@ -888,8 +885,8 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- leave types (review: clinical/leave vocabulary) ---
     "leave.prompt": {
-        "en": "Why is she off?",
-        "af": "Hoekom is sy af?",  # review
+        "en": "What kind of day off?",
+        "af": "Watter soort afdag?",  # review
     },
     "leave.annual": {"en": "Annual leave", "af": "Jaarlikse verlof"},
     "leave.vacation": {"en": "Vacation", "af": "Vakansie"},
@@ -901,12 +898,12 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "leave.workshop": {"en": "Workshop", "af": "Werkswinkel"},
     "leave.remove": {
-        "en": "Clear — she works this day",
-        "af": "Maak skoon — sy werk hierdie dag",  # review
+        "en": "Clear — works this day",
+        "af": "Maak skoon — werk hierdie dag",  # review
     },
     "leave.requested_off": {
-        "en": "D(r) — she asked for this day off",
-        "af": "D(r) — sy het vir hierdie dag af gevra",  # review
+        "en": "D(r) — asked for this day off",
+        "af": "D(r) — het vir hierdie dag af gevra",  # review
     },
     # --- selecting several days at once on the off-grid ---
     "bulk.select_row": {
@@ -1026,20 +1023,18 @@ _CATALOG: dict[str, dict[str, str]] = {
             "No Registered Nurse can work on {day}: {nurses} came into this "
             "week having already worked 6 days in a row, and the law (at most 6 "
             "days in a row — everyone is owed 36 unbroken hours of rest each "
-            "week) makes them rest first. If that is wrong, change their “When "
-            "was she last off?” answer on the register, or redo last week if "
-            "they were on it. If it is right, this day needs a Registered Nurse "
-            "from elsewhere."
+            "week) makes them rest first. If that is wrong, change their answer "
+            "on the Last days off page, or redo last week if they were on it. "
+            "If it is right, this day needs a Registered Nurse from elsewhere."
         ),
         "af": (
             "Geen Geregistreerde Verpleegkundige kan op {day} werk nie: "
             "{nurses} het hierdie week begin nadat hulle reeds 6 dae aaneen "
             "gewerk het, en die wet (hoogstens 6 dae aaneen — elkeen kom 36 "
             "aaneenlopende uur rus per week toe) dwing hulle om eers te rus. As "
-            "dit verkeerd is, verander hul “Wanneer was sy laas af?”-antwoord "
-            "op die register, of doen verlede week oor as hulle daarop was. As "
-            "dit reg is, benodig hierdie dag 'n Geregistreerde Verpleegkundige "
-            "van elders."
+            "dit verkeerd is, verander hul antwoord op die Laaste afdae-bladsy, "
+            "of doen verlede week oor as hulle daarop was. As dit reg is, "
+            "benodig hierdie dag 'n Geregistreerde Verpleegkundige van elders."
         ),  # review
     },
     "infeasible.reason.floor_short_on_day": {
@@ -1059,16 +1054,15 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Only {available} nurse(s) can work on {day}, but every shift "
             "legally needs at least {floor}: {nurses} came into this week "
             "having already worked 6 days in a row and must legally rest first. "
-            "If that is wrong, change their “When was she last off?” answer on "
-            "the register, or redo last week if they were on it."
+            "If that is wrong, change their answer on the Last days off page, "
+            "or redo last week if they were on it."
         ),
         "af": (
             "Slegs {available} verpleegkundige(s) kan op {day} werk, maar elke "
             "skof benodig regtens minstens {floor}: {nurses} het hierdie week "
             "begin nadat hulle reeds 6 dae aaneen gewerk het en moet regtens "
-            "eers rus. As dit verkeerd is, verander hul “Wanneer was sy laas "
-            "af?”-antwoord op die register, of doen verlede week oor as hulle "
-            "daarop was."
+            "eers rus. As dit verkeerd is, verander hul antwoord op die Laaste "
+            "afdae-bladsy, of doen verlede week oor as hulle daarop was."
         ),  # review
     },
     "infeasible.reason.generic": {
@@ -1077,16 +1071,16 @@ _CATALOG: dict[str, dict[str, str]] = {
             "numbers add up. This usually means several nurses' runs of days "
             "worked, requested days off and leave collide with the rest rules "
             "(at most 6 days in a row; rest days together; no back-to-back full "
-            "days). Check the “When was she last off?” answers, move a "
-            "requested day off, or escalate to borrow staff."
+            "days). Check the Last days off answers, move a requested day "
+            "off, or escalate to borrow staff."
         ),
         "af": (
             "Geen wettige indeling bestaan vir hierdie week nie, al klop die "
             "span se getalle. Dit beteken gewoonlik dat verskeie "
             "verpleegkundiges se reekse werkdae, aangevraagde afdae en verlof "
             "bots met die rusreëls (hoogstens 6 dae aaneen; rusdae bymekaar; "
-            "geen opeenvolgende voldae nie). Kontroleer die “Wanneer was sy "
-            "laas af?”-antwoorde, skuif 'n aangevraagde afdag, of eskaleer om "
+            "geen opeenvolgende voldae nie). Kontroleer die Laaste "
+            "afdae-antwoorde, skuif 'n aangevraagde afdag, of eskaleer om "
             "personeel te leen."
         ),  # review
     },
@@ -1102,11 +1096,11 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "sheet.team_entry_instruction": {
         "en": (
-            "Type each nurse's name and tap her rank. A new line opens as you "
+            "Type each nurse's name and tap the rank. A new line opens as you "
             "type. You can change the team later."
         ),
         "af": (
-            "Tik elke verpleegster se naam en tik haar rang. 'n Nuwe reël "
+            "Tik elke verpleegster se naam en tik die rang. 'n Nuwe reël "
             "verskyn soos jy tik. Jy kan die span later verander."
         ),  # review
     },
@@ -1121,12 +1115,11 @@ _CATALOG: dict[str, dict[str, str]] = {
     "warn.assumed_fresh": {
         "en": (
             "Not answered yet: {names}. The roster treats them as off on "
-            "Saturday — answer “When was she last off?” on the Last days off page."
+            "Saturday — answer for them on the Last days off page."
         ),
         "af": (
             "Nog nie beantwoord nie: {names}. Die rooster neem aan hulle was "
-            "Saterdag af — beantwoord “Wanneer was sy laas af?” op die "
-            "Laaste afdae-bladsy."
+            "Saterdag af — beantwoord vir hulle op die Laaste afdae-bladsy."
         ),  # review
     },
     "carry.of": {"en": "of", "af": "van"},  # review
@@ -1197,8 +1190,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),  # review
     },
     "sheet.say_type_names": {
-        "en": "Type each name and tap her rank.",
-        "af": "Tik elke naam en tik haar rang.",  # review
+        "en": "Type each name and tap the rank.",
+        "af": "Tik elke naam en tik die rang.",  # review
     },
     "sheet.redo_week": {
         "en": "Redo this week",
@@ -1229,8 +1222,8 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Verander week",  # review
     },
     "sheet.change_answers": {
-        "en": "Change the “When was she last off?” answers",
-        "af": "Verander die “Wanneer was sy laas af?”-antwoorde",  # review
+        "en": "Change the Last days off answers",
+        "af": "Verander die Laaste afdae-antwoorde",  # review
     },
     "sheet.cell_not_marked": {
         "en": "not marked",
@@ -1604,31 +1597,32 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "team_delete.carry_note": {
         "en": (
-            "Removing someone clears the carry-over she was set up with. Once "
-            "you have generated weeks, the days-in-a-row count is matched by "
-            "name — so if you add her back, use exactly the same spelling, or "
-            "it starts at zero. To correct a name, edit her instead of "
-            "removing and adding her again."
+            "Removing someone clears the carry-over they were set up with. "
+            "Once you have generated weeks, the days-in-a-row count is matched "
+            "by name — so if you add them back, use exactly the same spelling, "
+            "or it starts at zero. To correct a name, edit it instead of "
+            "removing the nurse and adding them again."
         ),
         "af": (
-            "Om iemand te verwyder wis die oordrag waarmee sy opgestel is. "
+            "Om iemand te verwyder wis die oordrag waarmee hulle opgestel is. "
             "Sodra jy weke geskep het, word die telling van dae "
-            "agtereenvolgens volgens naam gepas — as jy haar dus terugvoeg, "
+            "agtereenvolgens volgens naam gepas — as jy hulle dus terugvoeg, "
             "gebruik presies dieselfde spelling, anders begin dit by nul. Om "
-            "'n naam reg te stel, wysig haar eerder as om haar te verwyder en "
-            "weer by te voeg."
+            "'n naam reg te stel, wysig dit eerder as om die verpleegster te "
+            "verwyder en weer by te voeg."
         ),  # review
     },
     "team_delete.no_rn_left": {
         "en": (
             "This leaves no Registered Nurse on the team. A week cannot be "
             "generated without at least one — the senior in-charge (SRN) does "
-            "not count, because she works office hours outside the floor."
+            "not count, because the SRN works office hours outside the floor."
         ),
         "af": (
             "Dit laat geen Geregistreerde Verpleegkundige in die span nie. 'n "
             "Week kan nie geskep word sonder ten minste een nie — die senior "
-            "in bevel (SRN) tel nie, want sy werk kantoorure buite die vloer."
+            "in bevel (SRN) tel nie, want die SRN werk kantoorure buite die "
+            "vloer."
         ),  # review
     },
     "team_delete.confirm_button_one": {

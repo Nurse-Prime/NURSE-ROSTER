@@ -1316,10 +1316,14 @@ def _row_to_department(conn: Connection, row: tuple[Any, ...]) -> StoredDepartme
 
 
 def _load_members(conn: Connection, department_id: int) -> list[StoredNurse]:
-    """Every nurse row of a department, active or not, name-ordered."""
+    """Every nurse row of a department, active or not, in the order entered.
+
+    The id is assigned on insert, so ordering by it is the order the team was
+    typed — the list the in-charge copied the names from.
+    """
     rows = conn.execute(
         "SELECT id, name, rank, is_midwife, active FROM nurse "
-        "WHERE department_id = %s ORDER BY name, id",
+        "WHERE department_id = %s ORDER BY id",
         (department_id,),
     ).fetchall()
     return [
@@ -1335,7 +1339,7 @@ def _load_members(conn: Connection, department_id: int) -> list[StoredNurse]:
 
 
 def _load_nurses(conn: Connection, department_id: int) -> list[Nurse]:
-    """A department's active team as engine nurses, ordered by name."""
+    """A department's active team as engine nurses, in the order entered."""
     return [m.as_nurse() for m in _load_members(conn, department_id) if m.active]
 
 
