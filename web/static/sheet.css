@@ -394,6 +394,31 @@
   display: none;
 }
 
+/* Leave codes spelled out under the grid: the tag as the grid draws it, then
+   its meaning. Wraps on a phone; prints with the sheet. */
+.leave-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-3) 0 0;
+  font-size: 0.875rem;
+}
+.leave-key div {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.leave-key dt .lab {
+  display: inline-block;
+  padding: 0.1rem 0.4rem;
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+.leave-key dd {
+  margin: 0;
+  color: var(--color-ink-muted);
+}
+
 /* The links around the register (team, saved weeks, settings, edit team): a
    left-aligned row that wraps on a narrow phone rather than spreading out. */
 .sheet-nav {

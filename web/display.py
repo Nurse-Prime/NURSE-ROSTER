@@ -9,7 +9,7 @@ one place. Pure presentation: state in, display facts out, no logic.
 
 from dataclasses import dataclass
 
-from engine import Nurse, Rank, ShiftState
+from engine import LeaveType, Nurse, Rank, ShiftState
 
 # The one place display order of nurses is decided: highest rank first, then by
 # name within a rank. The nurse-in-charge reads the roster grouped by rank (RNs
@@ -53,6 +53,7 @@ class CellStyle:
     css_class: str  # keys the cell's colour tag in static/style.css (.cell-<css_class>)
     label_key: str  # i18n key for the short text inside the cell tag
     title_key: str  # i18n key for the full description (hover / screen-reader)
+    leave_kind: str = ""  # a Leave day's stored kind ("sick"…), "" when unknown
 
 
 # Every ShiftState has exactly one entry. Morning and afternoon are the two busy
@@ -85,13 +86,19 @@ class NurseRow:
     group_start: bool = False  # first row of a new rank block → template draws a gap
 
 
-def cell_style(state: ShiftState) -> CellStyle:
+def cell_style(state: ShiftState, kind: LeaveType | None = None) -> CellStyle:
     """Return the visual style for a shift state.
 
     Every ``ShiftState`` is mapped, so a ``KeyError`` here means a new state was
     added without giving it an appearance — a loud failure is correct, far better
-    than silently rendering a blank cell.
+    than silently rendering a blank cell. A Leave day whose kind was stored shows
+    that kind's code (Ann, Sick, Vac, Comp, Wksp — decision 039) in the same
+    leave colour; without one it reads "Leave", as weeks stored before did.
     """
+    if state is ShiftState.LEAVE and kind is not None:
+        return CellStyle(
+            "leave", f"leave.code.{kind.value}", f"leave.{kind.value}", kind.value
+        )
     return _STYLES[state]
 
 
@@ -99,6 +106,7 @@ def roster_rows(
     grid: dict[str, list[ShiftState]],
     weekly_hours: dict[str, int],
     nurses: list[Nurse] | None = None,
+    leave_kinds: dict[str, dict[int, LeaveType]] | None = None,
 ) -> list[NurseRow]:
     """Turn a roster grid into display rows (the one place cells become styles).
 
@@ -108,7 +116,10 @@ def roster_rows(
     the grid that is no longer on the team (a nurse who has since left) keeps its
     historical row, listed after the current team. Without ``nurses`` the rows stay
     in the grid's own order with no grouping (used where rank is irrelevant).
+    ``leave_kinds`` (name → ``{day_index: kind}``) labels each Leave day with
+    its kind.
     """
+    kinds = leave_kinds or {}
     rank_of = {n.name: n.rank for n in nurses} if nurses else {}
     if nurses:
         ordered = [n.name for n in order_by_rank(nurses) if n.name in grid]
@@ -123,7 +134,10 @@ def roster_rows(
         rows.append(
             NurseRow(
                 name=name,
-                cells=[cell_style(state) for state in grid[name]],
+                cells=[
+                    cell_style(state, kinds.get(name, {}).get(day))
+                    for day, state in enumerate(grid[name])
+                ],
                 hours_label=_hours_label(grid[name], weekly_hours[name]),
                 rank=rank.value if rank else "",
                 group_start=bool(nurses) and (i == 0 or rank != prev_rank),

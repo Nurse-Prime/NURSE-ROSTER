@@ -5,7 +5,7 @@ hours-label cases pin down the SRN fix: a 4-7-only week reads as "office", not a
 misleading "0" (build-plan: SRN role varies by facility).
 """
 
-from engine import Nurse, Rank, ShiftState
+from engine import LeaveType, Nurse, Rank, ShiftState
 from web.display import (
     cell_style,
     group_by_rank,
@@ -94,3 +94,26 @@ def test_roster_rows_without_team_is_ungrouped() -> None:
     # The no-team path (rank irrelevant) keeps grid order and flags no groups.
     rows = roster_rows({"B": [ShiftState.REST] * 7}, {"B": 0})
     assert rows[0].rank == "" and rows[0].group_start is False
+
+
+def test_a_stored_leave_kind_shows_its_code() -> None:
+    """Decision 039: a Leave day shows Ann / Sick / Vac / Comp / Wksp, and its
+    full name for a screen reader, in the same leave colour."""
+    style = cell_style(ShiftState.LEAVE, LeaveType.SICK)
+    assert style.css_class == "leave"
+    assert style.label_key == "leave.code.sick"
+    assert style.title_key == "leave.sick"
+    assert style.leave_kind == "sick"
+
+
+def test_leave_without_a_kind_still_reads_leave() -> None:
+    """Weeks stored before kinds were kept keep their old label."""
+    assert cell_style(ShiftState.LEAVE) == cell_style(ShiftState.LEAVE, None)
+    assert cell_style(ShiftState.LEAVE).label_key == "shift.leave.label"
+
+
+def test_roster_rows_label_each_leave_day_with_its_kind() -> None:
+    grid = {"A": [ShiftState.LEAVE, ShiftState.LEAVE] + [ShiftState.FULL] * 5}
+    rows = roster_rows(grid, {"A": 55}, leave_kinds={"A": {1: LeaveType.WORKSHOP}})
+    assert rows[0].cells[0].label_key == "shift.leave.label"
+    assert rows[0].cells[1].label_key == "leave.code.workshop"

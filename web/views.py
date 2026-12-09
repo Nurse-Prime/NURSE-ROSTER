@@ -817,7 +817,12 @@ def _sheet_context(
         state = "roster" if stored is not None else "team"
 
     rows = (
-        roster_rows(stored.grid, stored.weekly_hours, _team_in(fac, stored))
+        roster_rows(
+            stored.grid,
+            stored.weekly_hours,
+            _team_in(fac, stored),
+            stored.leave_kinds,
+        )
         if stored is not None
         else []
     )
@@ -886,8 +891,19 @@ def _sheet_context(
         "cells_for": {row.name: row.cells for row in rows} or None,
         "hours_for": {row.name: row.hours_label for row in rows} or None,
         "warnings": _week_warnings(conn, fac, stored) if stored is not None else [],
+        # The kinds of leave this week shows, so the sheet can spell out each
+        # code once for the matron (decision 039).
+        "leave_key": _leave_key(stored),
         **extra,
     }
+
+
+def _leave_key(stored: store.StoredRoster | None) -> list[str]:
+    """The leave kinds a stored week shows, in their usual order."""
+    if stored is None:
+        return []
+    shown = {kind for days in stored.leave_kinds.values() for kind in days.values()}
+    return [kind.value for kind in LeaveType if kind in shown]
 
 
 def _team_in(fac: ResolvedUnit, stored: store.StoredRoster) -> list[Nurse]:

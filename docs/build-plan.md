@@ -30,7 +30,9 @@ says so.
   but the model has no public-holiday input. Deferred unless a facility
   needs it.
 - **Real leave categories.** The five engine leave types are kept until the
-  in-charge confirms her facility's actual set.
+  in-charge confirms her facility's actual set. Their short codes on the
+  register (Ann, Sick, Vac, Comp, Wksp) were ruled 2026-12-08 and the kind is
+  stored with each week (decision 039).
 - **The Afrikaans catalog.** A first draft in `web/i18n.py`, flagged
   `# review`; the in-charge corrects it. Adding a language is one more
   column.

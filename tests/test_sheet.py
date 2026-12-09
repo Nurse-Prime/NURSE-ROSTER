@@ -1179,6 +1179,34 @@ def test_marks_ride_a_second_no_js_submit_into_the_engine(
     assert stored.grid["RN1"][0] is ShiftState.LEAVE  # Sunday is her leave day
 
 
+def test_a_generated_leave_day_shows_its_kind_and_the_key(
+    client: FlaskClient, db: str
+) -> None:
+    """Decision 039: sick leave reads "Sick" on the made week, not a bare
+    "Leave"; the cell keeps its kind for Redo, and the code is spelled out once
+    under the grid for the matron."""
+    dept_id = _cold_facility(db, "Tsumeb")
+    _save_team(
+        db,
+        dept_id,
+        ("SRN1", Rank.SRN),
+        ("RN1", Rank.RN),
+        ("RN2", Rank.RN),
+        *[(f"EN{i}", Rank.EN) for i in range(1, 5)],
+    )
+
+    body = client.post(
+        f"{unit_path(db, 'Tsumeb')}/sheet/generate",
+        data={"week": _SUNDAY2, "off": [f"RN1|{_SUNDAY2}|leave:sick"]},
+        follow_redirects=True,
+    ).get_data(as_text=True)
+
+    assert 'data-leave="sick"' in body
+    assert '<span class="lab" aria-hidden="true" translate="no">Sick</span>' in body
+    assert 'class="leave-key"' in body
+    assert "<dd>Sick leave</dd>" in body
+
+
 # ---------------------------------------------------------------------------
 # The mid-run joiner's card (ruling 2026-08-20, extending engine spec §10)
 # ---------------------------------------------------------------------------

@@ -74,6 +74,7 @@
               title="{{ t(cell.title_key) }}"
               data-nurse="{{ name }}"
               data-date="{{ iso }}"
+              {% if cell.leave_kind %}data-leave="{{ cell.leave_kind }}"{% endif %}
             >
               <span class="lab" aria-hidden="true" translate="no">{{ t(cell.label_key) }}</span>
               <span class="sr-only">{{ t(cell.title_key) }}</span>
