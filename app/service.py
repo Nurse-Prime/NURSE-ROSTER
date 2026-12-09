@@ -24,6 +24,7 @@ from engine import (
     DayOffRequest,
     InfeasibleResult,
     LeaveEntry,
+    LeaveType,
     Rank,
     RosterInput,
     RosterOutput,
@@ -171,8 +172,27 @@ def generate_week(
 
     result = solve(roster_input)
     if isinstance(result, RosterOutput):
-        store.save_roster(conn, department_id, result)
+        store.save_roster(
+            conn, department_id, result, _leave_kinds(week_start, roster_input.leave)
+        )
     return result
+
+
+def _leave_kinds(
+    week_start: datetime.date, leave: list[LeaveEntry]
+) -> dict[str, dict[int, LeaveType]]:
+    """Which kind of leave each nurse is on, by day of this week (decision 039).
+
+    The engine treats every kind alike and its grid says only "Leave", so the
+    kind is read back off the entries it was given and stored beside the week.
+    """
+    kinds: dict[str, dict[int, LeaveType]] = {}
+    for entry in leave:
+        for day_index in range(7):
+            day = week_start + datetime.timedelta(days=day_index)
+            if entry.start <= day <= entry.end:
+                kinds.setdefault(entry.nurse_name, {})[day_index] = entry.leave_type
+    return kinds
 
 
 @dataclass(frozen=True)

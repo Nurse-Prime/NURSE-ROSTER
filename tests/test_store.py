@@ -25,7 +25,14 @@ from psycopg.conninfo import make_conninfo
 from app import store
 from app.last_off import LastOff
 from engine.config import STATUTORY_LIMITS
-from engine.model import Nurse, Rank, RosterInput, RosterOutput, ShiftState
+from engine.model import (
+    LeaveType,
+    Nurse,
+    Rank,
+    RosterInput,
+    RosterOutput,
+    ShiftState,
+)
 from tests.conftest import (
     MIGRATIONS,
     OTHER_OWNER,
@@ -747,7 +754,8 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
     assert export["format"] == store.EXPORT_FORMAT
     assert all(n["active"] is True for n in department["nurses"])
-    assert store.EXPORT_FORMAT == 3
+    assert store.EXPORT_FORMAT == 4
+    assert department["rosters"][0]["leave_kinds"] == {}
     assert all(
         n["last_off_as_of"] is None and n["last_off"] is None
         for n in department["nurses"]
@@ -951,3 +959,83 @@ def test_set_short_staffed_unknown_facility_raises(conn: store.Connection) -> No
     """Setting short_staffed on a nonexistent facility raises KeyError."""
     with pytest.raises(KeyError):
         store.set_short_staffed(conn, 999_999, True)
+
+
+def _week_with_leave(week: datetime.date) -> RosterOutput:
+    """A week where J.P. is on leave Sun–Tue and C.C. works throughout."""
+    return RosterOutput(
+        week_start=week,
+        grid={
+            "J.P. Fillipus": [ShiftState.LEAVE] * 3 + [ShiftState.FULL] * 4,
+            "C.C. Saul": [ShiftState.AM] * 5 + [ShiftState.REST] * 2,
+        },
+        weekly_hours={"J.P. Fillipus": 44, "C.C. Saul": 30},
+        ending_streak={"J.P. Fillipus": 4, "C.C. Saul": 0},
+        coverage=[],
+        warnings=[],
+    )
+
+
+def _leave_unit(conn: store.Connection) -> int:
+    return _save_unit(
+        conn,
+        "Aranos HC",
+        team=[Nurse("J.P. Fillipus", Rank.RN), Nurse("C.C. Saul", Rank.EN)],
+    )
+
+
+def test_leave_kind_round_trips_with_the_week(conn: store.Connection) -> None:
+    """Decision 039: the stored week keeps what kind of leave each day was."""
+    did = _leave_unit(conn)
+    week = datetime.date(2026, 5, 31)
+    kinds = {
+        "J.P. Fillipus": {0: LeaveType.SICK, 1: LeaveType.SICK, 2: LeaveType.WORKSHOP}
+    }
+    store.save_roster(conn, did, _week_with_leave(week), kinds)
+
+    stored = store.load_roster(conn, did, week)
+
+    assert stored.leave_kinds == kinds
+    export = store.export_owner_data(conn, OWNER)
+    roster = export["facilities"][0]["departments"][0]["rosters"][0]
+    assert roster["leave_kinds"] == {
+        "J.P. Fillipus": {"0": "sick", "1": "sick", "2": "workshop"}
+    }
+
+
+def test_a_week_saved_without_kinds_reads_back_none(conn: store.Connection) -> None:
+    """Weeks stored before kinds were kept read back with no kind — plain Leave."""
+    did = _leave_unit(conn)
+    week = datetime.date(2026, 5, 31)
+    store.save_roster(conn, did, _week_with_leave(week))
+
+    stored = store.load_roster(conn, did, week)
+
+    assert stored.leave_kinds == {}
+
+
+def test_a_kind_is_never_written_on_a_day_that_is_not_leave(
+    conn: store.Connection,
+) -> None:
+    """A kind given for a worked day is dropped, not stored against the shift."""
+    did = _leave_unit(conn)
+    week = datetime.date(2026, 5, 31)
+    store.save_roster(
+        conn, did, _week_with_leave(week), {"C.C. Saul": {0: LeaveType.ANNUAL}}
+    )
+
+    stored = store.load_roster(conn, did, week)
+
+    assert stored.leave_kinds == {}
+
+
+def test_the_database_refuses_a_kind_on_a_worked_day(conn: store.Connection) -> None:
+    did = _leave_unit(conn)
+    week = datetime.date(2026, 5, 31)
+    roster_id = store.save_roster(conn, did, _week_with_leave(week))
+    with pytest.raises(psycopg.errors.CheckViolation):
+        conn.execute(
+            "UPDATE roster_cell SET leave_type = 'sick' "
+            "WHERE roster_id = %s AND shift <> 'Leave'",
+            (roster_id,),
+        )

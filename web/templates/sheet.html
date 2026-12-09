@@ -144,6 +144,19 @@
         {% endif %}
       </div>
 
+      {% if leave_key %}
+        {# Every code this week uses, spelled out once, on screen and on the
+           printed sheet the matron signs (decision 039). #}
+        <dl class="leave-key" aria-label="{{ t('leave.key_heading') }}">
+          {% for kind in leave_key %}
+            <div>
+              <dt class="cell-leave"><span class="lab" translate="no">{{ t('leave.code.' ~ kind) }}</span></dt>
+              <dd>{{ t('leave.' ~ kind) }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      {% endif %}
+
       {% if state == 'team' and not entered %}
         <div class="add-nurses no-print" id="add-nurses">
           <button type="button" class="btn btn-secondary" data-add-nurse hidden>
@@ -294,6 +307,13 @@
       working: {{ t('generate.working') | tojson }},
       saveFirst: {{ t('sheet.say_save_new_first') | tojson }},
       notMarked: {{ t('sheet.cell_not_marked') | tojson }},
+      code: {
+        annual: {{ t('leave.code.annual') | tojson }},
+        vacation: {{ t('leave.code.vacation') | tojson }},
+        sick: {{ t('leave.code.sick') | tojson }},
+        compassionate: {{ t('leave.code.compassionate') | tojson }},
+        workshop: {{ t('leave.code.workshop') | tojson }},
+      },
       full: {
         requested: {{ t('leave.requested_off') | tojson }},
         annual: {{ t('leave.annual') | tojson }},

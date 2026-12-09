@@ -1262,3 +1262,32 @@ def test_view_time_history_matches_generation(
 
     assert seen["ri"].history.carry_over == {"A": 6}
     assert service.week_history_for(conn, department, week).carry_over == {"A": 6}
+
+
+def test_generate_stores_each_leave_days_kind(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """Decision 039: the engine's grid says only "Leave"; the service stores
+    which kind each day was, read off the entries it was given, and only for
+    the days of this week."""
+    week = _week(0)
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        out = _output(ri.week_start, {"A": 0})
+        out.grid["A"][:3] = [ShiftState.LEAVE] * 3
+        return out
+
+    leave = [
+        LeaveEntry("A", week - datetime.timedelta(days=2), week, LeaveType.SICK),
+        LeaveEntry(
+            "A",
+            week + datetime.timedelta(days=1),
+            week + datetime.timedelta(days=2),
+            LeaveType.WORKSHOP,
+        ),
+    ]
+    service.generate_week(conn, solo_facility, week, leave=leave, solve=fake_solve)
+
+    assert store.load_roster(conn, solo_facility, week).leave_kinds == {
+        "A": {0: LeaveType.SICK, 1: LeaveType.WORKSHOP, 2: LeaveType.WORKSHOP}
+    }

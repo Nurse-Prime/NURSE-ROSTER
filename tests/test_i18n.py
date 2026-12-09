@@ -248,6 +248,7 @@ _DYNAMIC_KEYS = (
     re.compile(r"^infeasible\.reason\."),  # i18n.infeasible_reason, by reason_key
     re.compile(r"^error\.page\.\w+\.title$"),  # error.html: message_key ~ '.title'
     re.compile(r"^landing\.faq\.[qa]\d+$"),  # landing.html: 'landing.faq.q' ~ n
+    re.compile(r"^leave\.code\.\w+$"),  # display.cell_style + sheet.html, by kind
 )
 
 

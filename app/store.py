@@ -30,14 +30,14 @@ stays sound because it only ever sees the active team.
 import datetime
 import json
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, TypeAlias
 
 import psycopg
 from psycopg_pool import ConnectionPool
 
 from app.last_off import LastOff, streak_on
-from engine.model import Nurse, Rank, RosterOutput, ShiftState
+from engine.model import LeaveType, Nurse, Rank, RosterOutput, ShiftState
 
 # The connection type every layer above annotates with. Aliased here so the
 # service/CLI/web layers depend on the *store's* idea of a connection, not on
@@ -95,12 +95,14 @@ _SCHEMA: dict[str, frozenset[str]] = {
     "roster_nurse": frozenset(
         {"roster_id", "nurse_id", "weekly_hours", "ending_streak"}
     ),
-    "roster_cell": frozenset({"roster_id", "nurse_id", "day_index", "shift"}),
+    "roster_cell": frozenset(
+        {"roster_id", "nurse_id", "day_index", "shift", "leave_type"}
+    ),
 }
 
 # The shape of export_owner_data()'s result; bumped when a field is added,
 # dropped or re-keyed, so a reader of an old file knows what it is looking at.
-EXPORT_FORMAT = 3
+EXPORT_FORMAT = 4
 
 
 class RosterExistsError(ValueError):
@@ -217,6 +219,10 @@ class StoredRoster:
     everywhere at once). ``nurse_ids`` maps each of those names to the row id
     the week actually holds, so a caller can tell a departed nurse's week from
     a namesake's: see :meth:`for_members`.
+
+    ``leave_kinds`` maps a name to ``{day_index: kind}`` for the Leave days
+    whose kind was stored (decision 039). Weeks stored before that have none,
+    and their leave reads as plain "Leave".
     """
 
     week_start: datetime.date
@@ -224,6 +230,7 @@ class StoredRoster:
     weekly_hours: dict[str, int]
     ending_streak: dict[str, int]
     nurse_ids: dict[str, int]
+    leave_kinds: dict[str, dict[int, LeaveType]] = field(default_factory=dict)
 
     def for_members(self, member_ids: set[int]) -> "StoredRoster":
         """This week restricted to the nurses whose row id is in ``member_ids``.
@@ -242,6 +249,7 @@ class StoredRoster:
             weekly_hours={n: h for n, h in self.weekly_hours.items() if n in keep},
             ending_streak={n: s for n, s in self.ending_streak.items() if n in keep},
             nurse_ids={n: i for n, i in self.nurse_ids.items() if n in keep},
+            leave_kinds={n: k for n, k in self.leave_kinds.items() if n in keep},
         )
 
 
@@ -970,8 +978,18 @@ def _rename_active_nurse(
         )
 
 
-def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> int:
+def save_roster(
+    conn: Connection,
+    department_id: int,
+    output: RosterOutput,
+    leave_kinds: dict[str, dict[int, LeaveType]] | None = None,
+) -> int:
     """Persist a generated week for a department; return the new roster id.
+
+    ``leave_kinds`` (name → ``{day_index: kind}``) is what kind of leave each
+    Leave day is. The engine's grid says only "Leave", so the caller, which
+    holds the week's leave entries, passes it alongside. A kind is written
+    only on a day the grid has as Leave; the table's check refuses any other.
 
     Raises ``KeyError`` if the department is unknown, ``RosterExistsError`` if a
     roster for that week already exists (we never silently overwrite an approved
@@ -1012,12 +1030,19 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
                         for name in output.grid
                     ],
                 )
+                kinds = leave_kinds or {}
                 cur.executemany(
                     "INSERT INTO roster_cell "
-                    "(roster_id, nurse_id, day_index, shift) "
-                    "VALUES (%s, %s, %s, %s)",
+                    "(roster_id, nurse_id, day_index, shift, leave_type) "
+                    "VALUES (%s, %s, %s, %s, %s)",
                     [
-                        (roster_id, id_of[name], day_index, state.value)
+                        (
+                            roster_id,
+                            id_of[name],
+                            day_index,
+                            state.value,
+                            _leave_value(state, kinds.get(name, {}).get(day_index)),
+                        )
                         for name, states in output.grid.items()
                         for day_index, state in enumerate(states)
                     ],
@@ -1028,6 +1053,11 @@ def save_roster(conn: Connection, department_id: int, output: RosterOutput) -> i
             f"already exists for department {department_id}"
         ) from exc
     return roster_id
+
+
+def _leave_value(state: ShiftState, kind: LeaveType | None) -> str | None:
+    """The stored ``leave_type`` of one cell: its kind on a Leave day, else null."""
+    return kind.value if kind is not None and state is ShiftState.LEAVE else None
 
 
 # ---------------------------------------------------------------------------
@@ -1272,6 +1302,10 @@ def _roster_to_dict(roster: StoredRoster) -> dict[str, Any]:
         },
         "weekly_hours": roster.weekly_hours,
         "ending_streak": roster.ending_streak,
+        "leave_kinds": {
+            name: {str(day): kind.value for day, kind in sorted(days.items())}
+            for name, days in roster.leave_kinds.items()
+        },
     }
 
 
@@ -1376,7 +1410,7 @@ def _build_stored_rosters(
     # so appending rebuilds the 7-element grid list without per-cell sorting.
     cells: dict[int, list[tuple[Any, ...]]] = {}
     for r in conn.execute(
-        "SELECT rc.roster_id, n.name, rc.day_index, rc.shift "
+        "SELECT rc.roster_id, n.name, rc.day_index, rc.shift, rc.leave_type "
         "FROM roster_cell rc JOIN nurse n ON n.id = rc.nurse_id "
         "WHERE rc.roster_id = ANY(%s) "
         "ORDER BY rc.roster_id, n.name, n.id, rc.day_index",
@@ -1397,16 +1431,21 @@ def _assemble_stored_roster(
     cells: list[tuple[Any, ...]],
 ) -> StoredRoster:
     """One week from its ``(name, id, hours, streak)`` summary rows and its
-    ``(name, day, shift)`` cell rows."""
+    ``(name, day, shift, leave_type)`` cell rows."""
     grid: dict[str, list[ShiftState]] = {}
+    leave_kinds: dict[str, dict[int, LeaveType]] = {}
     for r in cells:
-        grid.setdefault(_as_str(r[0]), []).append(ShiftState(_as_str(r[2])))
+        name = _as_str(r[0])
+        grid.setdefault(name, []).append(ShiftState(_as_str(r[2])))
+        if r[3] is not None:
+            leave_kinds.setdefault(name, {})[_as_int(r[1])] = LeaveType(_as_str(r[3]))
     return StoredRoster(
         week_start=week_start,
         grid=grid,
         weekly_hours={_as_str(r[0]): _as_int(r[2]) for r in summary},
         ending_streak={_as_str(r[0]): _as_int(r[3]) for r in summary},
         nurse_ids={_as_str(r[0]): _as_int(r[1]) for r in summary},
+        leave_kinds=leave_kinds,
     )
 
 

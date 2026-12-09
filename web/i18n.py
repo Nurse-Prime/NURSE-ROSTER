@@ -897,6 +897,14 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": "Medelye-verlof",
     },
     "leave.workshop": {"en": "Workshop", "af": "Werkswinkel"},
+    # The short codes a Leave day shows on the register and the printed sheet
+    # (Primus's codes: Ann, Sick, Vac, Comp, Wksp — decision 039).
+    "leave.code.annual": {"en": "Ann", "af": "Jaar"},  # review
+    "leave.code.vacation": {"en": "Vac", "af": "Vak"},  # review
+    "leave.code.sick": {"en": "Sick", "af": "Siek"},  # review
+    "leave.code.compassionate": {"en": "Comp", "af": "Med"},  # review
+    "leave.code.workshop": {"en": "Wksp", "af": "Wksw"},  # review
+    "leave.key_heading": {"en": "Leave codes", "af": "Verlofkodes"},  # review
     "leave.remove": {
         "en": "Clear — works this day",
         "af": "Maak skoon — werk hierdie dag",  # review

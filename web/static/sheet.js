@@ -140,8 +140,8 @@
   }
 
   // "Redo this week": carry the week's days off and leave back to the
-  // register the redo lands on. Leave comes back without its kind, which the
-  // stored week does not keep.
+  // register the redo lands on, each leave day with its kind. A week stored
+  // before kinds were kept (decision 039) has none; it comes back as annual.
   document.querySelectorAll("[data-redo]").forEach(function (link) {
     link.addEventListener("click", function () {
       if (!storeKey) return;
@@ -149,7 +149,9 @@
       document.querySelectorAll(".cell-rest-req[data-nurse], .cell-leave[data-nurse]").forEach(
         function (cell) {
           var key = cell.dataset.nurse + "|" + cell.dataset.date;
-          marks[key] = cell.classList.contains("cell-leave") ? ["leave", ""] : ["requested", ""];
+          marks[key] = cell.classList.contains("cell-leave")
+            ? ["leave", cell.dataset.leave || ""]
+            : ["requested", ""];
         }
       );
       writeMarks(marks);
@@ -195,7 +197,8 @@
     if (state === "requested" || state === "leave") {
       cell.classList.add(state === "requested" ? "is-off" : "is-leave");
       cell.innerHTML = '<span class="lab"></span>';
-      cell.firstChild.textContent = state === "requested" ? I18N.off : I18N.leave;
+      cell.firstChild.textContent =
+        state === "requested" ? I18N.off : I18N.code[cell.dataset.leave] || I18N.leave;
     } else {
       cell.textContent = "·";
     }
@@ -338,8 +341,8 @@
       var input = document.createElement("input");
       input.type = "hidden";
       input.name = "off";
-      // A leave mark whose kind was not kept (a redo) posts as annual leave;
-      // the engine treats every kind of leave the same and stores none.
+      // A leave mark with no kind (a redo of a week stored before kinds were
+      // kept) posts as annual leave.
       input.value =
         cell.dataset.nurse +
         "|" +
