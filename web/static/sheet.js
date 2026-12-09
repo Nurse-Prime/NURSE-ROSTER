@@ -314,7 +314,7 @@
   });
   saveMarks();
 
-  // --- slide along a row to mark several days (problem 4, 2026-12-08) -----
+  // --- slide along a row to mark several days -------------------------------
   // A finger (or mouse) pressed on a day and slid sideways selects the run of
   // that nurse's days between where it started and where it is, then the
   // usual menu opens for the whole run — a five-day workshop in one move.
