@@ -272,7 +272,8 @@ def test_add_nurses_inserts_a_whole_team_at_once(conn: store.Connection) -> None
     )
 
     names = [n.name for n in store.load_department(conn, 1).nurses]
-    assert names == ["A. Eiman", "A. Martin", "C. Saul"]  # ordered by name
+    # The order entered: the seeded A. Martin first, then the two just added.
+    assert names == ["A. Martin", "A. Eiman", "C. Saul"]
 
 
 def test_add_nurses_rejects_a_duplicate_and_inserts_nothing(
