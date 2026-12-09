@@ -297,18 +297,76 @@
   border-radius: var(--radius-lg);
   background: var(--color-surface);
 }
+/* The name is the card: set in the page-title serif, full ink, so a new card
+   reads as a new person at a glance. Rank and count ride above it, quiet. */
 .carry-who {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    "rank count"
+    "name name";
   align-items: baseline;
-  gap: var(--space-2);
-  margin: 0 0 var(--space-2);
+  column-gap: var(--space-2);
+  /* Bleeds into the card padding so the wash and the focus ring clear the text. */
+  margin: 0 calc(-1 * var(--space-2)) var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+}
+.carry-who .rank-prefix {
+  grid-area: rank;
+  font-size: 0.875rem;
   font-weight: 600;
 }
+.carry-name {
+  grid-area: name;
+  font-family: var(--font-serif);
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.015em;
+  color: var(--color-ink);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .carry-count {
-  margin-left: auto;
-  font-weight: 400;
+  grid-area: count;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
   color: var(--color-ink-muted);
+}
+.carry-who:focus {
+  outline: none;
+}
+.carry-who:focus-visible {
+  box-shadow: var(--focus-ring);
+}
+
+/* While one card hands over to the next: the sliding card must not widen the
+   page, and a tap mid-slide must not land on the next nurse's chips. */
+.carry-stack.is-moving {
+  overflow-x: clip;
+  pointer-events: none;
+}
+
+/* Reduced motion: no slide — a short wash behind the new name instead. */
+.carry-who.is-new {
+  animation: carry-new 1400ms ease-in;
+}
+/* style.css cuts every animation to nothing under reduced motion; this one is
+   a colour fade, not movement, and it is the only cue left. */
+@media (prefers-reduced-motion: reduce) {
+  .carry-who.is-new {
+    animation-duration: 1400ms !important;
+  }
+}
+@keyframes carry-new {
+  0%,
+  45% {
+    background-color: var(--color-primary-tint);
+  }
+  100% {
+    background-color: transparent;
+  }
 }
 .carry-q {
   margin: 0 0 var(--space-3);
