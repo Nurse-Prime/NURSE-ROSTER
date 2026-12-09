@@ -898,7 +898,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "leave.workshop": {"en": "Workshop", "af": "Werkswinkel"},
     # The short codes a Leave day shows on the register and the printed sheet
-    # (Primus's ruling 2026-12-08: Ann, Sick, Vac, Comp, Wksp; decision 039).
+    # (Primus's codes: Ann, Sick, Vac, Comp, Wksp — decision 039).
     "leave.code.annual": {"en": "Ann", "af": "Jaar"},  # review
     "leave.code.vacation": {"en": "Vac", "af": "Vak"},  # review
     "leave.code.sick": {"en": "Sick", "af": "Siek"},  # review
