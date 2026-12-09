@@ -217,6 +217,13 @@ a {
   text-underline-offset: 2px;
 }
 
+/* hidden means hidden. Any class that sets display (.btn, .sheet-row, …)
+   otherwise beats the browser's own [hidden] rule, and a line or button the
+   script hid stays on screen. */
+[hidden] {
+  display: none !important;
+}
+
 /* No 300ms tap delay, no grey flash; feedback comes from each control's own
    :active / :focus state. */
 a, button, input, select,

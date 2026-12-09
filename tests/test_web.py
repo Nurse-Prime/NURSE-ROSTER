@@ -1246,7 +1246,7 @@ def test_initial_sheet_explains_bulk_entry_and_confirms_saved_members(
     instructions = client.get(f"{unit_path(dsn, 'Fresh')}/sheet").get_data(as_text=True)
     assert "Who works on your ward?" in instructions
     assert "A new line opens as you type." in instructions
-    assert 'class="sheet-scroll"' in instructions
+    assert 'class="sheet-grid' in instructions
     assert "Full name, e.g. N. Shikongo…" in instructions
 
     resp = client.post(
