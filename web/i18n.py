@@ -1116,6 +1116,14 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Who works on your ward?",
         "af": "Wie werk in jou saal?",  # review
     },
+    "sheet.slide_hint": {
+        "en": "Slide along a nurse's row to mark several days at once.",
+        # review
+        "af": (
+            "Skuif langs 'n verpleegkundige se ry om 'n paar dae op een slag "
+            "te merk."
+        ),
+    },
     "warn.assumed_fresh": {
         "en": (
             "Not answered yet: {names}. The roster treats them as off on "
