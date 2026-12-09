@@ -394,6 +394,18 @@
   display: none;
 }
 
+/* Slide along a row to mark several days (sheet.js): sideways belongs to the
+   slide, up-and-down still scrolls the page, and pinch-zoom still works. */
+.sheet-row .cell.io {
+  touch-action: pan-y pinch-zoom;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.slide-hint {
+  margin: var(--space-1) 0 0;
+  font-size: 0.875rem;
+}
+
 /* Leave codes spelled out under the grid: the tag as the grid draws it, then
    its meaning. Wraps on a phone; prints with the sheet. */
 .leave-key {

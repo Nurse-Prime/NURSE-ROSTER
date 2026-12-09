@@ -299,12 +299,107 @@
       cell.dataset.leave = mark[1] || "";
     }
     render(cell);
-    cell.addEventListener("click", function () {
+    cell.addEventListener("click", function (event) {
+      if (slid) return; // the slide already opened the menu for its run
+      // Shift-click (or Shift+Enter) marks the run from the last day she
+      // picked in this row — the keyboard's way to do what a slide does.
+      if (event.shiftKey && anchor && anchor !== cell && anchor.dataset.nurse === cell.dataset.nurse) {
+        openRun(run(anchor, cell), cell);
+        return;
+      }
+      anchor = cell;
       selection = [cell];
       openMenu(selection, cell.dataset.nurse + " · " + cell.dataset.label, cell);
     });
   });
   saveMarks();
+
+  // --- slide along a row to mark several days -------------------------------
+  // A finger (or mouse) pressed on a day and slid sideways selects the run of
+  // that nurse's days between where it started and where it is, then the
+  // usual menu opens for the whole run — a five-day workshop in one move.
+  // Only one nurse's row, only a run without gaps. touch-action: pan-y on the
+  // cells keeps up-and-down for scrolling the page; a plain tap is untouched.
+  var anchor = null; // the last single day picked, for Shift-click
+  var press = null; // { cell, id } while a pointer is down on a day
+  var slid = false; // true from a slide's release until its click has passed
+
+  function rowOf(cell) {
+    return cells.filter(function (c) {
+      return c.dataset.nurse === cell.dataset.nurse;
+    });
+  }
+
+  function run(from, to) {
+    var row = rowOf(from);
+    var a = row.indexOf(from);
+    var b = row.indexOf(to);
+    return row.slice(Math.min(a, b), Math.max(a, b) + 1);
+  }
+
+  function openRun(days, from) {
+    selection = days;
+    selection.forEach(paint);
+    var first = days[0].dataset.label;
+    var last = days[days.length - 1].dataset.label;
+    openMenu(selection, days[0].dataset.nurse + " · " + first + " – " + last, from);
+  }
+
+  function clearSlide() {
+    selection.forEach(function (cell) {
+      cell.classList.remove("is-selected");
+    });
+    selection = [];
+    press = null;
+  }
+
+  cells.forEach(function (cell) {
+    cell.addEventListener("pointerdown", function (event) {
+      if (event.button !== 0 || !menu.hidden) return;
+      press = { cell: cell, id: event.pointerId, moved: false };
+    });
+  });
+
+  document.addEventListener("pointermove", function (event) {
+    if (!press || event.pointerId !== press.id) return;
+    var hit = document.elementFromPoint(event.clientX, event.clientY);
+    var over = hit && hit.closest ? hit.closest(".cell.io") : null;
+    if (!over || over.dataset.nurse !== press.cell.dataset.nurse) return;
+    if (over === press.cell && !press.moved) return;
+    press.moved = true;
+    selection.forEach(function (cell) {
+      cell.classList.remove("is-selected");
+    });
+    selection = run(press.cell, over);
+    selection.forEach(paint);
+  });
+
+  document.addEventListener("pointerup", function (event) {
+    if (!press || event.pointerId !== press.id) return;
+    var moved = press.moved && selection.length > 1;
+    var from = press.cell;
+    press = null;
+    if (!moved) {
+      clearSlide();
+      return;
+    }
+    // The click that follows this release must not reopen the menu for one
+    // day; it fires in the same task, so a zero-delay reset is enough.
+    slid = true;
+    setTimeout(function () {
+      slid = false;
+    }, 0);
+    anchor = from;
+    openRun(selection, from);
+  });
+
+  // The page began to scroll (or the gesture was taken over): no selection.
+  document.addEventListener("pointercancel", function (event) {
+    if (press && event.pointerId === press.id) clearSlide();
+  });
+
+  var slideHint = document.querySelector("[data-slide-hint]");
+  if (slideHint) slideHint.hidden = false; // the slide needs this script
 
   menu.querySelectorAll(".sheet-opt").forEach(function (opt) {
     opt.addEventListener("click", function () {

@@ -69,6 +69,8 @@
         <p class="muted step-label">{{ t('step.next_week') }}</p>
       {% endif %}
       <h2 id="planning-title">{{ planning_heading }}</h2>
+      {# Shown by sheet.js, which is what makes the slide work. #}
+      <p class="muted slide-hint" data-slide-hint hidden>{{ t('sheet.slide_hint') }}</p>
     </section>
   {% endif %}
 
