@@ -39,7 +39,7 @@
       }
     }
 
-    // A new card must read as a new person (problem 2, 2026-12-08): the
+    // A new card must read as a new person: the
     // ticked chip holds a beat, then the card slides out the way she is going
     // and the next slides in. Taps are blocked until it lands. Reduced motion
     // swaps at once and washes the new name instead.
