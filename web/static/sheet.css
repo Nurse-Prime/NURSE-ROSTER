@@ -33,7 +33,7 @@
 
 /* The week fits the screen at every width (phones: decision 030), so nothing
    scrolls sideways and the page itself is the one scroll box — which is what
-   lets the dates row stick to the top of the screen (problem 6, 2026-12-08).
+   lets the dates row stick to the top of the screen.
    min-content, not max-content: the name-entry lines would otherwise widen
    every fr column and push Fri, Sat and Hrs off a laptop screen. */
 .sheet-grid {
