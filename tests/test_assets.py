@@ -94,3 +94,11 @@ def test_last_off_buttons_that_start_hidden_really_hide() -> None:
     css = (_STATIC / "sheet.css").read_text()
     for selector in (".carry-save[hidden]", ".carry-back[hidden]"):
         assert re.search(re.escape(selector) + r"[^{]*\{\s*display:\s*none", css)
+
+
+def test_hidden_always_hides() -> None:
+    """A class that sets ``display`` beats the browser's own ``[hidden]`` rule,
+    so the script's hidden add-nurse lines and buttons stayed on screen until
+    the stylesheet said ``hidden`` means hidden, whatever the class."""
+    css = (_STATIC / "style.css").read_text()
+    assert re.search(r"\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}", css)

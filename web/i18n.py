@@ -1108,10 +1108,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Who works on your ward?",
         "af": "Wie werk in jou saal?",  # review
     },
-    "sheet.grid_scroll_label": {
-        "en": "Scrollable weekly staff register",
-        "af": "Blaaibare weeklikse personeelregister",
-    },
     "warn.assumed_fresh": {
         "en": (
             "Not answered yet: {names}. The roster treats them as off on "

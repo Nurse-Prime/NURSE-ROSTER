@@ -31,24 +31,17 @@
 
 /* --- the grid ------------------------------------------------------------ */
 
-.sheet-scroll {
-  max-width: 100%;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-color: var(--color-primary) var(--color-sunken);
-}
-.sheet-scroll:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
+/* The week fits the screen at every width (phones: decision 030), so nothing
+   scrolls sideways and the page itself is the one scroll box — which is what
+   lets the dates row stick to the top of the screen (problem 6, 2026-12-08).
+   min-content, not max-content: the name-entry lines would otherwise widen
+   every fr column and push Fri, Sat and Hrs off a laptop screen. */
 .sheet-grid {
-  min-width: max-content;
+  min-width: min-content;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
-  /* clip, not hidden: hidden makes the grid its own scroll container, and the
-     sticky name column then never sticks while the week scrolls sideways. */
+  /* clip, not hidden: hidden makes the grid a scroll container, and the dates
+     row would then stick to the grid instead of the screen. */
   overflow: clip;
   background: var(--color-surface);
 }
@@ -64,8 +57,13 @@
   border-top: 0;
 }
 
+/* The dates row stays on screen while she scrolls down a long team. */
 .sheet-cols {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   background: var(--color-sunken);
+  box-shadow: 0 1px 0 var(--color-border);
   font-size: 0.8rem;
 }
 .sheet-cols .day-col {
@@ -240,8 +238,10 @@
   background: var(--color-bg);
   border-top: 1px solid var(--color-border);
 }
+/* .action-bar is a column, so a flex-basis here would be a height: the old
+   12rem left a third of a laptop screen empty under the sentence. */
 .bar-say {
-  flex: 1 1 12rem;
+  flex: none;
   margin: 0;
   color: var(--color-ink-muted);
 }
@@ -438,8 +438,10 @@
   margin-left: auto;
 }
 
-/* A focused cell scrolled into view must clear the sticky action bar. */
+/* A focused cell scrolled into view must clear the sticky action bar below
+   and the sticky dates row above. */
 html:has(.sheet-bar) {
+  scroll-padding-top: 4rem;
   scroll-padding-bottom: 9rem;
 }
 
@@ -498,7 +500,6 @@ html:has(.sheet-bar) {
     padding-top: var(--space-2);
   }
   .bar-say {
-    flex-basis: 100%;
     font-size: 0.875rem;
     line-height: 1.35;
   }
@@ -546,11 +547,12 @@ html:has(.sheet-bar) {
   .day-col.is-locked {
     opacity: 1;
   }
-  .sheet-scroll {
-    overflow: visible;
-  }
   .sheet-grid {
     min-width: 0;
+  }
+  .sheet-cols {
+    position: static;
+    box-shadow: none;
   }
   .sheet-row.is-entry {
     display: none;

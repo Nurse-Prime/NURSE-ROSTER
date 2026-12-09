@@ -115,35 +115,33 @@
       action="{{ url_for('pages.sheet', **facility.url_kwargs) }}"
     >
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      <div class="sheet-scroll" role="region" aria-label="{{ t('sheet.grid_scroll_label') }}" tabindex="0">
-        <div
-          class="sheet-grid{{ ' is-empty' if state == 'empty' }}"
-          role="table"
-          aria-label="{{ t('sheet.title') }}"
-          data-marks-key="{{ facility.id }}:{{ week.isoformat() }}"
-        >
-          <div class="sheet-row sheet-cols" role="row">
-            <div class="name-col name-col-head" role="columnheader">{{ t('col.name_and_rank') }}</div>
-            {% for day_name, day_num, iso in days %}
-              <div class="day-col{{ ' is-locked' if state == 'empty' }}" role="columnheader">
-                <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
-              </div>
-            {% endfor %}
-            <div class="hrs-col" role="columnheader">{{ t('col.hrs') }}</div>
-          </div>
-          {% if state != 'empty' %}
-            {{ rank_band_rows(bands, days, off_map, cells_for, hours_for) }}
-          {% endif %}
-          {# Entry lines open the sheet, and come back under the saved bands whenever
-             a submit was refused — her typing must survive the re-render, or the
-             sheet silently eats a name (the worst failure this screen can have).
-             On a team still being marked they wait behind "Add a nurse". #}
-          {% if state == 'empty' or entered %}
-            {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
-          {% elif state == 'team' %}
-            {{ name_entry_lines(ranks, add_lines, adding=true) }}
-          {% endif %}
+      <div
+        class="sheet-grid{{ ' is-empty' if state == 'empty' }}"
+        role="table"
+        aria-label="{{ t('sheet.title') }}"
+        data-marks-key="{{ facility.id }}:{{ week.isoformat() }}"
+      >
+        <div class="sheet-row sheet-cols" role="row">
+          <div class="name-col name-col-head" role="columnheader">{{ t('col.name_and_rank') }}</div>
+          {% for day_name, day_num, iso in days %}
+            <div class="day-col{{ ' is-locked' if state == 'empty' }}" role="columnheader">
+              <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
+            </div>
+          {% endfor %}
+          <div class="hrs-col" role="columnheader">{{ t('col.hrs') }}</div>
         </div>
+        {% if state != 'empty' %}
+          {{ rank_band_rows(bands, days, off_map, cells_for, hours_for) }}
+        {% endif %}
+        {# Entry lines open the sheet, and come back under the saved bands whenever
+           a submit was refused — her typing must survive the re-render, or the
+           sheet silently eats a name (the worst failure this screen can have).
+           On a team still being marked they wait behind "Add a nurse". #}
+        {% if state == 'empty' or entered %}
+          {{ name_entry_lines(ranks, [blank_lines, entered|length]|max, entered) }}
+        {% elif state == 'team' %}
+          {{ name_entry_lines(ranks, add_lines, adding=true) }}
+        {% endif %}
       </div>
 
       {% if state == 'team' and not entered %}
