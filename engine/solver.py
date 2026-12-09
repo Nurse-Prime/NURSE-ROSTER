@@ -811,10 +811,10 @@ def _solo_collision_reason(
     streak = carry_over.get(nurse.name, 0)
     if "H7" in involved and streak:
         facts.append(
-            f"her {streak}-day work streak carried in from last week forces "
+            f"a {streak}-day work streak carried in from last week forces "
             "rest at the start of the week"
         )
-    # pinned_cells filters to the nurses given, so this is her pins only.
+    # pinned_cells filters to the nurses given, so these are this nurse's pins only.
     pinned_dates = sorted(
         day for _, day in pinned_cells(requests, leave, [nurse], week_start).all
     )
@@ -823,27 +823,30 @@ def _solo_collision_reason(
             (week_start + datetime.timedelta(days=d)).strftime("%A %d %b")
             for d in pinned_dates
         )
-        facts.append(f"her fixed day(s) off ({dates}) cannot be moved")
+        facts.append(f"the fixed day(s) off ({dates}) cannot be moved")
 
     mechanisms: list[str] = []
     if "H9" in involved:
         mechanisms.append(
-            "her full days would have to fall back-to-back, which is not allowed"
+            "the full days would have to fall back-to-back, which is not allowed"
         )
 
     story = (
         "; ".join(facts + mechanisms)
         if (facts or mechanisms)
         else (
-            "her fixed days off, weekly shift counts, and rest rules leave no "
+            "the fixed days off, weekly shift counts, and rest rules leave no "
             "legal arrangement"
         )
     )
     advice = (
         "If the carry-over streak is wrong, correct it; otherwise move a "
-        "requested day off next to her rest, or escalate."
+        "requested day off next to the rest days, or escalate."
         if streak
-        else "Review her requested days off and leave for this week, or escalate."
+        else (
+            "Review this nurse's requested days off and leave for this week, "
+            "or escalate."
+        )
     )
     return (
         f"{nurse.name} cannot be scheduled legally this week, no matter how "

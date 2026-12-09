@@ -23,6 +23,27 @@ def test_every_catalog_entry_has_all_supported_languages() -> None:
             assert entry.get(code), f"catalog key {key!r} is missing {code!r}"
 
 
+# Afrikaans "sy" is also "its": these keys use it for a facility or a
+# department ("sy span" — its team), never for a nurse.
+_AF_SY_MEANS_ITS = {
+    "facility_delete.note",
+    "facility_delete.warning",
+    "department_delete.note",
+    "department_delete.warning",
+}
+
+
+def test_no_copy_assumes_a_nurse_is_a_woman() -> None:
+    # Some nurses are men. The copy names the nurse, or says "the nurse",
+    # rather than "she" or "he".
+    english = re.compile(r"\b(she|her|hers|herself|he|him|his|himself)\b", re.I)
+    afrikaans = re.compile(r"\b(sy|haar|hy|hom)\b", re.I)
+    for key, entry in i18n._CATALOG.items():
+        assert not english.search(entry["en"]), key
+        if key not in _AF_SY_MEANS_ITS:
+            assert not afrikaans.search(entry["af"]), key
+
+
 def test_day_names_cover_the_week_in_every_language() -> None:
     for code in i18n.LANGUAGES:
         assert len(i18n.day_names(code)) == 7
@@ -162,8 +183,8 @@ def test_rotation_summary_text_sunday_overdue_names_self_requested_cause() -> No
     en = i18n.rotation_summary_text(summary, "en")
     assert en.sunday_note == (
         "Hasn't had a full-day Sunday in 7 weeks — most nurses on this team "
-        "get one about every 3 weeks. She asked to be off on 3 of the last "
-        "4 Sundays herself."
+        "get one about every 3 weeks. Asked to be off on 3 of the last 4 "
+        "Sundays."
     )
     af = i18n.rotation_summary_text(summary, "af")
     assert af.sunday_note is not None
@@ -190,9 +211,8 @@ def test_rotation_summary_text_weekend_teed_up_localises() -> None:
     )
     en = i18n.rotation_summary_text(summary, "en")
     assert en.weekend_note == (
-        "She's resting this Friday and Saturday — if the week allows, "
-        "she'll also get next Sunday and Monday off, completing a full "
-        "weekend."
+        "Resting this Friday and Saturday — if the week allows, also off "
+        "next Sunday and Monday, completing a full weekend."
     )
     af = i18n.rotation_summary_text(summary, "af")
     assert af.weekend_note is not None

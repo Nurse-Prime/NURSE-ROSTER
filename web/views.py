@@ -3,7 +3,7 @@
 The register (the sheet) is the interface (decision 005): one screen per roster
 unit that enters the team, takes the week's marks, and calls
 :func:`app.service.generate_week` to fill itself in place. The carry-over
-question ("When was she last off?") has a page of its own that the register
+question ("When was <name> last off?") has a page of its own that the register
 sends her to first (spec §5). Around them sit the team page and its editor, the
 saved-weeks list, settings, and the facility and department forms, all wrapping
 the existing :mod:`app.store` functions. Each handler is thin — load/act via
@@ -518,7 +518,7 @@ def sheet(department_id: int) -> ResponseReturnValue:
 
 @bp.route("/d/<int:department_id>/last-off", methods=["GET", "POST"])
 def last_off(department_id: int) -> ResponseReturnValue:
-    """The "When was she last off?" question, on a page of its own (spec §5.2).
+    """The "When was <name> last off?" question, on a page of its own (spec §5.2).
 
     The register sends her here while anyone is asked, and this page sends her
     back once nobody is; both decide through :func:`_asked_nurses` on the same
@@ -973,7 +973,7 @@ def _asked_nurses(
     rostered: set[str],
     seam: datetime.date,
 ) -> list[Nurse]:
-    """The nurses "When was she last off?" must still be asked (spec §6).
+    """The nurses "When was <name> last off?" must still be asked (spec §6).
 
     Never rostered — a rostered nurse's streak comes from the grid the tool
     itself produced (decision 008) — and with no answer about this ``seam``.
@@ -1191,7 +1191,7 @@ def team_edit(department_id: int) -> ResponseReturnValue:
         "success",
     )
     # Back to the register, the hub (decision 005), where any nurse just added
-    # is asked "When was she last off?" before the next roster.
+    # is asked "When was <name> last off?" before the next roster.
     return redirect(_unit_url("pages.sheet", fac))
 
 

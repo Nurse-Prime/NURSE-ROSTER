@@ -17,7 +17,7 @@
           <span class="rank-prefix">{{ card.nurse.rank.value }}</span> <span translate="no">{{ card.nurse.name }}</span>
           <span class="carry-count">{{ loop.index }} {{ t('carry.of') }} {{ cards|length }}</span>
         </p>
-        <p class="carry-q" id="q{{ loop.index0 }}">{{ t('field.last_off') }}</p>
+        <p class="carry-q" id="q{{ loop.index0 }}">{{ t('field.last_off').format(name=card.nurse.name) }}</p>
         {# One radio group per nurse: the dates and "New here, or on leave" are
            alternatives to each other, named by her and the question. #}
         <div

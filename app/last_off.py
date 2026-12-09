@@ -1,6 +1,6 @@
 """The last-off answer and the one formula that turns it into a carry-over count.
 
-A nurse's answer to "when was she last off?" is stored as the date itself plus
+A nurse's answer to "when was <name> last off?" is stored as the date itself plus
 the Saturday seam the question was about (spec §6). The 0-6 count the engine
 needs is derived here, in one place, each time a roster is made. An answer
 about a different seam is never trusted for a count it cannot prove: a stale
