@@ -275,7 +275,7 @@ project — completely separate from local dev (which uses the local stack).
   `CANONICAL_HOST=off-on-duty.com` makes the app 301-redirect `www` to the apex;
   the `*.onrender.com` URL is left serving (Render's health check uses it) with
   a `noindex` header, so search engines still index one address.
-- **Schema:** applied to the hosted project with `supabase db push` (the
+- **Schema:** applied to the hosted project with `supabase db push --remote` (the
   project is linked; migrations live in `supabase/migrations/`).
 - **Supabase Auth:** Site URL + Redirect URLs must include
   `https://off-on-duty.com` (Dashboard → Authentication → URL Configuration) or

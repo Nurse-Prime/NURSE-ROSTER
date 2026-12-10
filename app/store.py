@@ -396,7 +396,7 @@ def _verify_schema(conn: Connection) -> None:
         raise RuntimeError(
             f"this database is missing {', '.join(missing)} — it has not been "
             "migrated as far as this code needs: a file in supabase/migrations/ "
-            "never reached it. Production: supabase db push from main "
+            "never reached it. Production: supabase db push --remote from main "
             "(docs/runbook.md, Deploy). Locally: supabase db reset"
         )
 
