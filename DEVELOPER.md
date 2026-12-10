@@ -482,7 +482,7 @@ Forward-only, matching Supabase's model — there are no down files.
 ```bash
 supabase migration new my_change     # creates a timestamped file
 supabase db reset                    # local: rebuild from scratch, re-apply all
-supabase db push                     # apply to the linked hosted project
+supabase db push --remote            # apply to the linked hosted project
 ```
 
 ---
@@ -677,7 +677,7 @@ separate from local development.
 | Build | `pip install -r requirements.txt` |
 | Start | `gunicorn -c gunicorn.conf.py "web:create_app()"` |
 | Python | pinned by `.python-version` |
-| Schema | `supabase db push` (project is linked) |
+| Schema | `supabase db push --remote` (project is linked) |
 
 `gunicorn.conf.py` raises the worker timeout to **120s**. This matters: the
 default is 30s, the solver alone is allowed 30s, and adding the database

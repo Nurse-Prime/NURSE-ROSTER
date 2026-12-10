@@ -70,11 +70,13 @@ code needs in the database must already be there. To ship:
 
    ```bash
    git checkout <the PR branch> && git pull
-   supabase db push --dry-run     # must list exactly the new file(s), nothing else
-   supabase db push
+   supabase db push --remote --dry-run     # must list exactly the new file(s), nothing else
+   supabase db push --remote
    ```
 
-   The CLI on your Mac is linked to the project and logged in. The free plan has no GitHub
+   The CLI on your Mac is linked to the project and logged in. Since CLI 3.x a plain
+   `supabase db push` targets the *local* stack; `--remote` is what reaches production (its
+   output names the target: `project nurse-roster … production`). The free plan has no GitHub
    integration, so this push is the only way a migration reaches production. Merging first
    deploys code against the old schema: on 2026-10-07 the nurse-identity migration was merged
    without this push and every signed-in page failed until it was pushed the next day. A
@@ -157,10 +159,12 @@ forward-only and have no down file, so the backup is the rollback. Before mergin
   project**, then Render → **Manual Deploy**. The keep-alive (decision 036) exists to prevent
   this; if it happened anyway, check the Actions tab for failed "Database keep-alive" runs.
 
+- **`supabase` prints nothing and exits 137** (even `supabase --version`) → macOS is killing a
+  binary whose code signature broke. `brew reinstall supabase`.
 - **`ENV=production` boot failure naming a variable** → that secret is missing in Render. Set it.
 - **A deploy fails to start with `this database is missing <table.column> …`** → the code is
   ahead of the schema: a migration was merged but never pushed. From `main`:
-  `supabase db push` (*Deploy*, step 2), then redeploy. Render keeps the previous version
+  `supabase db push --remote` (*Deploy*, step 2), then redeploy. Render keeps the previous version
   serving meanwhile (decision 023). Before that check existed this showed instead as
   "something went wrong" on every signed-in page while public pages stayed fine — 2026-10-07.
 - **Signed-in pages list no facilities, or a write fails with "violates row-level security
