@@ -65,6 +65,7 @@
   --border-subtle: rgb(38 33 30 / 0.09);
   --border-strong: rgb(38 33 30 / 0.22);
   --border-input: rgb(38 33 30 / 0.50);   /* form fields: >= 3:1 on white */
+  --border-card: #e2e8f0;                 /* facility cards on the home page */
 
   /* --- Surface interactions ---------------------------------------------- */
   --surface-hover: rgb(38 33 30 / 0.055);
@@ -349,6 +350,8 @@ main {
   max-width: 900px;
   margin: 0 auto;
 }
+/* The facility list fills a desktop with cards instead of one narrow column. */
+main.main-wide { max-width: 1200px; }
 
 /* ===========================================================================
    Type — editorial serif for page titles, system sans for body/UI.
@@ -584,6 +587,113 @@ h1, h2, h3 { text-wrap: balance; }
   margin-left: auto;
   color: var(--color-ink-faint);
   display: inline-flex;
+}
+
+/* ===========================================================================
+   Home — the facility list as status cards: a welcome, then a grid that
+   stacks on a phone and fills the row on a desktop.
+   =========================================================================== */
+.welcome { margin: var(--space-4) 0 var(--space-6); }
+.welcome h1 {
+  font-size: clamp(2.1rem, 1.7rem + 1.6vw, 2.75rem);
+  margin-bottom: var(--space-2);
+}
+.welcome-lead {
+  margin: 0;
+  font-size: 1.1rem;
+  color: var(--color-ink-muted);
+}
+
+.facility-grid {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  gap: var(--space-4);
+}
+
+.facility-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  height: 100%;
+  padding: var(--space-5);
+  background: var(--color-surface);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-1);
+  color: var(--color-ink);
+  text-decoration: none;
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out),
+    background-color var(--dur-fast) var(--ease-out);
+}
+.facility-card:active { background: var(--surface-hover); }
+.facility-card:focus-visible {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-2), var(--focus-ring);
+  border-radius: var(--radius-lg);
+}
+/* The lift is for a real pointer; on a phone a tap just opens the facility. */
+@media (hover: hover) {
+  .facility-card:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .facility-card:hover,
+  .facility-card:focus-visible { transform: none; }
+}
+
+.facility-card-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-family: var(--font-serif);
+  font-size: 1.3rem;
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.facility-card-name .icon { color: var(--color-primary); }
+
+.facility-card-stats {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.facility-card-foot {
+  display: flex;
+  align-items: center;
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+/* Status pill: an icon and a word, so colour never carries the meaning alone. */
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-pill, 999px);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+.status-ready {
+  background: var(--color-primary-tint);
+  color: var(--color-primary-press);
+}
+.status-needs_planning {
+  background: var(--color-warn-bg);
+  color: var(--color-warn-ink);
+}
+.status-no_team {
+  background: var(--color-sunken);
+  color: var(--color-ink-muted);
 }
 
 /* ===========================================================================

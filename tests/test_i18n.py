@@ -249,6 +249,7 @@ _DYNAMIC_KEYS = (
     re.compile(r"^error\.page\.\w+\.title$"),  # error.html: message_key ~ '.title'
     re.compile(r"^landing\.faq\.[qa]\d+$"),  # landing.html: 'landing.faq.q' ~ n
     re.compile(r"^leave\.code\.\w+$"),  # display.cell_style + sheet.html, by kind
+    re.compile(r"^facilities\.status\.\w+$"),  # facilities.html, by planning status
 )
 
 

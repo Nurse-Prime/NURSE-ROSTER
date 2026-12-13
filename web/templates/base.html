@@ -110,7 +110,7 @@
       {% endif %}
     </header>
     {% endblock %}
-    <main>
+    <main class="{% block main_class %}{% endblock %}">
       {% with messages = get_flashed_messages(with_categories=true) %}
         {% for category, message in messages %}
           <div class="flash flash-{{ category }}" role="status">{{ message }}</div>

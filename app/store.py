@@ -206,6 +206,24 @@ class StoredFacility:
 
 
 @dataclass(frozen=True)
+class FacilitySummary:
+    """What the facility list shows about one facility, from one query.
+
+    ``staff`` is the active nurses across all its departments. ``planned_week``
+    is the newest week *every* department has stored — the earliest of each
+    department's newest — and ``None`` while any department (or the facility,
+    with none yet) has no week at all.
+    """
+
+    id: int
+    name: str
+    kind: str
+    departments: int
+    staff: int
+    planned_week: datetime.date | None
+
+
+@dataclass(frozen=True)
 class StoredRoster:
     """A generated week as persisted: the grid plus its per-nurse summary.
 
@@ -1128,6 +1146,42 @@ def list_facilities(
         (owner_id,),
     ).fetchall()
     return [(_as_int(r[0]), _as_str(r[1]), _as_str(r[2])) for r in rows]
+
+
+def list_facility_summaries(
+    conn: Connection, owner_id: uuid.UUID
+) -> list[FacilitySummary]:
+    """Return a :class:`FacilitySummary` for every facility ``owner_id`` owns.
+
+    Ordered by name. One round trip however many facilities and departments
+    there are. ``MIN`` skips a department with no weeks, so the ``CASE`` keeps
+    one unplanned department from hiding behind its planned siblings.
+    """
+    rows = conn.execute(
+        "SELECT f.id, f.name, f.kind, COUNT(d.id), COALESCE(SUM(d.staff), 0)::int, "
+        "CASE WHEN COUNT(d.latest) = COUNT(d.id) THEN MIN(d.latest) END "
+        "FROM facility f LEFT JOIN ("
+        "  SELECT dep.id, dep.facility_id,"
+        "    (SELECT COUNT(*) FROM nurse n"
+        "     WHERE n.department_id = dep.id AND n.active) AS staff,"
+        "    (SELECT MAX(r.week_start) FROM roster r"
+        "     WHERE r.department_id = dep.id) AS latest"
+        "  FROM department dep"
+        ") d ON d.facility_id = f.id "
+        "WHERE f.owner_id = %s GROUP BY f.id, f.name, f.kind ORDER BY f.name",
+        (owner_id,),
+    ).fetchall()
+    return [
+        FacilitySummary(
+            id=_as_int(r[0]),
+            name=_as_str(r[1]),
+            kind=_as_str(r[2]),
+            departments=_as_int(r[3]),
+            staff=_as_int(r[4]),
+            planned_week=_as_date(r[5]) if r[5] is not None else None,
+        )
+        for r in rows
+    ]
 
 
 def list_departments(conn: Connection, facility_id: int) -> list[tuple[int, str]]:
