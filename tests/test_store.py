@@ -147,6 +147,97 @@ def test_list_facilities(conn: store.Connection) -> None:
     ]
 
 
+_SUN = datetime.date(2026, 1, 4)
+
+
+def _store_week(
+    conn: store.Connection, department_id: int, week_start: datetime.date
+) -> None:
+    """Save a minimal week for the ``_team()`` department starting ``week_start``."""
+    names = [n.name for n in _team()]
+    store.save_roster(
+        conn,
+        department_id,
+        RosterOutput(
+            week_start=week_start,
+            grid={n: [ShiftState.FULL] * 5 + [ShiftState.REST] * 2 for n in names},
+            weekly_hours={n: 55 for n in names},
+            ending_streak={n: 0 for n in names},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+
+
+def test_facility_summaries_count_active_staff_only(conn: store.Connection) -> None:
+    """A nurse who left is not counted; the list is ordered by name."""
+    department_id = _save_unit(conn, "Bravo")
+    _save_unit(conn, "Alpha", team=[Nurse(name="Solo", rank=Rank.RN)])
+    store.remove_nurse(conn, department_id, "C.C. Saul")
+
+    summaries = store.list_facility_summaries(conn, OWNER)
+
+    assert [(s.name, s.staff, s.departments) for s in summaries] == [
+        ("Alpha", 1, 1),
+        ("Bravo", 2, 1),
+    ]
+
+
+def test_facility_summary_planned_week_is_the_newest_stored(
+    conn: store.Connection,
+) -> None:
+    """A unit with no weeks has none; with weeks, the newest one."""
+    department_id = _save_unit(conn)
+    assert store.list_facility_summaries(conn, OWNER)[0].planned_week is None
+
+    _store_week(conn, department_id, _SUN)
+    _store_week(conn, department_id, _SUN + datetime.timedelta(days=7))
+
+    summary = store.list_facility_summaries(conn, OWNER)[0]
+    assert summary.planned_week == _SUN + datetime.timedelta(days=7)
+
+
+def test_facility_summary_sums_departments_and_waits_for_every_one(
+    conn: store.Connection,
+) -> None:
+    """Staff add up across wards; one unplanned ward leaves the facility unplanned."""
+    facility_id = store.save_facility(conn, OWNER, "Katutura", kind="departmental")
+    icu = store.save_department(conn, facility_id, "ICU", _team())
+    ward = store.save_department(conn, facility_id, "Male Ward", _team())
+    _store_week(conn, icu, _SUN + datetime.timedelta(days=7))
+
+    summary = store.list_facility_summaries(conn, OWNER)[0]
+    assert (summary.departments, summary.staff) == (2, 6)
+    assert summary.planned_week is None
+
+    _store_week(conn, ward, _SUN)
+    summary = store.list_facility_summaries(conn, OWNER)[0]
+    assert summary.planned_week == _SUN
+
+
+def test_facility_summary_of_an_empty_departmental_facility(
+    conn: store.Connection,
+) -> None:
+    """A hospital with no wards yet has no staff and no planned week."""
+    store.save_facility(conn, OWNER, "New Hospital", kind="departmental")
+
+    summary = store.list_facility_summaries(conn, OWNER)[0]
+    assert (summary.departments, summary.staff, summary.planned_week) == (0, 0, None)
+
+
+def test_facility_summaries_are_scoped_to_the_owner(
+    conn: store.Connection, other_conn: store.Connection
+) -> None:
+    """Another owner's facility never appears in this owner's summaries."""
+    _save_unit(conn, "Mine")
+    store.save_combined_facility(other_conn, OTHER_OWNER, "Theirs", _team())
+
+    assert [s.name for s in store.list_facility_summaries(conn, OWNER)] == ["Mine"]
+    assert [s.name for s in store.list_facility_summaries(other_conn, OTHER_OWNER)] == [
+        "Theirs"
+    ]
+
+
 # ---------------------------------------------------------------------------
 # Departmental facilities: several departments, each its own roster unit
 # ---------------------------------------------------------------------------

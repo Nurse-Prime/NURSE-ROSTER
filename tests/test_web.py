@@ -283,6 +283,63 @@ def test_home_lists_facilities(client: FlaskClient) -> None:
     assert b"Aranos" in resp.data
 
 
+def _home_on(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch, today: datetime.date
+) -> str:
+    """The facility list as it renders on ``today``."""
+    monkeypatch.setattr("web.views._today", lambda: today)
+    return client.get("/").get_data(as_text=True)
+
+
+def test_home_card_shows_team_size_and_ready_when_the_coming_week_is_stored(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The seeded week starts Sunday 31 May: on the Wednesday before, it is the
+    coming week, so the card says the roster is ready (decision 041)."""
+    body = _home_on(client, monkeypatch, datetime.date(2026, 5, 27))
+    assert "Welcome back." in body
+    assert "Team of 7" in body
+    assert "status-ready" in body and "Roster ready" in body
+    assert "Needs planning" not in body
+
+
+def test_home_card_needs_planning_once_the_coming_week_is_not_stored(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """From Monday 1 June the coming week is 7 June, which nobody has planned."""
+    body = _home_on(client, monkeypatch, datetime.date(2026, 6, 1))
+    assert "status-needs_planning" in body and "Needs planning" in body
+    assert "Roster ready" not in body
+
+
+def test_home_card_asks_for_a_team_before_planning(client: FlaskClient) -> None:
+    """A facility with nobody on it says so, not "needs planning"."""
+    _make_departmental(client, "KH", "ICU")
+    body = client.get("/").get_data(as_text=True)
+    kh_card = body.split(">KH<")[1].split("</li>")[0]
+    assert "Team of 0" in kh_card and "Departments: 1" in kh_card
+    assert "Add your team" in kh_card
+
+
+def test_home_cards_speak_afrikaans(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client.get("/language/af")
+    body = _home_on(client, monkeypatch, datetime.date(2026, 5, 27))
+    assert "Welkom terug." in body
+    assert "Span van 7" in body and "Rooster gereed" in body
+
+
+def test_home_without_facilities_keeps_the_empty_state(
+    client: FlaskClient,
+) -> None:
+    """A brand-new account sees no welcome-back, just how to start."""
+    client.post("/f/1/delete", data={"confirm_name": "Aranos"})
+    body = client.get("/").get_data(as_text=True)
+    assert "Welcome back." not in body
+    assert "No facilities yet." in body
+
+
 def test_team_page_lists_the_team(client: FlaskClient) -> None:
     resp = client.get("/d/1/team")
     assert resp.status_code == 200

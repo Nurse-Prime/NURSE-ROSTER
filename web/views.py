@@ -171,13 +171,27 @@ def home() -> str:
             day_initials=[name[0] for name in i18n.day_names(g.lang)],
         )
     g.owner_id = owner
+    coming_week = _upcoming_sunday(_today())
     return render_template(
         "facilities.html",
         facilities=[
-            (fid, name)
-            for fid, name, _kind in store.list_facilities(get_connection(), owner)
+            (summary, _planning_status(summary, coming_week))
+            for summary in store.list_facility_summaries(get_connection(), owner)
         ],
     )
+
+
+def _planning_status(summary: store.FacilitySummary, coming_week: datetime.date) -> str:
+    """The facility card's pill: ``no_team``, ``ready`` or ``needs_planning``.
+
+    Ready means every department has stored the week starting ``coming_week``
+    or a later one (see docs/decisions/041-*.md).
+    """
+    if summary.staff == 0:
+        return "no_team"
+    if summary.planned_week is not None and summary.planned_week >= coming_week:
+        return "ready"
+    return "needs_planning"
 
 
 @bp.route("/healthz")

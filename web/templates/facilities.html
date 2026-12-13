@@ -1,21 +1,45 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}{{ t('facilities.title') }}{% endblock %}
+{% block main_class %}main-wide{% endblock %}
 {% block content %}
-  <h1>{{ t('facilities.title') }}</h1>
   {% if facilities %}
-    <ul class="cards">
-      {% for id, name in facilities %}
-        <li class="card">
-          <a href="{{ url_for('pages.facility', facility_id=id) }}">
-            {{ icon('hospital', 20) }}
-            {{ name }}
-            <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
+    <header class="welcome">
+      <h1>{{ t('facilities.welcome') }}</h1>
+      <p class="welcome-lead">{{ t('facilities.welcome_lead') }}</p>
+    </header>
+    <ul class="facility-grid" aria-label="{{ t('facilities.title') }}">
+      {% for facility, status in facilities %}
+        <li>
+          <a class="facility-card" href="{{ url_for('pages.facility', facility_id=facility.id) }}">
+            <span class="facility-card-name">
+              {{ icon('hospital', 20) }}
+              <span>{{ facility.name }}</span>
+            </span>
+            <span class="facility-card-stats">
+              {{ icon('users', 16) }}
+              <span>
+                {{ t('facilities.staff').format(n=facility.staff) }}
+                {%- if facility.kind == 'departmental' %}
+                  · {{ t('facilities.departments').format(n=facility.departments) }}
+                {%- endif %}
+              </span>
+            </span>
+            <span class="facility-card-foot">
+              <span class="status-pill status-{{ status }}">
+                {%- if status == 'ready' %}{{ icon('check', 14) }}
+                {%- elif status == 'needs_planning' %}{{ icon('clock', 14) }}
+                {%- else %}{{ icon('plus', 14) }}{% endif -%}
+                {{ t('facilities.status.' ~ status) }}
+              </span>
+              <span class="chev" aria-hidden="true">{{ icon('chevron-right', 18) }}</span>
+            </span>
           </a>
         </li>
       {% endfor %}
     </ul>
   {% else %}
+    <h1>{{ t('facilities.title') }}</h1>
     <section class="empty-state">
       {{ icon('hospital', 36) }}
       <p class="empty-state-title">{{ t('facilities.empty') }}</p>

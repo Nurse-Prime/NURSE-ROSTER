@@ -380,6 +380,26 @@ _CATALOG: dict[str, dict[str, str]] = {
     # --- facilities list ---
     "facilities.title": {"en": "Facilities", "af": "Fasiliteite"},
     "facilities.empty": {"en": "No facilities yet.", "af": "Nog geen fasiliteite nie."},
+    "facilities.welcome": {"en": "Welcome back.", "af": "Welkom terug."},
+    "facilities.welcome_lead": {
+        "en": "Which facility are we managing today?",
+        "af": "Watter fasiliteit bestuur ons vandag?",  # review
+    },
+    "facilities.staff": {"en": "Team of {n}", "af": "Span van {n}"},  # review
+    "facilities.departments": {
+        "en": "Departments: {n}",
+        "af": "Afdelings: {n}",  # review
+    },
+    # The card's pill (decision 041): ready = the coming week is planned.
+    "facilities.status.ready": {"en": "Roster ready", "af": "Rooster gereed"},  # review
+    "facilities.status.needs_planning": {
+        "en": "Needs planning",
+        "af": "Moet beplan word",  # review
+    },
+    "facilities.status.no_team": {
+        "en": "Add your team",
+        "af": "Voeg jou span by",  # review
+    },
     "action.add_facility": {"en": "Add facility", "af": "Voeg fasiliteit by"},
     # --- one facility ---
     "team.heading": {"en": "Team", "af": "Span"},
