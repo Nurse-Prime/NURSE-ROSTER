@@ -74,6 +74,8 @@ For each **(nurse, day)**, the engine assigns exactly one state:
   | 1 | 1 | 0 | 11 |
   | 0 | 0 | 0 | 0 |
 
+  **The 6-day limit can shorten a week too (ruling 2026-12-14, Primus).** "Workable days" is the smaller of (7 minus her pins) and **the most days she can legally work this week** given those pins and the run she carried in (H7, read strictly at the seam even on a handover week). The common case: a nurse 2+ days into a run who requested Fri+Sat off has 5 workable days, but working all five would take her past 6 in a row, so she can legally work only 4 — her week is the 4-day row (2F + 2H, 34h), she takes one extra rest day, and the engine places it. Personal and deterministic, like a pin: it depends only on her own pins and carried-in run, never on her teammates, so it is never a trade against coverage. Before this ruling such a week was refused outright (or, on a first roster, bent H7 for her). Every shortened week is a durable warning naming the cause.
+
 *Why H8/H9 are hard rather than heavily-weighted soft rules: soft quality silently degrades when the solver hits its time limit on a slow host (observed in production 2026-07-04 — scattered rests and double `7-7`s on a week that solves cleanly on a fast machine). A hard constraint holds no matter when the search stops.*
 
 *Why H10 is hard: extra hours at an MoHSS facility are unpaid — a roster that "meets coverage" by handing a nurse a 45–51-hour week is the software spending her unpaid time, not scheduling it. The engine never trades a nurse's standard count against coverage; a week that cannot be legally staffed at the standard count is refused and reported (see §5's infeasibility guarantee), never patched by quietly absorbing the shortfall into someone's hours or rest days.*

@@ -163,6 +163,8 @@ def solve_week(
         roster_input.requests,
         roster_input.leave,
         roster_input.week_start,
+        roster_input.history.carry_over,
+        roster_input.limits,
     )
 
     # Two-phase lexicographic solve (spec §5): phase A minimises the structural
@@ -822,7 +824,16 @@ def _solo_feasible(
         # For an RN this permits adjacent-full pairs, exactly as the full
         # model's H9 exemption does; for an EN the ban stays absolute.
         add_h9(model, shift_vars, [nurse], prev_saturday_full)
-    add_h10(model, shift_vars, [nurse], requests, leave, week_start)
+    add_h10(
+        model,
+        shift_vars,
+        [nurse],
+        requests,
+        leave,
+        week_start,
+        {} if drop == "H7" else carry_over,
+        limits,
+    )
     limit = _SOLO_PROBE_SECONDS
     if budget is not None:
         limit = min(limit, budget.remaining)

@@ -72,7 +72,7 @@ All in **`engine/constraints.py`**, one function each, applied in order by
 | **H7** | **No more than 6 days in a row — checked across the week seam.** | `add_h7` | The bug this product exists to fix. A nurse hit 9 straight days because each paper week was drawn in isolation. Uses each nurse's carry-over streak. Handover exemption (decision 040): on a unit's first roster an inherited run may continue, minimised in its own tier and warned per nurse. |
 | **H8** | A nurse's days off form one unbroken block — no lone day off between worked days. | `add_h8` | Comfort rule, not law. May split **only** when the week is otherwise impossible, and every split is warned. |
 | **H9** | No two `7-7` days back-to-back, including across the seam. | `add_h9` | Comfort rule (19:00→07:00 *is* the legal 12h rest). Absolute for ENs; for RNs allowed only when the RN floor forces it, and warned. |
-| **H10** | **Every nurse works exactly 2 full + 3 half + 2 rest = 40h**, pro-rated when pins or leave shorten her week. | `add_h10` | Hard because extra hours at MoHSS are unpaid — a roster that "meets coverage" by giving someone 51h is spending her unpaid time. The pro-rating table is `H10_COUNTS_BY_WORKABLE_DAYS`. |
+| **H10** | **Every nurse works exactly 2 full + 3 half + 2 rest = 40h**, pro-rated when pins or leave shorten her week, or when they and her carried-in run leave fewer days she can legally work (decision 041). | `add_h10`, `workable_days` | Hard because extra hours at MoHSS are unpaid — a roster that "meets coverage" by giving someone 51h is spending her unpaid time. The pro-rating table is `H10_COUNTS_BY_WORKABLE_DAYS`. |
 
 ### Before the solver runs
 

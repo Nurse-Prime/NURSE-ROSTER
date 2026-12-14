@@ -328,6 +328,45 @@ H10_COUNTS_BY_WORKABLE_DAYS: dict[int, tuple[int, int]] = {
 }
 
 
+def legal_workdays(pinned_days: set[int], streak: int, max_consecutive: int) -> int:
+    """The most days a nurse can work this week without breaking H7.
+
+    Her pinned days are off; the run she carried in counts at the seam, read
+    strictly even on a handover week (decision 041). Seven days, so every
+    arrangement is checked outright.
+    """
+    free = [d for d in range(NUM_DAYS) if d not in pinned_days]
+    best = 0
+    for mask in range(1 << len(free)):
+        worked = {free[i] for i in range(len(free)) if mask >> i & 1}
+        if len(worked) > best and _within_limit(worked, streak, max_consecutive):
+            best = len(worked)
+    return best
+
+
+def _within_limit(worked: set[int], streak: int, max_consecutive: int) -> bool:
+    """True when no run, counting the carried-in one, exceeds the limit."""
+    run = streak
+    for d in range(NUM_DAYS):
+        run = run + 1 if d in worked else 0
+        if run > max_consecutive:
+            return False
+    return True
+
+
+def workable_days(pinned_days: set[int], streak: int, limits: LegalLimits) -> int:
+    """The row of the H10 table a nurse's week uses (spec H10, decision 041).
+
+    7 minus her pins, or fewer when those pins and her carried-in run leave
+    fewer days she can legally work: the 6-day limit shortens a week the way a
+    requested day off does.
+    """
+    return min(
+        NUM_DAYS - len(pinned_days),
+        legal_workdays(pinned_days, streak, limits.max_consecutive_days),
+    )
+
+
 def add_h10(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
@@ -335,18 +374,22 @@ def add_h10(
     requests: list[DayOffRequest],
     leave: list[LeaveEntry],
     week_start: datetime.date,
+    carry_over: dict[str, int],
+    limits: LegalLimits,
 ) -> None:
     """H10: each nurse works exactly the standard week her workable days allow.
 
-    2F + 3H (40h) on a free week, pro-rated by the table above when pins or
-    leave shorten it. Hard because extra hours at an MoHSS facility are unpaid
-    (decision 026): the engine never trades a standard count against coverage,
+    2F + 3H (40h) on a free week, pro-rated by the table above when pins,
+    leave, or the 6-day limit on her carried-in run shorten it. Hard because
+    extra hours at an MoHSS facility are unpaid (decision 026): the engine
+    never trades a standard count against coverage,
     and understaffing is refused instead (capacity precheck, solver diagnosis).
     """
     pins = pinned_cells(requests, leave, nurses, week_start)
     for n_idx, nurse in enumerate(nurses):
         pinned_days = {d for (name, d) in pins.all if name == nurse.name}
-        fulls, halves = H10_COUNTS_BY_WORKABLE_DAYS[NUM_DAYS - len(pinned_days)]
+        workable = workable_days(pinned_days, carry_over.get(nurse.name, 0), limits)
+        fulls, halves = H10_COUNTS_BY_WORKABLE_DAYS[workable]
         model.add(
             sum(shift_vars[n_idx][d][ShiftState.FULL] for d in range(NUM_DAYS)) == fulls
         )

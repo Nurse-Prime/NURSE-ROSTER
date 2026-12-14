@@ -89,7 +89,7 @@ The rules are organised in three layers:
 - This floor is fixed law, not a setting. There is no separate "target" above it: every nurse works the standard 40-hour week (below), so how many staff actually land on a given block simply follows from team size, spread evenly across the week. A bigger team means more staff per block, automatically — nobody sets a number.
 - These numbers are the same every day — weekends and weekdays alike.
 
-**Standard weekly pattern per nurse:** 2 full shifts + 3 half shifts + 2 rest days = 40 hours. This is not a preference the tool tries to hit — it's the legal week (2026-07-14 ruling): the engine schedules exactly this, pro-rated only when a nurse's requested days off or leave shorten her workable days, and never trades it away to cover a shortfall. Extra hours at an MoHSS facility are unpaid, so the tool never manufactures coverage by handing someone a 50-hour week — a week that can't be staffed at the standard pattern is refused, not absorbed.
+**Standard weekly pattern per nurse:** 2 full shifts + 3 half shifts + 2 rest days = 40 hours. This is not a preference the tool tries to hit — it's the legal week (2026-07-14 ruling): the engine schedules exactly this, pro-rated only when a nurse's requested days off or leave shorten her workable days (or, with the run she carried in, leave fewer days she can legally work within 6 in a row — 2026-12-14 ruling), and never trades it away to cover a shortfall. Extra hours at an MoHSS facility are unpaid, so the tool never manufactures coverage by handing someone a 50-hour week — a week that can't be staffed at the standard pattern is refused, not absorbed.
 
 **Legal limits (Namibian Labour Act 11 of 2007, emergency-healthcare provisions):**
 

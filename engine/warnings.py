@@ -5,6 +5,7 @@ from the solved grid, hours, and coverage data — no solver logic here.
 """
 
 from engine.config import STATUTORY_LIMITS
+from engine.constraints import workable_days
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
 
 # H10 standard week: 2 full (22h) + 3 half (18h) = 40h (spec H10).
@@ -110,7 +111,7 @@ def generate_warnings(
     _warn_split_rest(warnings, grid, srn_name)
     _warn_full_pairs(warnings, grid, rn_names, history.prev_saturday_full)
     _warn_ot(warnings, weekly_hours, srn_name)
-    _warn_nonstandard_week(warnings, grid, srn_name)
+    _warn_nonstandard_week(warnings, grid, srn_name, history.carry_over)
     _warn_sunday_duty(warnings, grid, srn_name)
     _warn_fairness(warnings, grid, srn_name)
     _warn_overdue_sunday(
@@ -267,13 +268,15 @@ def _warn_nonstandard_week(
     warnings: list[str],
     grid: dict[str, list[ShiftState]],
     srn_name: str,
+    carry_over: dict[str, int],
 ) -> None:
     """Flag any worked week that is not the standard 2-full/3-half mix (spec H10/§7).
 
     H10 is hard (decision 026), so a deviation here is always forced by D(r)
-    pins or leave shortening her workable days, never a shortfall absorbed
-    into her hours. Zero-work weeks are skipped: an all-leave row already
-    explains itself.
+    pins or leave shortening her workable days, or by the 6-day limit on the
+    run she carried in (decision 041) — never a shortfall absorbed into her
+    hours. Zero-work weeks are skipped: an all-leave row already explains
+    itself.
     """
     for name, schedule in sorted(grid.items()):
         if name == srn_name:
@@ -285,9 +288,18 @@ def _warn_nonstandard_week(
             _STANDARD_HALVES,
         ):
             continue
+        streak = carry_over.get(name, 0)
+        pinned = {
+            d
+            for d, s in enumerate(schedule)
+            if s in (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
+        }
+        cause = "requested days off or leave"
+        if workable_days(pinned, streak, STATUTORY_LIMITS) < NUM_DAYS - len(pinned):
+            cause += f" and the 6-days-in-a-row limit ({streak} days carried in)"
         warnings.append(
             f"{name}: {fulls} full + {halves} half shifts this week"
-            " — shortened by requested days off or leave"
+            f" — shortened by {cause}"
         )
 
 

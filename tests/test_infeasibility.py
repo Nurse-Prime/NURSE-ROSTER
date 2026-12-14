@@ -17,6 +17,8 @@ from engine.model import (
     Nurse,
     Rank,
     RosterInput,
+    RosterOutput,
+    ShiftState,
 )
 from engine.solver import SolverTimedOut, solve_week
 from tests.conftest import TEST_WEEK_START, make_input
@@ -182,15 +184,18 @@ def test_single_rn_week_is_refused_with_rn_message() -> None:
     assert "2 RNs" in result.reason
 
 
-def test_carry_streak_plus_heavy_pins_names_the_nurse(
+def _counts(schedule: list[ShiftState]) -> tuple[int, int]:
+    fulls = sum(s == ShiftState.FULL for s in schedule)
+    halves = sum(s in (ShiftState.AM, ShiftState.PM) for s in schedule)
+    return fulls, halves
+
+
+def test_carry_streak_plus_heavy_pins_shortens_her_week(
     base_nurses: list[Nurse],
 ) -> None:
-    """A solo collision the split exemption cannot dissolve: a 6-day streak
-    plus TWO pins leaves 5 workable days = 5 worked days (H10) and zero
-    engine rest — Sunday must be worked as a 7th straight day, which the law
-    (H7) forbids. The refusal must name her and cite the streak. (The old
-    streak+single-pin case became a forced SPLIT and now generates — see
-    tests/test_h8_h9.py::test_streak_plus_midweek_pin_generates_with_a_split.)"""
+    """A 6-day streak plus two pins: 5 workable days, but Sunday must be rest,
+    so she can legally work only 4. Once refused (H7+H10 collision); since
+    decision 041 her week is the 4-day row (2F+2H) and the week generates."""
     thursday = TEST_WEEK_START + datetime.timedelta(days=4)
     saturday = TEST_WEEK_START + datetime.timedelta(days=6)
     result = solve_week(
@@ -203,18 +208,16 @@ def test_carry_streak_plus_heavy_pins_names_the_nurse(
             ],
         )
     )
-    assert isinstance(result, InfeasibleResult)
-    assert "EN_4" in result.reason
-    lowered = result.reason.lower()
-    assert "carry" in lowered or "streak" in lowered
-    assert "H7" in result.failing_constraint
-    assert result.failing_day is None
+    assert isinstance(result, RosterOutput), getattr(result, "reason", result)
+    assert not result.grid["EN_4"][0].is_working
+    assert _counts(result.grid["EN_4"]) == (2, 2)
 
 
-def test_solo_collision_via_leave_names_the_nurse(base_nurses: list[Nurse]) -> None:
-    """The same H7+H10 collision through leave (leave pins are off days too,
-    spec H2): 3 leave days -> 4 workable -> 4 worked days with no engine
-    rest, so the streak rolls illegally through Sunday."""
+def test_carry_streak_plus_leave_shortens_her_week(
+    base_nurses: list[Nurse],
+) -> None:
+    """The same through leave (leave pins are off days too, spec H2): 3 leave
+    days leave Sun-Wed, Sunday must be rest, so 3 legal days -> 2F+1H."""
     thursday = TEST_WEEK_START + datetime.timedelta(days=4)
     result = solve_week(
         make_input(
@@ -230,24 +233,30 @@ def test_solo_collision_via_leave_names_the_nurse(base_nurses: list[Nurse]) -> N
             ],
         )
     )
-    assert isinstance(result, InfeasibleResult)
-    assert "EN_4" in result.reason
-    assert "H7" in result.failing_constraint
+    assert isinstance(result, RosterOutput), getattr(result, "reason", result)
+    assert not result.grid["EN_4"][0].is_working
+    assert _counts(result.grid["EN_4"]) == (2, 1)
 
 
 def test_every_solo_stuck_nurse_is_named(base_nurses: list[Nurse]) -> None:
     """Two nurses with the same personal collision: the refusal names both, so
-    the in-charge fixes the week in one pass instead of one regenerate per nurse."""
-    thursday = TEST_WEEK_START + datetime.timedelta(days=4)
-    saturday = TEST_WEEK_START + datetime.timedelta(days=6)
+    the in-charge fixes the week in one pass instead of one regenerate per nurse.
+
+    The collision: an EN whose previous Saturday was a 7-7, pinned off Wed-Sat,
+    has Sun-Tue for 2F+1H — Sunday cannot be full (H9 seam), so her two fulls
+    would fall back-to-back on Mon+Tue, which H9 never allows an EN.
+    """
     result = solve_week(
         make_input(
             base_nurses,
-            carry_over={"EN_3": 6, "EN_4": 6},
+            carry_over={"EN_3": 1, "EN_4": 1},
+            prev_saturday_full={"EN_3": True, "EN_4": True},
             requests=[
-                DayOffRequest(nurse_name=name, date=day)
+                DayOffRequest(
+                    nurse_name=name, date=TEST_WEEK_START + datetime.timedelta(d)
+                )
                 for name in ("EN_3", "EN_4")
-                for day in (thursday, saturday)
+                for d in (3, 4, 5, 6)
             ],
         )
     )
