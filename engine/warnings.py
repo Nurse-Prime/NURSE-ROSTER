@@ -4,13 +4,8 @@ generate_warnings() is the single entry point. It derives all advisory messages
 from the solved grid, hours, and coverage data — no solver logic here.
 """
 
-from engine.model import (
-    NUM_DAYS,
-    STATUTORY_LIMITS,
-    BlockCoverage,
-    ShiftState,
-    WeekHistory,
-)
+from engine.config import STATUTORY_LIMITS
+from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
 
 # H10 standard week: 2 full (22h) + 3 half (18h) = 40h (spec H10).
 _STANDARD_HOURS: int = 40

@@ -9,9 +9,9 @@ import dataclasses
 
 from ortools.sat.python import cp_model
 
+from engine.config import STATUTORY_LIMITS
 from engine.constraints import add_h1, add_h7
 from engine.model import (
-    STATUTORY_LIMITS,
     DayOffRequest,
     InfeasibleResult,
     Nurse,
@@ -55,7 +55,9 @@ def _one_nurse(
     return model, working, overruns
 
 
-def _solve(model: cp_model.CpModel) -> tuple[cp_model.CpSolver, int]:
+def _solve(
+    model: cp_model.CpModel,
+) -> tuple[cp_model.CpSolver, cp_model.CpSolverStatus]:
     solver = cp_model.CpSolver()
     solver.parameters.num_workers = 1
     return solver, solver.solve(model)
