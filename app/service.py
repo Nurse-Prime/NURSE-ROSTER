@@ -270,7 +270,8 @@ def derive_week_history(
     two flags are not collected, so unknown reads as "no". A nurse no stored
     week has ever held also reads her onboarding answer, and a nurse the prior
     week covers never does (decision 008). The rotation facts (S16, S17, the
-    cadence facts) read the whole lookback and tolerate gaps.
+    cadence facts) read the whole lookback and tolerate gaps. With no stored
+    week before it the week is a handover (decision 040).
 
     Nurses no longer on the team are dropped throughout, matched on the row
     id rather than the name (decision 020). Zero or false entries are dropped
@@ -324,6 +325,7 @@ def derive_week_history(
         weeks_since_full_sunday=cadence.weeks_since_full_sunday,
         weekend_off_cycle_weeks=cadence.weekend_off_cycle_weeks,
         weeks_since_weekend_off=cadence.weeks_since_weekend_off,
+        handover=prior is None,
     )
 
 
