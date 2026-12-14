@@ -21,7 +21,7 @@ def _tiers(declared: bool, misses: list[cp_model.IntVar] | None = None) -> list[
     rn_less, shortfall, splits, pairs = (
         cp_model.LinearExpr.sum([model.new_bool_var(f"v{i}")]) for i in range(4)
     )
-    return _tiers_for(declared, rn_less, shortfall, splits, pairs, misses or [])
+    return _tiers_for(declared, rn_less, shortfall, None, splits, pairs, misses or [])
 
 
 def _run(declared: bool, total: float, used: list[float]) -> list[float]:

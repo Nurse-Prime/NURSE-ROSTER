@@ -5,11 +5,23 @@ continue past the legal limit, counted as inherited-overrun days and
 minimised; windows wholly inside the week stay hard.
 """
 
+import dataclasses
+
 from ortools.sat.python import cp_model
 
 from engine.constraints import add_h1, add_h7
-from engine.model import STATUTORY_LIMITS, Nurse, Rank, ShiftState
-from engine.solver import _make_vars
+from engine.model import (
+    STATUTORY_LIMITS,
+    DayOffRequest,
+    InfeasibleResult,
+    Nurse,
+    Rank,
+    RosterInput,
+    RosterOutput,
+    ShiftState,
+)
+from engine.solver import _make_vars, _tiers_for, solve_week
+from samples.aranos import aranos_input
 
 _WORKING = (ShiftState.AM, ShiftState.PM, ShiftState.FULL)
 
@@ -89,3 +101,121 @@ def test_handover_counts_only_days_beyond_the_limit() -> None:
 
     assert status in (cp_model.OPTIMAL, cp_model.FEASIBLE)
     assert sum(solver.value(v) for v in overruns) == 2
+
+
+# --- The tier on a real ward (Task 3) ---------------------------------------
+
+
+def _capped_ens(ri: RosterInput) -> RosterInput:
+    """Aranos with every floor EN coming in at the legal limit, on a handover."""
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    carry = dict(ri.history.carry_over)
+    for n in ri.nurses:
+        if n.rank == Rank.EN:
+            carry[n.name] = cap
+    return dataclasses.replace(
+        ri, history=dataclasses.replace(ri.history, carry_over=carry, handover=True)
+    )
+
+
+def _overrun_days(out: RosterOutput, carry: dict[str, int]) -> int:
+    """Worked days of each carried-in run beyond the limit, read off the grid."""
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    total = 0
+    for name, states in out.grid.items():
+        streak = carry.get(name, 0)
+        if not streak:
+            continue
+        for d, state in enumerate(states):
+            if not state.is_working:
+                break
+            if streak + d + 1 > cap:
+                total += 1
+    return total
+
+
+def _sunday_available_uncapped(ri: RosterInput) -> int:
+    """Floor staff free on Sunday whose carried-in run allows Sunday anyway."""
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    pinned = {r.nurse_name for r in ri.requests if r.date == ri.week_start}
+    pinned |= {e.nurse_name for e in ri.leave if e.start <= ri.week_start <= e.end}
+    return sum(
+        1
+        for n in ri.nurses
+        if n.rank != Rank.SRN
+        and n.name not in pinned
+        and ri.history.carry_over.get(n.name, 0) < cap
+    )
+
+
+def test_a_handover_week_with_the_floor_at_the_limit_generates() -> None:
+    ri = _capped_ens(aranos_input())
+
+    out = solve_week(ri)
+
+    assert isinstance(out, RosterOutput), out
+    for name, states in out.grid.items():
+        assert not all(s.is_working for s in states), name  # in-week H7 holds
+    forced = STATUTORY_LIMITS.coverage_floor - _sunday_available_uncapped(ri)
+    assert _overrun_days(out, ri.history.carry_over) == forced
+
+
+def test_the_same_week_without_handover_is_still_refused() -> None:
+    ri = _capped_ens(aranos_input())
+    ri = dataclasses.replace(
+        ri, history=dataclasses.replace(ri.history, handover=False)
+    )
+
+    out = solve_week(ri)
+
+    assert isinstance(out, InfeasibleResult)
+    assert out.reason_key == "floor_short_on_day_carry"
+
+
+def test_a_coverable_handover_week_extends_nobody() -> None:
+    ri = aranos_input()
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    carry = {**ri.history.carry_over, "J.P. Fillipus": cap}
+    ri = dataclasses.replace(
+        ri, history=dataclasses.replace(ri.history, carry_over=carry, handover=True)
+    )
+
+    out = solve_week(ri)
+
+    assert isinstance(out, RosterOutput), out
+    assert not out.grid["J.P. Fillipus"][0].is_working
+    assert _overrun_days(out, carry) == 0
+
+
+def test_a_pinned_sunday_beats_the_handover() -> None:
+    ri = aranos_input()
+    cap = STATUTORY_LIMITS.max_consecutive_days
+    carry = {**ri.history.carry_over, "C.C. Saul": cap}
+    ri = dataclasses.replace(
+        ri,
+        requests=[*ri.requests, DayOffRequest("C.C. Saul", ri.week_start)],
+        history=dataclasses.replace(ri.history, carry_over=carry, handover=True),
+    )
+
+    out = solve_week(ri)
+
+    assert isinstance(out, RosterOutput), out
+    assert out.grid["C.C. Saul"][0] == ShiftState.REST_REQUESTED
+    assert _overrun_days(out, carry) == 0
+
+
+def test_tier_order_on_a_declared_first_roster() -> None:
+    model = cp_model.CpModel()
+    e = cp_model.LinearExpr.sum([model.new_bool_var("v")])
+
+    with_overrun = _tiers_for(True, e, e, e, e, e, [])
+    without = _tiers_for(True, e, e, None, e, e, [])
+
+    assert [t.name for t in with_overrun] == [
+        "rn_less",
+        "shortfall",
+        "overrun",
+        "splits",
+        "pairs",
+    ]
+    assert "overrun" not in [t.name for t in without]

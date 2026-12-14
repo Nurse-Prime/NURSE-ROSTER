@@ -57,6 +57,7 @@ _SOLVER_TIME_LIMIT_SECONDS = 30.0
 _SPLITS_FRACTION = 0.25
 _PAIRS_FRACTION = 0.5
 _DECLARED_TIER_FRACTION = 0.25
+_OVERRUN_FRACTION = 0.25
 
 # Phase B always gets at least this much, so a phase A that somehow ate the
 # whole budget still leaves the warm start a chance to be accepted.
@@ -136,8 +137,13 @@ def solve_week(
     )
     add_h5(model, shift_vars, nurses, roster_input.limits)
     add_h6()
-    add_h7(
-        model, shift_vars, nurses, roster_input.history.carry_over, roster_input.limits
+    overruns = add_h7(
+        model,
+        shift_vars,
+        nurses,
+        roster_input.history.carry_over,
+        roster_input.limits,
+        handover=roster_input.history.handover,
     )
     splits = add_h8(
         model,
@@ -189,16 +195,21 @@ def solve_week(
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
     rn_less_expr = cp_model.LinearExpr.sum(rn_less)
     shortfall_expr = cp_model.LinearExpr.sum(shortfalls)
+    overrun_expr = (
+        cp_model.LinearExpr.sum(overruns) if roster_input.history.handover else None
+    )
 
     # --- Phase A: the structural tiers, in lexicographic order (spec §5,
     # decision 027). Each is minimised alone, proven as far as its budget
     # slice allows, and locked as a hard bound before the next begins. A
-    # declared facility carries two extra tiers in front; an undeclared one
-    # gets exactly the two comfort tiers.
+    # declared facility carries two extra tiers in front, a unit's first
+    # roster one more after those (decision 040); otherwise exactly the two
+    # comfort tiers.
     tiers = _tiers_for(
         roster_input.allow_short_staffed,
         rn_less_expr,
         shortfall_expr,
+        overrun_expr,
         splits_expr,
         pairs_expr,
         completion_misses,
@@ -215,6 +226,7 @@ def solve_week(
             roster_input.limits,
             roster_input.week_start,
             allow_short_staffed=roster_input.allow_short_staffed,
+            handover=roster_input.history.handover,
         )
     solver_a = locked.last_solver
 
@@ -226,13 +238,16 @@ def solve_week(
         for d in range(NUM_DAYS):
             for var in shift_vars[n_idx][d].values():
                 model.add_hint(var, solver_a.value(var))
-    model.minimize(
+    phase_b = (
         rn_less_expr * objective.FORCED_RN_LESS_WEIGHT
         + shortfall_expr * objective.FORCED_SHORT_WEIGHT
         + splits_expr * objective.FORCED_SPLIT_WEIGHT
         + pairs_expr * objective.FORCED_PAIR_WEIGHT
         + cp_model.LinearExpr.sum(arrangement)
     )
+    if overrun_expr is not None:
+        phase_b += overrun_expr * objective.FORCED_OVERRUN_WEIGHT
+    model.minimize(phase_b)
     solver_b = _make_solver(budget.final_slice(), num_workers)
     status_b = solver_b.solve(model)
 
@@ -328,6 +343,7 @@ def _tiers_for(
     declared: bool,
     rn_less_expr: cp_model.LinearExpr,
     shortfall_expr: cp_model.LinearExpr,
+    overrun_expr: cp_model.LinearExpr | None,
     splits_expr: cp_model.LinearExpr,
     pairs_expr: cp_model.LinearExpr,
     completion_misses: list[cp_model.IntVar],
@@ -335,7 +351,9 @@ def _tiers_for(
     """The phase-A tiers for this facility, top tier first (spec §5).
 
     Declared facilities (decision 027): RN-less blocks (H3), then staff
-    shortfall (H4); the safety tier outranks the comfort tier. Everyone: rest
+    shortfall (H4); the safety tier outranks the comfort tier. A unit's first
+    roster (decision 040): inherited-overrun days (H7) next, ``None`` on every
+    later week, so the tier does not exist there. Everyone: rest
     splits (H8) above RN adjacent-full pairs (H9), since rest is closer to
     the law's spirit. The pairs tier carries the S17(ii) completion tie-break
     (decision 009): pair-minimal rosters are plentiful, and which one phase B
@@ -347,6 +365,8 @@ def _tiers_for(
     if declared:
         tiers.append(_Tier("rn_less", rn_less_expr, _DECLARED_TIER_FRACTION))
         tiers.append(_Tier("shortfall", shortfall_expr, _DECLARED_TIER_FRACTION))
+    if overrun_expr is not None:
+        tiers.append(_Tier("overrun", overrun_expr, _OVERRUN_FRACTION))
     tiers.append(_Tier("splits", splits_expr, _SPLITS_FRACTION))
     tiers.append(_Tier("pairs", pairs_expr, _PAIRS_FRACTION, tuple(completion_misses)))
     return tiers
@@ -504,6 +524,7 @@ def _diagnose_infeasibility(
     week_start: datetime.date,
     *,
     allow_short_staffed: bool = False,
+    handover: bool = False,
 ) -> InfeasibleResult:
     """Identify why a week CP-SAT proved infeasible, as sharply as possible.
 
@@ -523,7 +544,7 @@ def _diagnose_infeasibility(
             n.name
             for n in nurses
             if (n.name, d) not in pinned
-            and _carry_forces_rest(n.name, d, carry_over, limits)
+            and _carry_forces_rest(n.name, d, carry_over, limits, handover=handover)
         }
         available = [
             n
@@ -551,7 +572,14 @@ def _diagnose_infeasibility(
             )
 
     solo = _solo_collision_refusal(
-        nurses, requests, leave, carry_over, prev_saturday_full, limits, week_start
+        nurses,
+        requests,
+        leave,
+        carry_over,
+        prev_saturday_full,
+        limits,
+        week_start,
+        handover=handover,
     )
     if solo is not None:
         return solo
@@ -680,6 +708,8 @@ def _solo_collision_refusal(
     prev_saturday_full: dict[str, bool],
     limits: LegalLimits,
     week_start: datetime.date,
+    *,
+    handover: bool = False,
 ) -> InfeasibleResult | None:
     """Name the nurse(s) whose own week admits no legal arrangement at all.
 
@@ -706,6 +736,7 @@ def _solo_collision_refusal(
             limits,
             week_start,
             budget=budget,
+            handover=handover,
         ):
             continue
         involved = [
@@ -721,6 +752,7 @@ def _solo_collision_refusal(
                 week_start,
                 drop=rule,
                 budget=budget,
+                handover=handover,
             )
         ]
         stuck.append((nurse, involved))
@@ -760,6 +792,7 @@ def _solo_feasible(
     week_start: datetime.date,
     drop: str | None = None,
     budget: _Budget | None = None,
+    handover: bool = False,
 ) -> bool:
     """Can this nurse's own week be arranged at all, teammates aside?
 
@@ -776,7 +809,14 @@ def _solo_feasible(
     add_h1(model, shift_vars, 1)
     add_h2(model, shift_vars, [nurse], requests, leave, week_start)
     add_h5(model, shift_vars, [nurse], limits)
-    add_h7(model, shift_vars, [nurse], {} if drop == "H7" else carry_over, limits)
+    add_h7(
+        model,
+        shift_vars,
+        [nurse],
+        {} if drop == "H7" else carry_over,
+        limits,
+        handover=handover,
+    )
     add_h8(model, shift_vars, [nurse], requests, leave, week_start)
     if drop != "H9":
         # For an RN this permits adjacent-full pairs, exactly as the full
@@ -859,15 +899,19 @@ def _carry_forces_rest(
     day_idx: int,
     carry_over: dict[str, int],
     limits: LegalLimits,
+    *,
+    handover: bool = False,
 ) -> bool:
     """True when carry-over provably forces this nurse to rest on day_idx.
 
     One provable claim only: day 0 when the streak is already at the cap (H7).
     No claim about Monday: resting Sunday alone resets a streak under the
     forced-split exemption (decision 027), so a 5-day streak does not pin it.
+    No claim at all on a handover week: the carried-in run may continue
+    (decision 040).
     """
     streak = carry_over.get(nurse_name, 0)
-    return day_idx == 0 and streak >= limits.max_consecutive_days
+    return not handover and day_idx == 0 and streak >= limits.max_consecutive_days
 
 
 # ---------------------------------------------------------------------------
