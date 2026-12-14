@@ -98,6 +98,49 @@ def test_cold_start_uses_onboarding_carry_over(
     assert seen["ri"].history.carry_over == {"A": 4}
 
 
+def test_the_first_roster_is_a_handover(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """No stored week before it: the unit's first roster (decision 040)."""
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1})
+
+    service.generate_week(conn, solo_facility, _week(0), solve=fake_solve)
+
+    assert seen["ri"].history.handover is True
+
+
+def test_the_second_roster_is_not_a_handover(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """Once a week is stored every streak is the tool's own: H7 is absolute."""
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 6}))
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 1})
+
+    service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
+
+    assert seen["ri"].history.handover is False
+    assert seen["ri"].history.carry_over == {"A": 6}
+
+
+def test_the_stored_first_week_is_still_viewed_as_a_handover(
+    conn: store.Connection, solo_facility: int
+) -> None:
+    """View time re-derives the same fact, so the sheet keeps its warnings."""
+    store.save_roster(conn, solo_facility, _output(_week(0), {"A": 1}))
+    department = store.load_department(conn, solo_facility)
+
+    assert service.week_history_for(conn, department, _week(0)).handover is True
+    assert service.week_history_for(conn, department, _week(1)).handover is False
+
+
 def test_prior_week_supersedes_onboarding_carry_over(
     conn: store.Connection, solo_facility: int
 ) -> None:

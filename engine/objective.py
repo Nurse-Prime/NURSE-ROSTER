@@ -42,6 +42,10 @@ FORCED_SPLIT_WEIGHT = _W_FORCED_SPLIT  # exported for engine/solver.py's phase B
 # outranks body-short: supervision is the sharper risk.
 _W_FORCED_SHORT: int = 1_000_000
 FORCED_SHORT_WEIGHT = _W_FORCED_SHORT
+# Handover overrun days (decision 040) bend law, so they outrank the comfort
+# exemptions; Primus ranks them below a short or RN-less block.
+_W_FORCED_OVERRUN: int = 200_000
+FORCED_OVERRUN_WEIGHT = _W_FORCED_OVERRUN
 _W_FORCED_RN_LESS: int = 20_000_000
 FORCED_RN_LESS_WEIGHT = _W_FORCED_RN_LESS
 

@@ -513,6 +513,40 @@ def test_the_overdue_sunday_warning_reaches_the_sheet(
     assert "B: hasn" in body and "C: hasn" in body
 
 
+def test_the_handover_warning_reaches_the_sheet(db: str, client: FlaskClient) -> None:
+    """A unit's first week shows each inherited run it continued (decision
+    040), re-derived at view time like every other warning. The printed sheet
+    is this same page (print CSS hides navigation only), so this covers both.
+    """
+    conn = store.connect(db, owner=OWNER)
+    _facility_id, dept_id = store.save_combined_facility(
+        conn, OWNER, "Handover", _CADENCE_TEAM
+    )
+    first = datetime.date.fromisoformat(_SUNDAY)
+    seam = first - datetime.timedelta(days=1)
+    store.set_last_off(conn, dept_id, {"B": LastOff(as_of=seam, day=None)})
+    rest, work = ShiftState.REST, ShiftState.AM
+    store.save_roster(
+        conn,
+        dept_id,
+        _grid_week(
+            first,
+            {
+                "A": [rest, rest, work, work, work, work, work],
+                "B": [work, rest, rest, work, work, work, work],
+                "C": [rest, rest, work, work, work, work, work],
+            },
+        ),
+    )
+    conn.close()
+
+    resp = client.get(f"{unit_path(db, 'Handover')}/sheet?week={_SUNDAY}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "B: works Sun past the legal 6 days in a row" in body, body
+    assert "first day off: Mon" in body
+
+
 def _grid_week(
     week_start: datetime.date, grid: dict[str, list[ShiftState]]
 ) -> RosterOutput:
