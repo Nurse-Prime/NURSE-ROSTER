@@ -158,15 +158,23 @@ def add_h7(
     nurses: list[Nurse],
     carry_over: dict[str, int],
     limits: LegalLimits,
-) -> None:
+    *,
+    handover: bool = False,
+) -> list[cp_model.IntVar]:
     """H7: no more than limits.max_consecutive_days consecutive working days.
 
     Checked across the week seam via carry_over (spec H7). The augmented sequence
     is [1]*streak + [week_day_0 .. week_day_6]. Every window of length
     max_consecutive_days+1 must sum to <= max_consecutive_days (at least one rest).
+
+    On a handover week (a unit's first roster, decision 040) the seam windows
+    are dropped and each worked day of the carried-in run beyond the limit gets
+    an "inherited-overrun" indicator, returned for the solver to minimise;
+    windows wholly inside the week stay hard. Otherwise returns ``[]``.
     """
     max_consec = limits.max_consecutive_days
     window = max_consec + 1  # a window of this length must contain at least one rest
+    overruns: list[cp_model.IntVar] = []
 
     for n_idx, nurse in enumerate(nurses):
         streak = carry_over.get(nurse.name, 0)
@@ -194,9 +202,25 @@ def add_h7(
 
             if week_end_pos <= week_start_pos:
                 continue  # window lies entirely in carry-over — trivially satisfied
+            if handover and fixed > 0:
+                continue  # a seam window: the overrun indicators below count it
 
             week_terms = [is_working[d] for d in range(week_start_pos, week_end_pos)]
             model.add(sum(week_terms) <= max_consec - fixed)
+
+        # Handover (decision 040): a carried-in run may continue, counted and
+        # minimised; in-week windows stay hard.
+        if handover and streak > 0:
+            for d in range(NUM_DAYS):
+                if streak + d + 1 <= max_consec:
+                    continue
+                lead = model.new_bool_var(f"overrun_n{n_idx}_d{d}")
+                for k in range(d + 1):
+                    model.add(lead <= is_working[k])
+                model.add(lead >= sum(is_working[: d + 1]) - d)
+                overruns.append(lead)
+
+    return overruns
 
 
 def add_h8(
