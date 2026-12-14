@@ -4,7 +4,13 @@ generate_warnings() is the single entry point. It derives all advisory messages
 from the solved grid, hours, and coverage data — no solver logic here.
 """
 
-from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
+from engine.model import (
+    NUM_DAYS,
+    STATUTORY_LIMITS,
+    BlockCoverage,
+    ShiftState,
+    WeekHistory,
+)
 
 # H10 standard week: 2 full (22h) + 3 half (18h) = 40h (spec H10).
 _STANDARD_HOURS: int = 40
@@ -95,6 +101,14 @@ def generate_warnings(
     """
     history = history or WeekHistory()
     warnings: list[str] = []
+    if history.handover:
+        _warn_inherited_overrun(
+            warnings,
+            grid,
+            srn_name,
+            history.carry_over,
+            STATUTORY_LIMITS.max_consecutive_days,
+        )
     _warn_rn_less_blocks(warnings, coverage)
     _warn_short_blocks(warnings, coverage)
     _warn_floor_blocks(warnings, coverage)
@@ -118,6 +132,39 @@ def generate_warnings(
         history.weeks_since_weekend_off,
     )
     return warnings
+
+
+def _warn_inherited_overrun(
+    warnings: list[str],
+    grid: dict[str, list[ShiftState]],
+    srn_name: str,
+    carry_over: dict[str, int],
+    max_consecutive: int,
+) -> None:
+    """Name each carried-in run a handover week continues past the limit.
+
+    Decision 040: on a unit's first roster an inherited run may continue only
+    as far as staffing forces; the matron must see the tool ending the old
+    roster's run, not starting one.
+    """
+    for name, schedule in grid.items():
+        streak = carry_over.get(name, 0)
+        if name == srn_name or streak <= 0:
+            continue
+        over: list[int] = []
+        d = 0
+        while d < NUM_DAYS and schedule[d].is_working:
+            if streak + d + 1 > max_consecutive:
+                over.append(d)
+            d += 1
+        if over and d < NUM_DAYS:
+            days = ", ".join(_DAY_NAMES[i] for i in over)
+            warnings.append(
+                f"{name}: works {days} past the legal 6 days in a row — a run "
+                "carried in from the previous roster, continued only because "
+                f"this week could not be staffed otherwise; first day off: "
+                f"{_DAY_NAMES[d]}"
+            )
 
 
 def _warn_split_rest(

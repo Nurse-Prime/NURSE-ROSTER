@@ -69,7 +69,7 @@ All in **`engine/constraints.py`**, one function each, applied in order by
 | **H4** | **At least 3 staff in every block, every day.** | `add_h4` | Fixed law (`LegalLimits.coverage_floor`), not a facility setting. Same declaration exemption as H3; the absolute remnant of ≥1 staff per block never bends. |
 | **H5** | No more than 60 paid hours a week. | `add_h5` | Labour Act 11 of 2007, emergency-healthcare ceiling. Non-binding in practice since H10 fixed every week at 40h. |
 | **H6** | At least 12 hours' rest between shifts. | `add_h6` | **Deliberately empty.** Day-shift only: latest end 19:00, earliest start 07:00 = exactly 12h. Starts to bite in v2 (nights). |
-| **H7** | **No more than 6 days in a row — checked across the week seam.** | `add_h7` | The bug this product exists to fix. A nurse hit 9 straight days because each paper week was drawn in isolation. Uses each nurse's carry-over streak. |
+| **H7** | **No more than 6 days in a row — checked across the week seam.** | `add_h7` | The bug this product exists to fix. A nurse hit 9 straight days because each paper week was drawn in isolation. Uses each nurse's carry-over streak. Handover exemption (decision 040): on a unit's first roster an inherited run may continue, minimised in its own tier and warned per nurse. |
 | **H8** | A nurse's days off form one unbroken block — no lone day off between worked days. | `add_h8` | Comfort rule, not law. May split **only** when the week is otherwise impossible, and every split is warned. |
 | **H9** | No two `7-7` days back-to-back, including across the seam. | `add_h9` | Comfort rule (19:00→07:00 *is* the legal 12h rest). Absolute for ENs; for RNs allowed only when the RN floor forces it, and warned. |
 | **H10** | **Every nurse works exactly 2 full + 3 half + 2 rest = 40h**, pro-rated when pins or leave shorten her week. | `add_h10` | Hard because extra hours at MoHSS are unpaid — a roster that "meets coverage" by giving someone 51h is spending her unpaid time. The pro-rating table is `H10_COUNTS_BY_WORKABLE_DAYS`. |
@@ -143,16 +143,18 @@ the next begins:
 |---|---|---|
 | 1 | RN-less blocks (H3) | declared short-staffed facilities only |
 | 2 | Staff shortfall (H4) | declared short-staffed facilities only |
-| 3 | Rest splits (H8) | everyone |
-| 4 | RN back-to-back pairs (H9) | everyone |
-| 5 | **Phase B** — everything above locked, now minimise the full soft objective | everyone |
+| 3 | Inherited-overrun days (H7) | a unit's first roster only (decision 040) |
+| 4 | Rest splits (H8) | everyone |
+| 5 | RN back-to-back pairs (H9) | everyone |
+| 6 | **Phase B** — everything above locked, now minimise the full soft objective | everyone |
 
 Safety outranks comfort (a block missing its only qualified nurse is worse than
 a thin block, which is worse than either comfort bend), and rest outranks heavy
 days (rest is closer to the law's spirit). Whenever the search is stopped, tiers
-1–4 are already provably as good as they can be; only the polish in phase B
+1–5 are already provably as good as they can be; only the polish in phase B
 decays. For an **undeclared** facility — the default — tiers 1 and 2 do not
-exist at all: no variables, no solve step, byte-identical behaviour.
+exist at all: no variables, no solve step, byte-identical behaviour. Tier 3
+exists only on a unit's first roster; every later week is byte-identical too.
 
 The tiers are data (`_tiers_for`) run by one loop (`_lock_tiers`) against one
 time ledger (`_Budget`; decision 021), so the whole solve stays inside its
@@ -218,6 +220,7 @@ direct *or* indirect supervision, so this is lawful, not a workaround.
 | H1–H7 | `tests/test_hard_constraints.py` |
 | H8, H9 | `tests/test_h8_h9.py` |
 | H9 forced-pairs exemption | `tests/test_forced_pairs.py` |
+| H7 handover exemption | `tests/test_handover.py` |
 | H10 | `tests/test_h10.py` |
 | H3/H4 declared exemptions | `tests/test_short_staffed.py` |
 | Precheck arithmetic | `tests/test_capacity.py` |

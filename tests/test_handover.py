@@ -19,8 +19,10 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
+    WeekHistory,
 )
 from engine.solver import _make_vars, _tiers_for, solve_week
+from engine.warnings import generate_warnings
 from samples.aranos import aranos_input
 
 _WORKING = (ShiftState.AM, ShiftState.PM, ShiftState.FULL)
@@ -219,3 +221,49 @@ def test_tier_order_on_a_declared_first_roster() -> None:
         "pairs",
     ]
     assert "overrun" not in [t.name for t in without]
+
+
+# --- The warning (Task 4) ----------------------------------------------------
+
+_AM, _PM, _FULL, _REST = ShiftState.AM, ShiftState.PM, ShiftState.FULL, ShiftState.REST
+
+
+def _warnings_for(
+    grid: dict[str, list[ShiftState]], carry: dict[str, int], *, handover: bool
+) -> list[str]:
+    return generate_warnings(
+        grid,
+        dict.fromkeys(grid, 40),
+        [],
+        "",
+        set(),
+        history=WeekHistory(carry_over=carry, handover=handover),
+    )
+
+
+def test_overrun_warning_names_days_and_first_day_off() -> None:
+    grid = {"E": [_PM, _AM, _REST, _REST, _FULL, _AM, _FULL]}
+
+    warnings = _warnings_for(grid, {"E": 6}, handover=True)
+
+    assert warnings[0] == (
+        "E: works Sun, Mon past the legal 6 days in a row — a run carried in "
+        "from the previous roster, continued only because this week could not "
+        "be staffed otherwise; first day off: Tue"
+    )
+
+
+def test_no_overrun_warning_outside_a_handover() -> None:
+    grid = {"E": [_PM, _AM, _REST, _REST, _FULL, _AM, _FULL]}
+
+    warnings = _warnings_for(grid, {"E": 6}, handover=False)
+
+    assert not any("past the legal 6 days" in w for w in warnings)
+
+
+def test_no_overrun_warning_when_she_rests_sunday() -> None:
+    grid = {"E": [_REST, _REST, _PM, _AM, _FULL, _AM, _FULL]}
+
+    warnings = _warnings_for(grid, {"E": 6}, handover=True)
+
+    assert not any("past the legal 6 days" in w for w in warnings)
