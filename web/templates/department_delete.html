@@ -1,15 +1,12 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_unit_header.html" import unit_name %}
+{% block nav_section %}menu{% endblock %}
+{% block up_href %}{{ url_for('pages.settings', **facility.url_kwargs) }}{% endblock %}
+{% block up_label %}{{ t('settings.title') }}{% endblock %}
 {% block title %}{{ t('department_delete.title') }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
-    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
-  </a>
-
   <h1>{{ t('department_delete.title') }}</h1>
-  <p class="muted">{{ unit_name(facility) }}</p>
 
   <div class="banner-warn">
     <span class="ico">{{ icon("alert", 22) }}</span>

@@ -1272,7 +1272,10 @@ def test_forms_offer_an_exit(client: FlaskClient) -> None:
     ):
         body = client.get(path).get_data(as_text=True)
         assert (
-            "Cancel" in body or "Done" in body or "back-link" in body
+            "Cancel" in body
+            or "Done" in body
+            or "back-link" in body
+            or "unit-up" in body
         ), f"no exit on {path}"
 
 

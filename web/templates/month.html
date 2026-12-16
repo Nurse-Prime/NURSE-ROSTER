@@ -1,6 +1,9 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_unit_header.html" import unit_name %}
+{% block nav_section %}weeks{% endblock %}
+{% block up_href %}{{ url_for('pages.sheet', **facility.url_kwargs) }}{% endblock %}
+{% block up_label %}{{ t('nav.register') }}{% endblock %}
 {% block title %}{{ title }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
@@ -10,10 +13,6 @@
 {% block content %}
   {# The calendar month as one roster (decision 043). A view of stored weeks:
      every week is still planned and changed on the register. #}
-  <a class="back-link no-print" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
-    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
-  </a>
-
   <header class="month-head">
     <h1>{{ title }}</h1>
     <p class="muted">{{ unit_name(facility) }}</p>

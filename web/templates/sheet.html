@@ -2,8 +2,8 @@
 {% from "_icons.html" import icon %}
 {% from "_sheet_rows.html" import name_entry_lines, rank_band_rows with context %}
 {% from "_unit_header.html" import unit_name %}
-{% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block nav_section %}register{% endblock %}
+{% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
   <script src="{{ url_for('static', filename='sheet.js') }}" defer></script>

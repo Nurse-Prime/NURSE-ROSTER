@@ -1,14 +1,13 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_unit_header.html" import unit_name %}
+{% block nav_section %}weeks{% endblock %}
+{% block up_href %}{{ url_for('pages.sheet', week=week, **facility.url_kwargs) }}{% endblock %}
+{% block up_label %}{{ t('nav.register') }}{% endblock %}
 {% set page_title = t('week_redo.title') if redo else t('week_delete.title') %}
 {% block title %}{{ page_title }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.sheet', week=week, **facility.url_kwargs) }}">
-    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
-  </a>
-
   <h1>{{ page_title }}</h1>
   <p class="muted">
     {{ unit_name(facility) }} &middot; {{ t('week.of') }} {{ week_start.strftime('%a %d %b %Y') }}

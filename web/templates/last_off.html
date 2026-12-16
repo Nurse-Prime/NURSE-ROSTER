@@ -1,6 +1,9 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_carry_cards.html" import carry_cards with context %}
 {% from "_unit_header.html" import unit_name %}
+{% block nav_section %}register{% endblock %}
+{% block up_href %}{{ url_for('pages.sheet', **facility.url_kwargs) }}{% endblock %}
+{% block up_label %}{{ t('nav.register') }}{% endblock %}
 {% block title %}{{ t('last_off.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />

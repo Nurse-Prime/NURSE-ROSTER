@@ -8,10 +8,12 @@ four-item bar with exactly one item lit.
 import re
 from pathlib import Path
 
+import pytest
 from flask.testing import FlaskClient
 
 import web
 from tests.conftest import _run, facility_path, someone_elses_ward, unit_path
+from tests.seed import SEED_WEEK
 
 _STATIC = Path(web.__file__).resolve().parent / "static"
 
@@ -125,3 +127,39 @@ def test_phone_bar_lifts_the_sticky_bars() -> None:
     css = (_STATIC / "style.css").read_text()
     assert ".has-unit-nav .sheet-bar" in css
     assert ".has-unit-nav .bulk-bar" in css
+
+
+# --- every unit page on the frame (Task 3) ------------------------------------
+
+_SECTION_HREF = {
+    "register": "/d/1/sheet",
+    "team": "/d/1/team",
+    "weeks": "/d/1/weeks",
+    "menu": "/d/1/menu",
+}
+_WEEK = SEED_WEEK.isoformat()
+
+
+@pytest.mark.parametrize(
+    ("path", "section", "up"),
+    [
+        ("/d/1/team", "team", "/"),
+        ("/d/1/team/edit", "team", "/d/1/team"),
+        ("/d/1/weeks", "weeks", "/"),
+        ("/d/1/month", "weeks", "/d/1/sheet"),
+        ("/d/1/settings", "menu", "/d/1/menu"),
+        (f"/d/1/week/{_WEEK}/delete", "weeks", f"/d/1/sheet?week={_WEEK}"),
+    ],
+)
+def test_unit_page_is_on_the_frame(
+    client: FlaskClient, path: str, section: str, up: str
+) -> None:
+    """Each page lights its section, goes up to its parent, and has no old
+    Back link — the installed app has no browser back to fall back on."""
+    client.post("/d/1/settings/monthly-view", data={"enabled": "1"})
+    resp = client.get(path)
+    body = resp.get_data(as_text=True)
+    assert resp.status_code == 200, path
+    assert _lit(body) == [_SECTION_HREF[section]]
+    assert f'href="{up}"' in _tag(body, "unit-up")
+    assert 'class="back-link' not in body
