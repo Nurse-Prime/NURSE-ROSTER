@@ -111,3 +111,5 @@
   }
   .warnings { break-inside: avoid; font-size: 8pt; }
 }
+
+abbr[title] { text-decoration: none; cursor: help; }

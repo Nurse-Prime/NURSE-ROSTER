@@ -882,6 +882,18 @@ _CATALOG: dict[str, dict[str, str]] = {
     "month.col.hours": {"en": "Hrs", "af": "Ure"},  # review
     "month.col.premium": {"en": "Sun/PH", "af": "Son/VD"},  # review
     "month.col.weekends": {"en": "W/E off", "af": "Nw af"},  # review
+    "month.col.hours_full": {
+        "en": "Hours this month",
+        "af": "Ure hierdie maand",  # review
+    },
+    "month.col.premium_full": {
+        "en": "Hours worked on Sundays and public holidays",
+        "af": "Ure gewerk op Sondae en openbare vakansiedae",  # review
+    },
+    "month.col.weekends_full": {
+        "en": "Weekends off this month",
+        "af": "Naweke af hierdie maand",  # review
+    },
     "month.totals_note": {
         "en": (
             "Totals count only the 1st to the last day of the month. Sun/PH "
