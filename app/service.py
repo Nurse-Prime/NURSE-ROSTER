@@ -29,7 +29,6 @@ from engine import (
     RosterInput,
     RosterOutput,
     ShiftState,
-    SundayHistory,
     WeekHistory,
     solve_week,
 )
@@ -318,7 +317,7 @@ def derive_week_history(
     return WeekHistory(
         carry_over=carry_over,
         prev_saturday_full=prev_saturday_full,
-        sunday_history=_sunday_history_from(recent[:_SUNDAY_HISTORY_WEEKS], current),
+        double_pay_history={},
         prev_weekend_rest=prev_weekend_rest,
         weekend_off_history=_weekend_off_history_from(recent, current),
         sunday_cycle_weeks=cadence.sunday_cycle_weeks,
@@ -331,7 +330,7 @@ def derive_week_history(
 
 def _sunday_history_from(
     recent: list[store.StoredRoster], current: set[str]
-) -> dict[str, SundayHistory]:
+) -> dict[str, tuple[int, int]]:
     """Count each current nurse's full and half Sundays across the given weeks.
 
     Zero-count names are dropped — the engine reads an absent name as zero
@@ -348,7 +347,7 @@ def _sunday_history_from(
             elif states[0] in (ShiftState.AM, ShiftState.PM):
                 halves[name] = halves.get(name, 0) + 1
     return {
-        name: SundayHistory(fulls=fulls.get(name, 0), halves=halves.get(name, 0))
+        name: (fulls.get(name, 0), halves.get(name, 0))
         for name in fulls.keys() | halves.keys()
     }
 
@@ -578,7 +577,7 @@ def rotation_summary_for(
     summaries: dict[str, NurseRotationSummary] = {}
     for nurse in floor:
         name = nurse.name
-        history = sunday_hist.get(name, SundayHistory(fulls=0, halves=0))
+        sunday_fulls, sunday_halves = sunday_hist.get(name, (0, 0))
         sunday_overdue_weeks, sunday_cycle_weeks, sunday_misses = _sunday_overdue_facts(
             name, cadence, sunday_window
         )
@@ -587,8 +586,8 @@ def rotation_summary_for(
         )
         summaries[name] = NurseRotationSummary(
             sunday_window_weeks=_SUNDAY_HISTORY_WEEKS,
-            sunday_fulls=history.fulls,
-            sunday_halves=history.halves,
+            sunday_fulls=sunday_fulls,
+            sunday_halves=sunday_halves,
             sunday_overdue_weeks=sunday_overdue_weeks,
             sunday_cycle_weeks=sunday_cycle_weeks,
             sunday_self_requested_misses=sunday_misses,

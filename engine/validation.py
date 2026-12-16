@@ -136,15 +136,21 @@ def _history_problems(
                 "check the spelling."
             )
 
-    for name, record in history.sunday_history.items():
+    for name, record in history.double_pay_history.items():
         if name not in name_set:
             problems.append(
-                f"Sunday history for unknown nurse {name!r} — check the spelling."
+                f"Double-pay history for unknown nurse {name!r} — "
+                "check the spelling."
             )
-        elif record.fulls < 0 or record.halves < 0:
+        elif record.hours < 0:
             problems.append(
-                f"Sunday history for {name!r} has negative counts "
-                f"({record.fulls} fulls, {record.halves} halves)."
+                f"Double-pay history for {name!r} has negative hours "
+                f"({record.hours})."
+            )
+        elif record.weeks < 1:
+            problems.append(
+                f"Double-pay history for {name!r} must cover at least 1 week; "
+                f"got {record.weeks}."
             )
 
     for name in history.prev_weekend_rest:

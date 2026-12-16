@@ -16,12 +16,12 @@ from app import service, store
 from engine.config import STATUTORY_LIMITS, LegalLimits
 from engine.model import (
     DayOffRequest,
+    DoublePayHistory,
     LeaveEntry,
     Nurse,
     Rank,
     RosterInput,
     RosterOutput,
-    SundayHistory,
     WeekHistory,
 )
 from tests import fakes
@@ -421,7 +421,7 @@ def make_input(
     leave: list[LeaveEntry] | None = None,
     limits: LegalLimits | None = None,
     prev_saturday_full: dict[str, bool] | None = None,
-    sunday_history: dict[str, SundayHistory] | None = None,
+    double_pay_history: dict[str, DoublePayHistory] | None = None,
     prev_weekend_rest: dict[str, bool] | None = None,
     weekend_off_history: dict[str, int] | None = None,
     sunday_cycle_weeks: int | None = None,
@@ -447,7 +447,7 @@ def make_input(
         history=WeekHistory(
             carry_over=carry_over or {n.name: 0 for n in nurses},
             prev_saturday_full=prev_saturday_full or {},
-            sunday_history=sunday_history or {},
+            double_pay_history=double_pay_history or {},
             prev_weekend_rest=prev_weekend_rest or {},
             weekend_off_history=weekend_off_history or {},
             sunday_cycle_weeks=sunday_cycle_weeks,

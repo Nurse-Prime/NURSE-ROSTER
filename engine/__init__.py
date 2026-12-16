@@ -11,6 +11,7 @@ from engine.model import (
     REASON_KEYS,
     BlockCoverage,
     DayOffRequest,
+    DoublePayHistory,
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
@@ -20,7 +21,6 @@ from engine.model import (
     RosterOutput,
     ShiftState,
     SolveStats,
-    SundayHistory,
     WeekHistory,
 )
 from engine.render import render_roster
@@ -46,7 +46,7 @@ __all__ = [
     "ShiftState",
     "SolveStats",
     "SolverTimedOut",
-    "SundayHistory",
+    "DoublePayHistory",
     "TeamSummary",
     "WeekHistory",
     "coverage_summary",

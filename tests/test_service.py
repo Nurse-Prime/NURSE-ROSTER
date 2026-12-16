@@ -23,7 +23,6 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
-    SundayHistory,
 )
 from tests.conftest import OWNER
 
@@ -580,95 +579,6 @@ def trio_facility(conn: store.Connection) -> int:
     """A facility with nurses A/B/C; returns its id."""
     nurses = [Nurse("A", Rank.RN), Nurse("B", Rank.EN), Nurse("C", Rank.EN)]
     return _save_unit(conn, OWNER, "F", nurses)
-
-
-def test_sunday_history_derived_from_stored_weeks(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """Generating week N feeds the prior weeks' Sunday column in as S16 history.
-
-    A worked full Sundays twice, B a half each week, C rested — zero-history
-    names are dropped (the engine treats absent as zero, like carry_over).
-    """
-    store.save_roster(
-        conn,
-        trio_facility,
-        _output_with_sundays(
-            _week(0),
-            {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST},
-        ),
-    )
-    store.save_roster(
-        conn,
-        trio_facility,
-        _output_with_sundays(
-            _week(1),
-            {"A": ShiftState.FULL, "B": ShiftState.PM, "C": ShiftState.REST},
-        ),
-    )
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(
-            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
-        )
-
-    service.generate_week(conn, trio_facility, _week(2), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_history == {
-        "A": SundayHistory(fulls=2, halves=0),
-        "B": SundayHistory(fulls=0, halves=2),
-    }
-
-
-def test_sunday_history_window_is_four_weeks(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """Only the last 4 stored weeks count — a full Sunday 5 weeks back is spent.
-
-    A's full Sunday is in week 0 (outside the window when generating week 5);
-    B works a half Sunday in every windowed week and must be counted 4 times.
-    """
-    old = {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST}
-    quiet = {"A": ShiftState.REST, "B": ShiftState.AM, "C": ShiftState.REST}
-    store.save_roster(conn, trio_facility, _output_with_sundays(_week(0), old))
-    for n in range(1, 5):
-        store.save_roster(conn, trio_facility, _output_with_sundays(_week(n), quiet))
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(ri.week_start, quiet)
-
-    service.generate_week(conn, trio_facility, _week(5), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_history == {"B": SundayHistory(fulls=0, halves=4)}
-
-
-def test_sunday_history_drops_departed_nurses(
-    conn: store.Connection, solo_facility: int
-) -> None:
-    """History for a nurse no longer on the team is dropped, like carry_over —
-    passing an unknown name would rightly fail engine validation."""
-    store.add_nurse(conn, solo_facility, Nurse("Departed", Rank.EN))
-    store.save_roster(
-        conn,
-        solo_facility,
-        _output_with_sundays(
-            _week(0), {"A": ShiftState.FULL, "Departed": ShiftState.FULL}
-        ),
-    )
-    store.remove_nurse(conn, solo_facility, "Departed")
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(ri.week_start, {"A": ShiftState.REST})
-
-    service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_history == {"A": SundayHistory(fulls=1, halves=0)}
 
 
 def test_sunday_cycle_weeks_derived_from_observed_rate(

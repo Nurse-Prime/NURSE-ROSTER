@@ -5,7 +5,7 @@ hard rules H8/H9, and S1/S2 are gone or hard H10 (decision 026), so none of
 them appear here. Priority order (spec §5, strongest first):
 
     RN depth (S14) ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
-    + kind week-ending (S12) > premium-day halves (S15) + Sunday rotation (S16)
+    + kind week-ending (S12) > premium-day halves (S15) + double-pay rotation (S16)
     + weekend-off rotation (S17)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
@@ -18,8 +18,8 @@ morning-bias of S7/S9.
 from ortools.sat.python import cp_model
 
 from engine.constraints import ShiftVars
-from engine.double_pay import premium_days
-from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
+from engine.double_pay import premium_days, surplus_hours
+from engine.model import NUM_DAYS, DoublePayHistory, Nurse, Rank, ShiftState
 
 # The structural tiers (the exemption counts) are solved exactly in phase A
 # and locked as hard bounds before phase B minimises the weighted sum below
@@ -61,8 +61,10 @@ _W_S12_STREAK5: int = 100  # per nurse whose in-week trailing work run reaches 5
 _W_S12_STREAK6: int = 100  # again on top when it reaches 6 (cumulative 200)
 _W_S12_SAT_FULL: int = 60  # per Saturday 7-7 (blocks next Sunday's 7-7 via H9)
 _W_S15: int = 40  # per premium-day 7-7 — double pay is shared via halves
-_W_S16_FULL: int = 30  # per recent full Sunday when assigning this Sunday's 7-7
-_W_S16_HALF: int = 8  # per recent half Sunday when assigning a Sunday Am/Pm
+# S16: a nurse one full shift (11h) ahead pays this for a premium-day 7-7
+# (16 for a half): weight = gap_hours × shift_hours × _W_S16 / 11².
+_W_S16: int = 30
+_S16_FULL_SHIFT_SQ: int = 121
 _W_S17_COMPLETE: int = 60  # per teed-up due nurse whose Sun+Mon does NOT close a block
 _W_S17_TEE: int = 25  # per due nurse who does NOT end the week resting Fri+Sat
 _W_S7: int = 10  # per worked day after rest that is not Am
@@ -75,7 +77,7 @@ def arrangement_terms(
     model: cp_model.CpModel,
     shift_vars: ShiftVars,
     nurses: list[Nurse],
-    sunday_history: dict[str, SundayHistory] | None = None,
+    double_pay_history: dict[str, DoublePayHistory] | None = None,
     prev_weekend_rest: dict[str, bool] | None = None,
     weekend_off_history: dict[str, int] | None = None,
     completion_misses: list[cp_model.IntVar] | None = None,
@@ -97,7 +99,9 @@ def arrangement_terms(
     terms += _s11_nurse_am_pm_spread(model, shift_vars, num_nurses)
     terms += _s12_kind_week_ending(model, shift_vars, num_nurses)
     terms += _s15_premium_halves(shift_vars, num_nurses, holidays)
-    terms += _s16_sunday_rotation(shift_vars, nurses, sunday_history or {})
+    terms += _s16_double_pay_rotation(
+        shift_vars, nurses, double_pay_history or {}, holidays
+    )
     terms += _s17_weekend_off(
         model,
         shift_vars,
@@ -239,31 +243,33 @@ def _s15_premium_halves(
     ]
 
 
-def _s16_sunday_rotation(
+def _s16_double_pay_rotation(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
-    sunday_history: dict[str, SundayHistory],
+    double_pay_history: dict[str, DoublePayHistory],
+    holidays: frozenset[int],
 ) -> list[cp_model.LinearExprT]:
-    """S16: rotate the Sunday premium using recent history (spec S16).
+    """S16: send premium-day shifts to whoever is behind on double pay (spec S16).
 
-    A Sunday 7-7 costs proportionally to the nurse's recent full-Sunday count
-    and a Sunday half to her half-Sunday count; zero history costs nothing.
-    S15 fixes how many Sunday fulls exist, S16 only who takes them.
+    A shift on a Sunday or holiday costs in proportion to how far the nurse's
+    surplus sits above the most-behind floor nurse's, times the shift's hours;
+    the most-behind costs nothing. S15 fixes how many fulls, S16 only who.
     """
+    floor = [i for i, n in enumerate(nurses) if n.rank != Rank.SRN]
+    surplus = surplus_hours(double_pay_history, [nurses[i].name for i in floor])
+    if not surplus:
+        return []
+    lowest = min(surplus.values())
     terms: list[cp_model.LinearExprT] = []
-
-    for i, nurse in enumerate(nurses):
-        history = sunday_history.get(nurse.name)
-        if history is None:
-            continue
-        if history.fulls:
-            terms.append(
-                _W_S16_FULL * history.fulls * shift_vars[i][0][ShiftState.FULL]
-            )
-        if history.halves:
-            for state in (ShiftState.AM, ShiftState.PM):
-                terms.append(_W_S16_HALF * history.halves * shift_vars[i][0][state])
-
+    for i in floor:
+        gap = surplus[nurses[i].name] - lowest
+        for state in (ShiftState.FULL, ShiftState.AM, ShiftState.PM):
+            weight = round(gap * state.paid_hours * _W_S16 / _S16_FULL_SHIFT_SQ)
+            if weight:
+                terms += [
+                    weight * shift_vars[i][day][state]
+                    for day in sorted(premium_days(holidays))
+                ]
     return terms
 
 
