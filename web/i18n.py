@@ -46,7 +46,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     "nav.register": {"en": "Register", "af": "Register"},  # review
     "nav.menu": {"en": "Menu", "af": "Kieslys"},  # review
     "menu.title": {"en": "Menu", "af": "Kieslys"},  # review
-    "menu.this_ward": {"en": "This ward", "af": "Hierdie saal"},  # review
+    "menu.this_department": {"en": "This department", "af": "Hierdie afdeling"},
     "menu.this_facility": {"en": "This facility", "af": "Hierdie fasiliteit"},
     "menu.switch": {"en": "Switch", "af": "Wissel"},  # review
     "menu.you": {"en": "You", "af": "Jy"},
@@ -54,10 +54,10 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "All facilities (Home)",
         "af": "Alle fasiliteite (Tuis)",
     },  # review
-    "menu.other_wards": {
-        "en": "Other wards in {facility}",
-        "af": "Ander sale in {facility}",
-    },  # review
+    "menu.other_departments": {
+        "en": "Other departments in {facility}",
+        "af": "Ander afdelings in {facility}",
+    },
     "menu.language": {"en": "Language", "af": "Taal"},
     # --- SEO defaults (the <title> + meta description on pages that don't set
     # their own; the brand name itself is not translated). ---
@@ -574,6 +574,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     "action.add_department": {"en": "Add department", "af": "Voeg afdeling by"},
     "action.create_department": {"en": "Create department", "af": "Skep afdeling"},
+    "departments.heading": {"en": "Departments", "af": "Afdelings"},
     "departments.lead": {
         "en": "The departments in this facility — each rostered on its own.",
         "af": "Die afdelings in hierdie fasiliteit — elk apart geskeduleer.",

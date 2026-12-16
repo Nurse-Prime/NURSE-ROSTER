@@ -118,8 +118,8 @@ def test_ward_goes_up_to_its_facility(client: FlaskClient) -> None:
     body = client.get(f"{ward}/sheet").get_data(as_text=True)
     assert f'href="{fac}"' in _tag(body, "unit-up")
     menu = client.get(f"{ward}/menu").get_data(as_text=True)
-    assert f'href="{fac}"' in menu and "Other wards in KH" in menu
-    assert "Other wards" not in client.get("/d/1/menu").get_data(as_text=True)
+    assert f'href="{fac}"' in menu and "Other departments in KH" in menu
+    assert "Other departments" not in client.get("/d/1/menu").get_data(as_text=True)
 
 
 def test_phone_bar_lifts_the_sticky_bars() -> None:
@@ -163,3 +163,18 @@ def test_unit_page_is_on_the_frame(
     assert _lit(body) == [_SECTION_HREF[section]]
     assert f'href="{up}"' in _tag(body, "unit-up")
     assert 'class="back-link' not in body
+
+
+# --- the departments list (Task 4) ---------------------------------------------
+
+
+def test_department_list_has_header_without_bar(client: FlaskClient) -> None:
+    """A departmental facility's front door names it and goes up to Home; no
+    department is chosen yet, so there is no bar."""
+    _make_departmental(client, "KH", "ICU")
+    body = client.get(facility_path(client, "KH")).get_data(as_text=True)
+    assert 'href="/"' in _tag(body, "unit-up")
+    header = body.split('<header class="unit-header no-print"')[1].split("</header>")[0]
+    assert "KH" in header
+    assert "unit-nav" not in body
+    assert "<h1>Departments</h1>" in body

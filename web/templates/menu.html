@@ -16,7 +16,7 @@
 
   <h1>{{ t('menu.title') }}</h1>
 
-  <h2 class="menu-group">{{ t('menu.this_ward' if facility.is_departmental else 'menu.this_facility') }}</h2>
+  <h2 class="menu-group">{{ t('menu.this_department' if facility.is_departmental else 'menu.this_facility') }}</h2>
   <ul class="menu-list">
     {{ row(url_for('pages.settings', **facility.url_kwargs), 'settings', t('settings.title')) }}
     {% if monthly_view %}
@@ -32,7 +32,7 @@
     {{ row(url_for('pages.home'), 'home', t('menu.all_facilities')) }}
     {% if facility.is_departmental %}
       {{ row(url_for('pages.facility', facility_id=facility.parent.id), 'hospital',
-             t('menu.other_wards').format(facility=facility.parent.name)) }}
+             t('menu.other_departments').format(facility=facility.parent.name)) }}
     {% endif %}
   </ul>
 
