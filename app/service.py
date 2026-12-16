@@ -40,6 +40,7 @@ from engine.double_pay import (
     premium_days,
     surplus_hours,
 )
+from engine.weekend_off import completes_weekend_off
 
 # The solver as this layer sees it. ``generate_week`` takes one as a parameter
 # so the web app can bind its worker cap and the tests can replay a recorded
@@ -410,13 +411,7 @@ def _weekend_off_history_from(
         for name, states in earlier.grid.items():
             if name not in current or name not in later.grid:
                 continue
-            start = later.grid[name]
-            if (
-                not states[5].is_working
-                and not states[6].is_working
-                and not start[0].is_working
-                and not start[1].is_working
-            ):
+            if completes_weekend_off(states, later.grid[name]):
                 counts[name] = counts.get(name, 0) + 1
     return counts
 
@@ -474,10 +469,7 @@ def _avg_weekend_off_completions_per_week(
         for name, states in earlier.grid.items()
         if name in current
         and name in later.grid
-        and not states[5].is_working
-        and not states[6].is_working
-        and not later.grid[name][0].is_working
-        and not later.grid[name][1].is_working
+        and completes_weekend_off(states, later.grid[name])
     )
     return total / len(pairs)
 
@@ -506,12 +498,7 @@ def _weeks_since_last_weekend_off(
         if states is None or later_states is None:
             continue  # she wasn't on the roster for this pair — doesn't count
         checked += 1
-        if (
-            not states[5].is_working
-            and not states[6].is_working
-            and not later_states[0].is_working
-            and not later_states[1].is_working
-        ):
+        if completes_weekend_off(states, later_states):
             return checked
     return checked + 1
 

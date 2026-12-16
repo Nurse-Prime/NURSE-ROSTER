@@ -16,8 +16,10 @@ from ortools.sat.python import cp_model
 from engine import objective
 from engine.constraints import SCHED_STATES
 from engine.model import NUM_DAYS, Nurse, Rank, RosterOutput
+from engine.model import ShiftState as S
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput
+from engine.weekend_off import completes_weekend_off
 from tests.conftest import make_input
 
 # One worker = deterministic search; 10s is ample for these ward sizes.
@@ -319,3 +321,20 @@ def test_nonsensical_weekend_off_cycle_is_rejected() -> None:
         solve_week(make_input(_team(2, 3), weekend_off_cycle_weeks=0))
     with pytest.raises(InvalidRosterInput, match="weekend_off_cycle_weeks"):
         solve_week(make_input(_team(2, 3), weekend_off_cycle_weeks=-2))
+
+
+# --- completes_weekend_off: the one source of the S17 block test ----------
+
+
+def test_completes_weekend_off_true_for_any_off_reason() -> None:
+    """Fri+Sat then Sun+Mon off — rest, leave and D(r) all count (spec S17)."""
+    earlier = [S.FULL] * 5 + [S.REST, S.LEAVE]
+    later = [S.REST_REQUESTED, S.REST] + [S.AM] * 5
+    assert completes_weekend_off(earlier, later) is True
+
+
+def test_completes_weekend_off_false_when_monday_worked() -> None:
+    """Three days off is not a weekend off: the block needs all four."""
+    earlier = [S.FULL] * 5 + [S.REST, S.REST]
+    later = [S.REST, S.AM] + [S.PM] * 5
+    assert completes_weekend_off(earlier, later) is False
