@@ -1715,6 +1715,123 @@ button.menu-row:active { background: var(--surface-active); }
 .menu-lang { cursor: default; flex-wrap: wrap; }
 .menu-lang .lang-switch { flex: none; }
 
+/* Settings: facts as label/value rows, options as switch rows (design
+   2026-12-17-settings-rows). Same card look as the Menu. */
+.settings-facts,
+.settings-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.settings-facts > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-4);
+  padding: var(--space-3) var(--space-4);
+}
+.settings-facts > div + div,
+.settings-list > li + li { border-top: 1px solid var(--border-subtle); }
+.settings-facts dt { color: var(--color-ink-muted); }
+.settings-facts dd { margin: 0; font-weight: 600; }
+
+.setting-row { padding: var(--space-3) var(--space-4); }
+.setting-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.setting-head form { margin: 0; }
+.setting-label { font-weight: 600; min-width: 0; }
+.setting-summary {
+  margin: var(--space-1) 0 0;
+  color: var(--color-ink-muted);
+  font-size: 0.92rem;
+}
+.setting-nudge {
+  margin: var(--space-2) 0 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-warn-bg);
+  color: var(--color-warn-ink);
+  font-size: 0.92rem;
+}
+.setting-condition {
+  display: flex;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  font-size: 0.92rem;
+  font-weight: 600;
+}
+.setting-condition .icon { color: var(--color-warn-ink); margin-top: 0.15em; }
+.setting-more { margin-top: var(--space-2); font-size: 0.92rem; }
+.setting-more summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  color: var(--color-primary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.setting-more summary { gap: var(--space-1); list-style: none; }
+.setting-more summary::-webkit-details-marker { display: none; }
+.setting-more summary .icon { transition: transform 0.15s; }
+.setting-more[open] summary .icon { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) {
+  .setting-more summary .icon { transition: none; }
+}
+.setting-more p { margin: 0 0 var(--space-2); color: var(--color-ink-muted); }
+
+/* The switch: a submit button showing its state in words and as a track. */
+.switch {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap-min);
+  padding: 0;
+  background: none;
+  border: 0;
+  color: var(--color-ink-muted);
+  font: inherit;
+  font-size: 0.92rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch-track {
+  position: relative;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: background-color 0.15s;
+}
+.switch-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--color-surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform 0.15s;
+}
+.switch[aria-checked="true"] { color: var(--color-primary); }
+.switch[aria-checked="true"] .switch-track { background: var(--color-primary); }
+.switch[aria-checked="true"] .switch-thumb { transform: translateX(18px); }
+@media (prefers-reduced-motion: reduce) {
+  .switch-track, .switch-thumb { transition: none; }
+}
+@media (forced-colors: active) {
+  .switch-track { border: 1px solid CanvasText; }
+  .switch[aria-checked="true"] .switch-thumb { background: Highlight; }
+}
+
 /* ===========================================================================
    Print / share — the grid becomes the posted off-duty sheet.
    =========================================================================== */

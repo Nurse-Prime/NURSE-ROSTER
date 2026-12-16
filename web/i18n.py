@@ -591,16 +591,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Please enter a department name.",
         "af": "Voer asseblief 'n afdeling se naam in.",
     },
-    "new_facility.legal_note": {
-        "en": (
-            "The legal limits (maximum hours and maximum days in a row) are "
-            "fixed by law and can't be changed here."
-        ),
-        "af": (
-            "Die wetlike perke (maksimum ure en maksimum dae agtereenvolgens) "
-            "word deur die wet bepaal en kan nie hier verander word nie."  # review
-        ),
-    },
     "action.create_facility": {"en": "Create facility", "af": "Skep fasiliteit"},
     "error.enter_name": {
         "en": "Please enter a facility name.",
@@ -858,18 +848,6 @@ _CATALOG: dict[str, dict[str, str]] = {
     "settings.title": {"en": "Settings", "af": "Instellings"},
     # The team-facts card: read-only, since the floor is fixed law and there is
     # no coverage target (decision 026).
-    "settings.team_fact": {
-        "en": (
-            "Your team of {n} nurses ({rn} RNs) staffs about {s} per shift on "
-            "standard 40-hour weeks. A ward needs at least {min} nurses, "
-            "including at least 2 RNs."
-        ),
-        "af": (  # review
-            "Jou span van {n} verpleegsters ({rn} GVs) beman ongeveer {s} per "
-            "skof op standaard 40-uur weke. 'n Saal benodig minstens {min} "
-            "verpleegsters, insluitend minstens 2 GVs."
-        ),
-    },
     # --- short-staffed mode (decision 027): a standing settings-page
     # declaration, never a default and never a per-week button.
     "month.label": {"en": "Month", "af": "Maand"},  # review
@@ -956,18 +934,6 @@ _CATALOG: dict[str, dict[str, str]] = {
             "maand. Weke word steeds een op 'n slag beplan."
         ),
     },
-    "monthly_view.state_on": {
-        "en": "Monthly view is on for this facility.",
-        "af": "Maandaansig is aan vir hierdie fasiliteit.",  # review
-    },
-    "monthly_view.turn_on": {
-        "en": "Turn on monthly view",
-        "af": "Skakel maandaansig aan",  # review
-    },
-    "monthly_view.turn_off": {
-        "en": "Turn off monthly view",
-        "af": "Skakel maandaansig af",  # review
-    },
     "flash.monthly_view_on": {
         "en": "Monthly view is on.",
         "af": "Maandaansig is aan.",  # review
@@ -993,6 +959,38 @@ _CATALOG: dict[str, dict[str, str]] = {
             "vir jou."
         ),
     },
+    "short_staffed.summary": {
+        "en": "Make a roster even below the legal minimum. Every gap is marked.",
+        "af": (
+            "Maak 'n rooster selfs onder die wetlike minimum. Elke gaping "
+            "word gemerk."
+        ),
+    },  # review
+    "monthly_view.summary": {
+        "en": "See the whole month as one roster.",
+        "af": "Sien die hele maand as een rooster.",
+    },  # review
+    "settings.your_team": {"en": "Your team", "af": "Jou span"},
+    "settings.options": {"en": "Options", "af": "Opsies"},  # review
+    "settings.fact_team": {"en": "Team", "af": "Span"},
+    "settings.fact_per_shift": {
+        "en": "Staff per shift",
+        "af": "Personeel per skof",
+    },  # review
+    "settings.fact_minimum": {"en": "Legal minimum", "af": "Wetlike minimum"},
+    "settings.fact_limits": {
+        "en": "Hours & days in a row",
+        "af": "Ure en dae agtereenvolgens",
+    },  # review
+    "settings.nurses_rns": {
+        "en": "{n} nurses · {rn} RNs",
+        "af": "{n} verpleegkundiges · {rn} GVs",
+    },  # review
+    "settings.about": {"en": "about {s}", "af": "ongeveer {s}"},
+    "settings.set_by_law": {"en": "Set by law", "af": "Deur die wet bepaal"},
+    "settings.on": {"en": "On", "af": "Aan"},
+    "settings.off": {"en": "Off", "af": "Af"},
+    "settings.how_it_works": {"en": "How it works", "af": "Hoe dit werk"},
     "short_staffed.explain": {
         "en": (
             "For wards that cannot staff the legal minimums. The roster "
@@ -1019,18 +1017,6 @@ _CATALOG: dict[str, dict[str, str]] = {
             "indirekte toesig oor elke gemerkte skof — op bystand, die "
             "matrone, of 'n senior GV naby."
         ),
-    },
-    "short_staffed.state_on": {
-        "en": "Short-staffed mode is ON for this facility.",
-        "af": "Onderbeman-modus is AAN vir hierdie fasiliteit.",  # review
-    },
-    "short_staffed.turn_on": {
-        "en": "Turn on short-staffed mode",
-        "af": "Skakel onderbeman-modus aan",  # review
-    },
-    "short_staffed.turn_off": {
-        "en": "Turn off short-staffed mode",
-        "af": "Skakel onderbeman-modus af",  # review
     },
     "flash.short_staffed_on": {
         "en": (

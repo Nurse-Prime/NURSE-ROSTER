@@ -7,57 +7,63 @@
 {% block content %}
   <h1>{{ t('settings.title') }}</h1>
 
+  {#- One switch row: the same POST as ever, drawn as a switch showing its
+      state; the long explanation is one tap away under "How it works". -#}
+  {% macro switch_row(id, label, summary, on, action, explain) -%}
+    <li class="setting-row">
+      <div class="setting-head">
+        <span class="setting-label" id="{{ id }}-label">{{ label }}</span>
+        <form method="post" action="{{ action }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="enabled" value="{{ '0' if on else '1' }}" />
+          <button class="switch" type="submit" role="switch"
+                  aria-checked="{{ 'true' if on else 'false' }}"
+                  aria-labelledby="{{ id }}-label">
+            <span class="switch-state">{{ t('settings.on') if on else t('settings.off') }}</span>
+            <span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span>
+          </button>
+        </form>
+      </div>
+      <p class="setting-summary">{{ summary }}</p>
+      {{ caller() }}
+      <details class="setting-more">
+        <summary>{{ icon('chevron-right', 16) }} {{ t('settings.how_it_works') }}</summary>
+        <p>{{ explain }}</p>
+      </details>
+    </li>
+  {%- endmacro %}
+
   {# Read-only since the 2026-07-14 standard-week ruling: the legal envelope is
-     fixed in code and staffing per shift follows team size, so there is
-     nothing left to edit here — only the standing facts (design §6). #}
-  <section class="card">
-    <p class="muted">{{ t('new_facility.legal_note') }}</p>
-    <p>{{ t('settings.team_fact').format(n=summary.team_size, rn=summary.rn_count, s=summary.sustainable, min=summary.min_team) }}</p>
-  </section>
+     fixed in code and staffing per shift follows team size (design §6). #}
+  <h2 class="menu-group">{{ t('settings.your_team') }}</h2>
+  <dl class="settings-facts">
+    <div><dt>{{ t('settings.fact_team') }}</dt><dd>{{ t('settings.nurses_rns').format(n=summary.team_size, rn=summary.rn_count) }}</dd></div>
+    <div><dt>{{ t('settings.fact_per_shift') }}</dt><dd>{{ t('settings.about').format(s=summary.sustainable) }}</dd></div>
+    <div><dt>{{ t('settings.fact_minimum') }}</dt><dd>{{ t('settings.nurses_rns').format(n=summary.min_team, rn=2) }}</dd></div>
+    <div><dt>{{ t('settings.fact_limits') }}</dt><dd>{{ t('settings.set_by_law') }}</dd></div>
+  </dl>
 
-  {# Short-staffed mode (rulings D2/D3): a standing declaration, never a
-     default and never per-week. The card is quiet by design; the nudge
-     line appears only when the team's own arithmetic cannot meet the
-     legal floor (subtle suggestion — 2026-07-18 ruling). #}
-  <section class="card">
-    <h2>{{ t('short_staffed.title') }}</h2>
-    {% if needs_mode and not short_staffed %}
-      <p>{{ t('short_staffed.nudge') }}</p>
-    {% endif %}
-    <p class="muted">{{ t('short_staffed.explain') }}</p>
-    <p><strong>{{ t('short_staffed.condition') }}</strong></p>
-    <form method="post"
-          action="{{ url_for('pages.settings_short_staffed', **facility.url_kwargs) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      {% if short_staffed %}
-        <input type="hidden" name="enabled" value="0">
-        <p>{{ t('short_staffed.state_on') }}</p>
-        <button class="btn" type="submit">{{ t('short_staffed.turn_off') }}</button>
-      {% else %}
-        <input type="hidden" name="enabled" value="1">
-        <button class="btn" type="submit">{{ t('short_staffed.turn_on') }}</button>
+  <h2 class="menu-group">{{ t('settings.options') }}</h2>
+  <ul class="settings-list">
+    {# Short-staffed mode (rulings D2/D3): a standing declaration, never a
+       default and never per-week. The nudge appears only when the team's own
+       arithmetic cannot meet the legal floor (2026-07-18 ruling); the
+       supervision condition is never hidden (2026-07-17 ruling). #}
+    {% call switch_row('short-staffed', t('short_staffed.title'), t('short_staffed.summary'),
+                       short_staffed,
+                       url_for('pages.settings_short_staffed', **facility.url_kwargs),
+                       t('short_staffed.explain')) %}
+      {% if needs_mode and not short_staffed %}
+        <p class="setting-nudge">{{ t('short_staffed.nudge') }}</p>
       {% endif %}
-    </form>
-  </section>
-
-  {# Monthly view (decision 043): a standing facility setting, off by default.
-     It changes only what is shown; every week is still planned on its own. #}
-  <section class="card">
-    <h2>{{ t('monthly_view.title') }}</h2>
-    <p class="muted">{{ t('monthly_view.explain') }}</p>
-    <form method="post"
-          action="{{ url_for('pages.settings_monthly_view', **facility.url_kwargs) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
-      {% if monthly_view %}
-        <input type="hidden" name="enabled" value="0">
-        <p>{{ t('monthly_view.state_on') }}</p>
-        <button class="btn" type="submit">{{ t('monthly_view.turn_off') }}</button>
-      {% else %}
-        <input type="hidden" name="enabled" value="1">
-        <button class="btn" type="submit">{{ t('monthly_view.turn_on') }}</button>
-      {% endif %}
-    </form>
-  </section>
+      <p class="setting-condition">{{ icon('alert', 16) }} <span>{{ t('short_staffed.condition') }}</span></p>
+    {% endcall %}
+    {# Monthly view (decision 043): it changes only what is shown. #}
+    {% call switch_row('monthly-view', t('monthly_view.title'), t('monthly_view.summary'),
+                       monthly_view,
+                       url_for('pages.settings_monthly_view', **facility.url_kwargs),
+                       t('monthly_view.explain')) %}{% endcall %}
+  </ul>
 
   {# Unit-scoped danger zone. Account-wide actions (export / delete account) now
      live on the Account page, not here — this page holds only this unit's settings
