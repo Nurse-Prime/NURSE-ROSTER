@@ -1084,7 +1084,7 @@ def test_nested_pages_emit_nested_links_never_broken_flat_ones(
     # The register's always-present links carry the nested prefix.
     assert f"{unit_path(client, 'KH', 'ICU')}/team" in sheet
     assert f"{unit_path(client, 'KH', 'ICU')}/weeks" in sheet
-    assert f"{unit_path(client, 'KH', 'ICU')}/settings" in sheet
+    assert f"{unit_path(client, 'KH', 'ICU')}/menu" in sheet
     assert "/facility/" not in sheet  # never a name-keyed link, broken or not
 
     team = client.get(f"{unit_path(client, 'KH', 'ICU')}/team").get_data(as_text=True)
@@ -1272,7 +1272,10 @@ def test_forms_offer_an_exit(client: FlaskClient) -> None:
     ):
         body = client.get(path).get_data(as_text=True)
         assert (
-            "Cancel" in body or "Done" in body or "back-link" in body
+            "Cancel" in body
+            or "Done" in body
+            or "back-link" in body
+            or "unit-up" in body
         ), f"no exit on {path}"
 
 
@@ -2253,8 +2256,10 @@ def test_account_page_is_walled_for_anonymous_users(dsn: str) -> None:
 
 
 def test_topbar_links_to_account_when_signed_in(client: FlaskClient) -> None:
-    """A signed-in page shows the Account link in the top bar (the 'menu')."""
-    body = client.get("/d/1/sheet").get_data(as_text=True)
+    """A signed-in page shows the Account link: in the top bar at Home, in the
+    Menu inside a unit (decision 044)."""
+    assert 'href="/account"' in client.get("/").get_data(as_text=True)
+    body = client.get("/d/1/menu").get_data(as_text=True)
     assert 'href="/account"' in body
 
 

@@ -1,0 +1,28 @@
+{# The frame around every page of a roster unit (decision 044): a header that
+   says which unit you are in and goes up one level, and the four-item bar that
+   reaches every page of the unit. Import "with context" — both call t(). #}
+{% from "_icons.html" import icon %}
+
+{% macro unit_header(up_href, up_label, name) -%}
+<header class="unit-header no-print">
+  <a class="unit-up" href="{{ up_href }}">{{ icon('chevron-left', 20) }} {{ up_label }}</a>
+  <p class="unit-title">{{ name }}</p>
+</header>
+{%- endmacro %}
+
+{% macro unit_nav(facility, current) -%}
+<nav class="unit-nav no-print" aria-label="{{ t('nav.label') }}">
+  {%- for key, endpoint, icon_name, label in [
+    ('register', 'pages.sheet', 'clipboard', 'nav.register'),
+    ('team', 'pages.team', 'users', 'team.heading'),
+    ('weeks', 'pages.weeks', 'history', 'saved_weeks.heading'),
+    ('menu', 'pages.menu', 'menu', 'nav.menu'),
+  ] %}
+  <a
+    class="unit-nav-item"
+    href="{{ url_for(endpoint, **facility.url_kwargs) }}"
+    {%- if key == current %} aria-current="page"{% endif %}
+  ><span class="unit-nav-icon">{{ icon(icon_name, 22) }}</span><span>{{ t(label) }}</span></a>
+  {%- endfor %}
+</nav>
+{%- endmacro %}

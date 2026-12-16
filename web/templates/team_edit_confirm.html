@@ -1,15 +1,12 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_unit_header.html" import unit_name %}
+{% block nav_section %}team{% endblock %}
+{% block up_href %}{{ url_for('pages.team_edit', **facility.url_kwargs) }}{% endblock %}
+{% block up_label %}{{ t('team.edit') }}{% endblock %}
 {% block title %}{{ t('team_edit.confirm_title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block robots %}noindex, follow{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
-    {{ icon('chevron-right', 18) }} {{ t('team_edit.title') }}
-  </a>
-
   <h1>{{ t('team_edit.confirm_title') }}</h1>
-  <p class="muted">{{ unit_name(facility) }}</p>
   <p>{{ t('team_edit.confirm_note') }}</p>
 
   {% if updates or additions %}

@@ -1,7 +1,8 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_icons.html" import icon %}
 {% from "_sheet_rows.html" import name_entry_lines, rank_band_rows with context %}
 {% from "_unit_header.html" import unit_name %}
+{% block nav_section %}register{% endblock %}
 {% block title %}{{ t('sheet.title') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block head_extra %}
   <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
@@ -12,9 +13,9 @@
      (design 2026-08-20 §1). #}
   <header class="sheet-head">
     <h1>{{ t('sheet.title') }}</h1>
-    {# Which ward this register belongs to — the same crumb every unit page
-       carries, so the printed sheet handed to the matron is unambiguous. #}
-    <p class="muted">{{ unit_name(facility) }}</p>
+    {# Which ward this register belongs to, so the printed sheet handed to the
+       matron is unambiguous. On screen the unit header already says it. #}
+    <p class="muted print-only">{{ unit_name(facility) }}</p>
     {# INSTITUTION and BRANCH are the form's own fields, so they always print. On
        screen they only repeat the line above when the facility is one team. #}
     {% set org_class = ' print-only' if facility.parent.name == facility.name else '' %}
@@ -311,26 +312,6 @@
   {# v1 rosters the day shift only (night duty is v2) — the sheet must SAY so:
      an in-charge once marked up her night team's week on it. #}
   <p class="muted no-print">{{ t('generate.day_scope') }}</p>
-
-  {# The sheet is the hub (decision 005): everything around the register is one
-     tap from it. Settings stays reachable even for an empty ward — the
-     short-staffed declaration and the facility delete live there. #}
-  <nav class="section-row sheet-nav no-print" aria-label="{{ t('sheet.title') }}">
-    <a class="quiet-link" href="{{ url_for('pages.team', **facility.url_kwargs) }}">
-      {{ t('team.heading') }}
-    </a>
-    {% if state != 'empty' %}
-      <a class="quiet-link" href="{{ url_for('pages.team_edit', **facility.url_kwargs) }}">
-        {{ t('team.edit') }}
-      </a>
-    {% endif %}
-    <a class="quiet-link" href="{{ url_for('pages.weeks', **facility.url_kwargs) }}">
-      {{ t('saved_weeks.heading') }}
-    </a>
-    <a class="quiet-link" href="{{ url_for('pages.settings', **facility.url_kwargs) }}">
-      {{ t('settings.title') }}
-    </a>
-  </nav>
 
   {# Cell marking: the paper's own codes, opened by one tap (design §4). A
      double-tap would mean zoom on a phone. Server-rendered and hidden so it

@@ -281,7 +281,7 @@ select:focus-visible,
    language pill shows codes so the account link still fits on one line. */
 .lang-code { display: none; }
 @media (max-width: 480px) {
-  .topbar { gap: var(--space-2); }
+  .topbar { gap: var(--space-2); padding-inline: var(--space-3); }
   .home-link { font-size: 1rem; }
   .lang-switch a,
   .lang-switch .lang-current { padding-inline: var(--space-3); }
@@ -326,24 +326,38 @@ select:focus-visible,
   box-shadow: var(--shadow-1);
 }
 
-/* Sign-out — a quiet link in the bar. */
-.logout-form { margin: 0; }
-.btn-link {
+/* Account — a real button in the bar (decision 044). */
+.btn-account {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--tap-min);
-  background: none;
-  border: none;
-  padding: var(--space-1) 0;
-  color: var(--color-ink-muted);
-  font: inherit;
-  font-size: 0.85rem;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 0.9rem;
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
+  text-decoration: none;
 }
-.btn-link:hover { color: var(--color-ink); }
+.btn-account:hover { border-color: var(--color-primary); }
+/* A 360px phone fits wordmark, language pill and Account on one line. */
+@media (max-width: 480px) {
+  .btn-account { gap: var(--space-1); padding-inline: var(--space-3); }
+  .topbar .lang-switch a,
+  .topbar .lang-switch .lang-current { padding-inline: var(--space-2); }
+}
+
+/* Names the page you are on, above its heading: Home (decision 044). */
+.page-label {
+  margin: var(--space-4) 0 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
 
 main {
   padding: var(--space-4);
@@ -1525,13 +1539,189 @@ thead .name-col { background: var(--color-sunken); }
 .icon { flex-shrink: 0; vertical-align: -0.18em; }
 
 /* ===========================================================================
+   The unit frame (decision 044): a header naming the unit with an up link,
+   and the bar reaching every page of it — fixed to the bottom on a phone,
+   a tab row under the header on wider screens. Never printed.
+   =========================================================================== */
+:root { --unit-nav-h: 56px; }
+
+.unit-header {
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--border-subtle);
+  padding: var(--space-2) var(--space-4) var(--space-3);
+}
+.unit-up {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--tap-min);
+  margin-left: calc(-1 * var(--space-1));
+  padding-right: var(--space-2);
+  color: var(--color-primary);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.unit-up:hover { text-decoration: underline; text-underline-offset: 2px; }
+.unit-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.35rem, 1.2rem + 0.8vw, 1.7rem);
+  font-weight: 600;
+  line-height: 1.2;
+  overflow-wrap: anywhere; /* a long ward name wraps, never scrolls sideways */
+}
+
+.unit-nav {
+  display: flex;
+  background: var(--color-surface);
+}
+.unit-nav-item {
+  flex: 1 1 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 48px;
+  min-height: var(--unit-nav-h);
+  padding: var(--space-1) var(--space-1);
+  color: var(--color-ink-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+  text-decoration: none;
+}
+.unit-nav-icon {
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 28px;
+  border-radius: 999px;
+}
+.unit-nav-item:hover { color: var(--color-ink); }
+.unit-nav-item:active .unit-nav-icon { background: var(--surface-active); }
+.unit-nav-item[aria-current="page"] { color: var(--color-primary); }
+.unit-nav-item[aria-current="page"] .unit-nav-icon {
+  background: var(--color-primary-tint);
+}
+
+/* Phone: the bar is fixed under the thumb; the page and its own sticky bars
+   (the register's action bar, the bulk-select bar) sit above it. */
+@media (max-width: 767px) {
+  .unit-nav {
+    position: fixed;
+    bottom: 0;
+    inset-inline: 0;
+    z-index: 30;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-top: 1px solid var(--color-border);
+  }
+  body.has-unit-nav {
+    padding-bottom: calc(var(--unit-nav-h) + env(safe-area-inset-bottom));
+  }
+  .has-unit-nav .sheet-bar,
+  .has-unit-nav .bulk-bar {
+    bottom: calc(var(--unit-nav-h) + env(safe-area-inset-bottom));
+  }
+  /* A focused field or link scrolled into view clears the bar. */
+  html:has(body.has-unit-nav) {
+    scroll-padding-bottom: calc(var(--unit-nav-h) + env(safe-area-inset-bottom) + var(--space-4));
+  }
+  /* The nav bar already clears the home indicator. */
+  .has-unit-nav .sheet-bar { padding-bottom: var(--space-3); }
+  html:has(.has-unit-nav .sheet-bar) {
+    scroll-padding-bottom: calc(9rem + var(--unit-nav-h));
+  }
+}
+
+/* Wider screens: the same items as tabs under the header, in a row, both
+   lined up with the page's own column (main: 900px, padded by --space-4). */
+@media (min-width: 768px) {
+  .unit-header {
+    --column-edge: max(var(--space-4), calc((100% - 900px) / 2 + var(--space-4)));
+    padding-inline: var(--column-edge);
+  }
+  .unit-nav {
+    justify-content: flex-start;
+    gap: var(--space-2);
+    padding: 0 max(var(--space-1), calc((100% - 900px) / 2 + var(--space-1)));
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .unit-nav-item {
+    flex: none;
+    flex-direction: row;
+    gap: var(--space-2);
+    min-height: var(--tap-min);
+    padding: 0 var(--space-3);
+    font-size: 0.92rem;
+    border-bottom: 3px solid transparent;
+  }
+  .unit-nav-icon { width: auto; height: auto; }
+  .unit-nav-item[aria-current="page"] { border-bottom-color: var(--color-primary); }
+  .unit-nav-item[aria-current="page"] .unit-nav-icon { background: none; }
+}
+
+@media (forced-colors: active) {
+  .unit-nav-item[aria-current="page"] { outline: 2px solid CanvasText; outline-offset: -4px; }
+}
+
+/* The Menu page: full-width rows, grouped, each a 48px target. */
+.menu-group {
+  margin: var(--space-6) 0 var(--space-2);
+  font-family: var(--font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
+.menu-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.menu-list > li + li { border-top: 1px solid var(--border-subtle); }
+.menu-list form { margin: 0; }
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  width: 100%;
+  min-height: 48px;
+  padding: var(--space-2) var(--space-4);
+  background: none;
+  border: 0;
+  color: var(--color-ink);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-row > span { flex: 1; min-width: 0; }
+.menu-row > .icon:first-child { color: var(--color-primary); }
+.menu-row > .icon:last-child:not(:first-child) { color: var(--color-ink-faint); }
+a.menu-row:hover,
+button.menu-row:hover { background: var(--surface-hover); }
+a.menu-row:active,
+button.menu-row:active { background: var(--surface-active); }
+.menu-lang { cursor: default; flex-wrap: wrap; }
+.menu-lang .lang-switch { flex: none; }
+
+/* ===========================================================================
    Print / share — the grid becomes the posted off-duty sheet.
    =========================================================================== */
 @media print {
   .topbar,
   .no-print,
   .add-link,
-  .logout-form,
   .subtitle ~ .action-bar {
     display: none !important;
   }

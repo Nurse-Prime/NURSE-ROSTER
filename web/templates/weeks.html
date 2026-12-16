@@ -1,14 +1,9 @@
-{% extends "base.html" %}
+{% extends "unit_base.html" %}
 {% from "_icons.html" import icon %}
-{% from "_unit_header.html" import unit_name %}
+{% block nav_section %}weeks{% endblock %}
 {% block title %}{{ t('saved_weeks.heading') }} &mdash; {{ facility.full_name }}{% endblock %}
 {% block content %}
-  <a class="back-link" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
-    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
-  </a>
-
   <h1>{{ t('saved_weeks.heading') }}</h1>
-  <p class="muted">{{ unit_name(facility) }}</p>
   {% if facility.parent.monthly_view and weeks %}
     <p><a href="{{ url_for('pages.month', **facility.url_kwargs) }}">{{ icon('calendar', 18) }} {{ t('month.link') }}</a></p>
   {% endif %}

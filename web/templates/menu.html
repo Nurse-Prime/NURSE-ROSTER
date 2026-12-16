@@ -1,0 +1,65 @@
+{% extends "unit_base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ t('menu.title') }} &mdash; {{ facility.full_name }}{% endblock %}
+{% block robots %}noindex, follow{% endblock %}
+{% block nav_section %}menu{% endblock %}
+{% block content %}
+  {#- Everything that is not a daily destination, in one place (decision 044).
+      A page, not a pop-up: no JavaScript, and back behaves as expected. -#}
+  {% macro row(href, icon_name, label) -%}
+    <li>
+      <a class="menu-row" href="{{ href }}">
+        {{ icon(icon_name, 20) }}<span>{{ label }}</span>{{ icon('chevron-right', 18) }}
+      </a>
+    </li>
+  {%- endmacro %}
+
+  <h1>{{ t('menu.title') }}</h1>
+
+  <h2 class="menu-group">{{ t('menu.this_department' if facility.is_departmental else 'menu.this_facility') }}</h2>
+  <ul class="menu-list">
+    {{ row(url_for('pages.settings', **facility.url_kwargs), 'settings', t('settings.title')) }}
+    {% if monthly_view %}
+      {{ row(url_for('pages.month', **facility.url_kwargs), 'calendar', t('month.link')) }}
+    {% endif %}
+    {% if change_answers %}
+      {{ row(url_for('pages.last_off', change=1, **facility.url_kwargs), 'clock', t('sheet.change_answers')) }}
+    {% endif %}
+  </ul>
+
+  <h2 class="menu-group">{{ t('menu.switch') }}</h2>
+  <ul class="menu-list">
+    {{ row(url_for('pages.home'), 'home', t('menu.all_facilities')) }}
+    {% if facility.is_departmental %}
+      {{ row(url_for('pages.facility', facility_id=facility.parent.id), 'hospital',
+             t('menu.other_departments').format(facility=facility.parent.name)) }}
+    {% endif %}
+  </ul>
+
+  <h2 class="menu-group">{{ t('menu.you') }}</h2>
+  <ul class="menu-list">
+    {{ row(url_for('pages.account'), 'user', t('nav.account')) }}
+    <li class="menu-row menu-lang">
+      {{ icon('globe', 20) }}<span>{{ t('menu.language') }}</span>
+      <span class="lang-switch">
+        {%- for code, label in languages.items() -%}
+          {%- if code == current_lang -%}
+            <span class="lang-current" aria-current="true">{{ label }}</span>
+          {%- else -%}
+            <a href="{{ url_for('pages.set_language', code=code) }}" lang="{{ code }}">{{ label }}</a>
+          {%- endif -%}
+        {%- endfor -%}
+      </span>
+    </li>
+    {{ row(url_for('pages.privacy'), 'file-text', t('footer.privacy')) }}
+    {{ row(url_for('pages.terms'), 'file-text', t('footer.terms')) }}
+    <li>
+      <form method="post" action="{{ url_for('pages.logout') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+        <button type="submit" class="menu-row">
+          {{ icon('log-out', 20) }}<span>{{ t('action.logout') }}</span>
+        </button>
+      </form>
+    </li>
+  </ul>
+{% endblock %}
