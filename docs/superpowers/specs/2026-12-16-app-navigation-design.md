@@ -1,7 +1,7 @@
 # App navigation — always know where you are
 
 - **Date:** 2026-12-16
-- **Status:** design, awaiting Primus's approval
+- **Status:** built (branch feat/app-navigation), approved by Primus 2026-12-16
 - **Decision record:** `docs/decisions/044-the-app-has-a-frame-and-a-menu.md`
 
 ## Intent
