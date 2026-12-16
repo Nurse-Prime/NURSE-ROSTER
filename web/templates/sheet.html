@@ -13,9 +13,9 @@
      (design 2026-08-20 §1). #}
   <header class="sheet-head">
     <h1>{{ t('sheet.title') }}</h1>
-    {# Which ward this register belongs to — the same crumb every unit page
-       carries, so the printed sheet handed to the matron is unambiguous. #}
-    <p class="muted">{{ unit_name(facility) }}</p>
+    {# Which ward this register belongs to, so the printed sheet handed to the
+       matron is unambiguous. On screen the unit header already says it. #}
+    <p class="muted print-only">{{ unit_name(facility) }}</p>
     {# INSTITUTION and BRANCH are the form's own fields, so they always print. On
        screen they only repeat the line above when the facility is one team. #}
     {% set org_class = ' print-only' if facility.parent.name == facility.name else '' %}

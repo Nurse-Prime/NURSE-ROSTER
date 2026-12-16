@@ -178,3 +178,17 @@ def test_department_list_has_header_without_bar(client: FlaskClient) -> None:
     assert "KH" in header
     assert "unit-nav" not in body
     assert "<h1>Departments</h1>" in body
+
+
+def test_phone_bar_never_covers_a_focused_field() -> None:
+    """Every unit page, not only the register, keeps a focused element clear of
+    the fixed bar when the browser scrolls it into view."""
+    css = (_STATIC / "style.css").read_text()
+    assert "html:has(body.has-unit-nav)" in css
+
+
+def test_register_names_its_unit_once_on_screen(client: FlaskClient) -> None:
+    """The header names the unit on screen; the register's own name line is kept
+    for the printed sheet only, so the screen does not say "Aranos" twice."""
+    body = client.get("/d/1/sheet").get_data(as_text=True)
+    assert '<p class="muted print-only">Aranos</p>' in body

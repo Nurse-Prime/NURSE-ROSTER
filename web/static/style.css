@@ -281,7 +281,7 @@ select:focus-visible,
    language pill shows codes so the account link still fits on one line. */
 .lang-code { display: none; }
 @media (max-width: 480px) {
-  .topbar { gap: var(--space-2); }
+  .topbar { gap: var(--space-2); padding-inline: var(--space-3); }
   .home-link { font-size: 1rem; }
   .lang-switch a,
   .lang-switch .lang-current { padding-inline: var(--space-3); }
@@ -342,6 +342,12 @@ select:focus-visible,
   text-decoration: none;
 }
 .btn-account:hover { border-color: var(--color-primary); }
+/* A 360px phone fits wordmark, language pill and Account on one line. */
+@media (max-width: 480px) {
+  .btn-account { gap: var(--space-1); padding-inline: var(--space-3); }
+  .topbar .lang-switch a,
+  .topbar .lang-switch .lang-current { padding-inline: var(--space-2); }
+}
 
 /* Names the page you are on, above its heading: Home (decision 044). */
 .page-label {
@@ -1596,6 +1602,7 @@ thead .name-col { background: var(--color-sunken); }
   border-radius: 999px;
 }
 .unit-nav-item:hover { color: var(--color-ink); }
+.unit-nav-item:active .unit-nav-icon { background: var(--surface-active); }
 .unit-nav-item[aria-current="page"] { color: var(--color-primary); }
 .unit-nav-item[aria-current="page"] .unit-nav-icon {
   background: var(--color-primary-tint);
@@ -1619,6 +1626,10 @@ thead .name-col { background: var(--color-sunken); }
   .has-unit-nav .bulk-bar {
     bottom: calc(var(--unit-nav-h) + env(safe-area-inset-bottom));
   }
+  /* A focused field or link scrolled into view clears the bar. */
+  html:has(body.has-unit-nav) {
+    scroll-padding-bottom: calc(var(--unit-nav-h) + env(safe-area-inset-bottom) + var(--space-4));
+  }
   /* The nav bar already clears the home indicator. */
   .has-unit-nav .sheet-bar { padding-bottom: var(--space-3); }
   html:has(.has-unit-nav .sheet-bar) {
@@ -1626,12 +1637,17 @@ thead .name-col { background: var(--color-sunken); }
   }
 }
 
-/* Wider screens: the same items as tabs under the header, in a row. */
+/* Wider screens: the same items as tabs under the header, in a row, both
+   lined up with the page's own column (main: 900px, padded by --space-4). */
 @media (min-width: 768px) {
+  .unit-header {
+    --column-edge: max(var(--space-4), calc((100% - 900px) / 2 + var(--space-4)));
+    padding-inline: var(--column-edge);
+  }
   .unit-nav {
     justify-content: flex-start;
     gap: var(--space-2);
-    padding: 0 var(--space-4);
+    padding: 0 max(var(--space-1), calc((100% - 900px) / 2 + var(--space-1)));
     border-bottom: 1px solid var(--border-subtle);
   }
   .unit-nav-item {
@@ -1689,11 +1705,13 @@ thead .name-col { background: var(--color-sunken); }
   text-decoration: none;
   cursor: pointer;
 }
-.menu-row > span { flex: 1; }
+.menu-row > span { flex: 1; min-width: 0; }
 .menu-row > .icon:first-child { color: var(--color-primary); }
 .menu-row > .icon:last-child:not(:first-child) { color: var(--color-ink-faint); }
 a.menu-row:hover,
 button.menu-row:hover { background: var(--surface-hover); }
+a.menu-row:active,
+button.menu-row:active { background: var(--surface-active); }
 .menu-lang { cursor: default; flex-wrap: wrap; }
 .menu-lang .lang-switch { flex: none; }
 
