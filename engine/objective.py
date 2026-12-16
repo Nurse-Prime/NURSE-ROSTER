@@ -5,7 +5,7 @@ hard rules H8/H9, and S1/S2 are gone or hard H10 (decision 026), so none of
 them appear here. Priority order (spec §5, strongest first):
 
     RN depth (S14) ≫ even daily presence (S13) ≫ AM/PM balance (S10 + S11)
-    + kind week-ending (S12) > Sunday halves (S15) + Sunday rotation (S16)
+    + kind week-ending (S12) > premium-day halves (S15) + Sunday rotation (S16)
     + weekend-off rotation (S17)
     ≫ Am-after-rest (S7) + Pm-before-rest (S8) + Am-separator (S9) > fairness (S3)
 
@@ -18,6 +18,7 @@ morning-bias of S7/S9.
 from ortools.sat.python import cp_model
 
 from engine.constraints import ShiftVars
+from engine.double_pay import premium_days
 from engine.model import NUM_DAYS, Nurse, Rank, ShiftState, SundayHistory
 
 # The structural tiers (the exemption counts) are solved exactly in phase A
@@ -59,7 +60,7 @@ _W_S11: int = 100  # per unit of a nurse's Am/Pm half-day imbalance beyond one
 _W_S12_STREAK5: int = 100  # per nurse whose in-week trailing work run reaches 5 days
 _W_S12_STREAK6: int = 100  # again on top when it reaches 6 (cumulative 200)
 _W_S12_SAT_FULL: int = 60  # per Saturday 7-7 (blocks next Sunday's 7-7 via H9)
-_W_S15: int = 40  # per Sunday 7-7 — Sunday OT is shared via halves, not stacked
+_W_S15: int = 40  # per premium-day 7-7 — double pay is shared via halves
 _W_S16_FULL: int = 30  # per recent full Sunday when assigning this Sunday's 7-7
 _W_S16_HALF: int = 8  # per recent half Sunday when assigning a Sunday Am/Pm
 _W_S17_COMPLETE: int = 60  # per teed-up due nurse whose Sun+Mon does NOT close a block
@@ -78,6 +79,7 @@ def arrangement_terms(
     prev_weekend_rest: dict[str, bool] | None = None,
     weekend_off_history: dict[str, int] | None = None,
     completion_misses: list[cp_model.IntVar] | None = None,
+    holidays: frozenset[int] = frozenset(),
 ) -> list[cp_model.LinearExprT]:
     """Every soft tier (spec §4–§5): placement, never totals.
 
@@ -94,7 +96,7 @@ def arrangement_terms(
     terms += _s10_block_balance(model, shift_vars, num_nurses)
     terms += _s11_nurse_am_pm_spread(model, shift_vars, num_nurses)
     terms += _s12_kind_week_ending(model, shift_vars, num_nurses)
-    terms += _s15_sunday_halves(shift_vars, num_nurses)
+    terms += _s15_premium_halves(shift_vars, num_nurses, holidays)
     terms += _s16_sunday_rotation(shift_vars, nurses, sunday_history or {})
     terms += _s17_weekend_off(
         model,
@@ -219,18 +221,22 @@ def _s13_even_presence(
     return terms
 
 
-def _s15_sunday_halves(
+def _s15_premium_halves(
     shift_vars: ShiftVars,
     num_nurses: int,
+    holidays: frozenset[int],
 ) -> list[cp_model.LinearExprT]:
-    """S15: prefer halves over 7-7s on Sunday (spec S15).
+    """S15: prefer halves over 7-7s on every premium day (spec S15, decision 042).
 
-    Sunday day-shift is overtime; a full concentrates 11 OT hours on one nurse
-    while halves share the premium. The light per-full penalty leaves exactly
-    as many Sunday fulls as coverage arithmetic forces (presence needed minus
-    bodies available). Day 0 is Sunday — the week always starts there.
+    Sunday and public-holiday work is paid double; a full concentrates 11 such
+    hours on one nurse while halves share them. The light per-full penalty
+    leaves exactly as many premium-day fulls as coverage arithmetic forces.
     """
-    return [_W_S15 * shift_vars[n][0][ShiftState.FULL] for n in range(num_nurses)]
+    return [
+        _W_S15 * shift_vars[n][day][ShiftState.FULL]
+        for day in sorted(premium_days(holidays))
+        for n in range(num_nurses)
+    ]
 
 
 def _s16_sunday_rotation(

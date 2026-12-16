@@ -44,6 +44,12 @@ def validate_input(roster_input: RosterInput) -> None:
             problems.append(f"Duplicate nurse name {name!r} — names must be unique.")
         seen.add(name)
 
+    bad_days = sorted(d for d in roster_input.holidays if not 0 <= d <= 6)
+    if bad_days:
+        problems.append(
+            f"holidays must be day indexes 0–6 (Sunday–Saturday); got {bad_days}."
+        )
+
     srns = sorted(n.name for n in roster_input.nurses if n.rank == Rank.SRN)
     if len(srns) > 1:
         problems.append(

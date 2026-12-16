@@ -197,6 +197,9 @@ class RosterInput:
     # minimised, warned shortfalls. Never on by default; the facility opts in
     # once, in settings, after reading the indirect-supervision condition.
     allow_short_staffed: bool = False
+    # Day indexes (0 = Sunday … 6) of the week's public holidays. Staffed like
+    # any day; paid double, so premium days for S15/S16 (decision 042).
+    holidays: frozenset[int] = frozenset()
 
 
 # ---------------------------------------------------------------------------

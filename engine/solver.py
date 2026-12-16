@@ -192,6 +192,7 @@ def solve_week(
         roster_input.history.prev_weekend_rest,
         roster_input.history.weekend_off_history,
         completion_misses,
+        roster_input.holidays,
     )
     splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)

@@ -428,6 +428,7 @@ def make_input(
     weeks_since_full_sunday: dict[str, int] | None = None,
     weekend_off_cycle_weeks: int | None = None,
     weeks_since_weekend_off: dict[str, int] | None = None,
+    holidays: frozenset[int] = frozenset(),
 ) -> RosterInput:
     """Construct a RosterInput with sensible defaults for tests.
 
@@ -454,6 +455,7 @@ def make_input(
             weekend_off_cycle_weeks=weekend_off_cycle_weeks,
             weeks_since_weekend_off=weeks_since_weekend_off or {},
         ),
+        holidays=holidays,
     )
 
 
