@@ -9,6 +9,8 @@ one owner cannot reach another owner's rows even when handed their ids — the
 backstop for a view that forgets its own ownership check.
 """
 
+import datetime
+
 import psycopg
 import pytest
 from flask.testing import FlaskClient
@@ -108,3 +110,23 @@ def test_the_web_layer_refuses_a_connection_without_an_owner(
     with client.application.test_request_context("/"):
         with pytest.raises(RuntimeError, match="owner"):
             get_connection()
+
+
+def test_another_owners_holiday_marks_are_unreachable(
+    conn: store.Connection, other_conn: store.Connection
+) -> None:
+    """Holiday marks are scoped through their facility's owner (decision 042)."""
+    facility_id, _ = store.save_combined_facility(conn, OWNER, "Mine", _TEAM)
+    day = datetime.date(2027, 5, 24)
+    store.set_holiday_mark(conn, facility_id, day, True)
+
+    assert store.load_holiday_marks(other_conn, facility_id) == {}
+    with pytest.raises(KeyError):
+        store.set_holiday_mark(other_conn, facility_id, day, False)
+    with pytest.raises(psycopg.errors.InsufficientPrivilege):
+        other_conn.execute(
+            "INSERT INTO facility_holiday (facility_id, day, is_holiday) "
+            "VALUES (%s, %s, false)",
+            (facility_id, datetime.date(2027, 5, 25)),
+        )
+    assert store.load_holiday_marks(conn, facility_id) == {day: True}

@@ -78,6 +78,7 @@ FACILITY_KIND_DEPARTMENTAL = "departmental"
 _SCHEMA: dict[str, frozenset[str]] = {
     "facility": frozenset({"id", "owner_id", "name", "kind", "short_staffed"}),
     "department": frozenset({"id", "facility_id", "name"}),
+    "facility_holiday": frozenset({"facility_id", "day", "is_holiday"}),
     "nurse": frozenset(
         {
             "id",
@@ -916,6 +917,48 @@ def set_short_staffed(conn: Connection, facility_id: int, enabled: bool) -> None
     )
     if cur.rowcount == 0:
         raise KeyError(f"no facility with id {facility_id}")
+
+
+def load_holiday_marks(conn: Connection, facility_id: int) -> dict[datetime.date, bool]:
+    """The facility's corrections to the holiday calendar (decision 042).
+
+    True adds a declared day, False removes a built-in one; an unmarked day
+    follows the calendar. Another owner's facility simply has none (RLS).
+    """
+    rows = conn.execute(
+        "SELECT day, is_holiday FROM facility_holiday WHERE facility_id = %s",
+        (facility_id,),
+    ).fetchall()
+    return {_as_date(row[0]): bool(row[1]) for row in rows}
+
+
+def set_holiday_mark(
+    conn: Connection, facility_id: int, day: datetime.date, is_holiday: bool
+) -> None:
+    """Mark ``day`` as a holiday (True) or not (False) for the facility.
+
+    Raises KeyError for a facility this connection cannot see, so a stale or
+    foreign id never silently no-ops.
+    """
+    if (
+        conn.execute("SELECT 1 FROM facility WHERE id = %s", (facility_id,)).fetchone()
+        is None
+    ):
+        raise KeyError(f"no facility with id {facility_id}")
+    conn.execute(
+        "INSERT INTO facility_holiday (facility_id, day, is_holiday) "
+        "VALUES (%s, %s, %s) "
+        "ON CONFLICT (facility_id, day) DO UPDATE SET is_holiday = EXCLUDED.is_holiday",
+        (facility_id, day, is_holiday),
+    )
+
+
+def clear_holiday_mark(conn: Connection, facility_id: int, day: datetime.date) -> None:
+    """Drop the facility's mark for ``day``, so it follows the calendar again."""
+    conn.execute(
+        "DELETE FROM facility_holiday WHERE facility_id = %s AND day = %s",
+        (facility_id, day),
+    )
 
 
 def rename_nurse(

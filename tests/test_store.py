@@ -1130,3 +1130,37 @@ def test_the_database_refuses_a_kind_on_a_worked_day(conn: store.Connection) -> 
             "WHERE roster_id = %s AND shift <> 'Leave'",
             (roster_id,),
         )
+
+
+# ---------------------------------------------------------------------------
+# Facility holiday marks (decision 042)
+# ---------------------------------------------------------------------------
+
+
+def test_holiday_marks_round_trip(conn: store.Connection) -> None:
+    facility_id, _ = store.save_combined_facility(
+        conn, OWNER, "F", [Nurse("A", Rank.RN)]
+    )
+    added, removed = datetime.date(2027, 5, 24), datetime.date(2027, 5, 25)
+    store.set_holiday_mark(conn, facility_id, added, True)
+    store.set_holiday_mark(conn, facility_id, removed, False)
+    assert store.load_holiday_marks(conn, facility_id) == {added: True, removed: False}
+
+    store.set_holiday_mark(conn, facility_id, added, False)  # an upsert, not a dup
+    store.clear_holiday_mark(conn, facility_id, removed)
+    assert store.load_holiday_marks(conn, facility_id) == {added: False}
+
+
+def test_holiday_marks_go_with_their_facility(conn: store.Connection) -> None:
+    facility_id, _ = store.save_combined_facility(
+        conn, OWNER, "F", [Nurse("A", Rank.RN)]
+    )
+    store.set_holiday_mark(conn, facility_id, datetime.date(2027, 5, 24), True)
+    store.delete_facility(conn, OWNER, facility_id)
+    row = conn.execute("SELECT count(*) FROM facility_holiday").fetchone()
+    assert row is not None and row[0] == 0
+
+
+def test_holiday_mark_on_unknown_facility_raises(conn: store.Connection) -> None:
+    with pytest.raises(KeyError):
+        store.set_holiday_mark(conn, 999_999, datetime.date(2027, 5, 24), True)
