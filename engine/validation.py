@@ -44,6 +44,12 @@ def validate_input(roster_input: RosterInput) -> None:
             problems.append(f"Duplicate nurse name {name!r} — names must be unique.")
         seen.add(name)
 
+    bad_days = sorted(d for d in roster_input.holidays if not 0 <= d <= 6)
+    if bad_days:
+        problems.append(
+            f"holidays must be day indexes 0–6 (Sunday–Saturday); got {bad_days}."
+        )
+
     srns = sorted(n.name for n in roster_input.nurses if n.rank == Rank.SRN)
     if len(srns) > 1:
         problems.append(
@@ -130,15 +136,21 @@ def _history_problems(
                 "check the spelling."
             )
 
-    for name, record in history.sunday_history.items():
+    for name, record in history.double_pay_history.items():
         if name not in name_set:
             problems.append(
-                f"Sunday history for unknown nurse {name!r} — check the spelling."
+                f"Double-pay history for unknown nurse {name!r} — "
+                "check the spelling."
             )
-        elif record.fulls < 0 or record.halves < 0:
+        elif record.hours < 0:
             problems.append(
-                f"Sunday history for {name!r} has negative counts "
-                f"({record.fulls} fulls, {record.halves} halves)."
+                f"Double-pay history for {name!r} has negative hours "
+                f"({record.hours})."
+            )
+        elif record.weeks < 1:
+            problems.append(
+                f"Double-pay history for {name!r} must cover at least 1 week; "
+                f"got {record.weeks}."
             )
 
     for name in history.prev_weekend_rest:
@@ -156,25 +168,12 @@ def _history_problems(
         elif count < 0:
             problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
 
-    for name in history.weeks_since_full_sunday:
-        if name not in name_set:
-            problems.append(
-                f"Weeks-since-full-Sunday for unknown nurse {name!r} — "
-                "check the spelling."
-            )
-
     for name in history.weeks_since_weekend_off:
         if name not in name_set:
             problems.append(
                 f"Weeks-since-weekend-off for unknown nurse {name!r} — "
                 "check the spelling."
             )
-
-    if history.sunday_cycle_weeks is not None and history.sunday_cycle_weeks < 1:
-        problems.append(
-            "sunday_cycle_weeks must be at least 1; got "
-            f"{history.sunday_cycle_weeks}."
-        )
 
     if (
         history.weekend_off_cycle_weeks is not None

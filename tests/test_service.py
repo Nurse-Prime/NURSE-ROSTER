@@ -15,6 +15,7 @@ from app import cli, service, store
 from app.last_off import LastOff
 from engine.model import (
     DayOffRequest,
+    DoublePayHistory,
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
@@ -23,7 +24,6 @@ from engine.model import (
     RosterInput,
     RosterOutput,
     ShiftState,
-    SundayHistory,
 )
 from tests.conftest import OWNER
 
@@ -582,226 +582,158 @@ def trio_facility(conn: store.Connection) -> int:
     return _save_unit(conn, OWNER, "F", nurses)
 
 
-def test_sunday_history_derived_from_stored_weeks(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """Generating week N feeds the prior weeks' Sunday column in as S16 history.
+# ---------------------------------------------------------------------------
+# Double-pay history (spec S16, decision 042)
+# ---------------------------------------------------------------------------
 
-    A worked full Sundays twice, B a half each week, C rested — zero-history
-    names are dropped (the engine treats absent as zero, like carry_over).
-    """
+_F, _H, _L = ShiftState.FULL, ShiftState.PM, ShiftState.LEAVE
+_REST = ShiftState.REST
+_MAY_WEEK = datetime.date(2026, 5, 24)  # holidays Mon 25 (Africa Day), Thu 28
+
+
+def _store_may_week(conn: store.Connection, department_id: int) -> None:
+    """The week before _week(0): A works Sunday 7-7 and both holidays as
+    halves, B only the Thursday holiday, C is on leave Sun+Mon and rests Thu."""
     store.save_roster(
         conn,
-        trio_facility,
-        _output_with_sundays(
-            _week(0),
-            {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST},
-        ),
-    )
-    store.save_roster(
-        conn,
-        trio_facility,
-        _output_with_sundays(
-            _week(1),
-            {"A": ShiftState.FULL, "B": ShiftState.PM, "C": ShiftState.REST},
-        ),
-    )
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(
-            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
-        )
-
-    service.generate_week(conn, trio_facility, _week(2), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_history == {
-        "A": SundayHistory(fulls=2, halves=0),
-        "B": SundayHistory(fulls=0, halves=2),
-    }
-
-
-def test_sunday_history_window_is_four_weeks(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """Only the last 4 stored weeks count — a full Sunday 5 weeks back is spent.
-
-    A's full Sunday is in week 0 (outside the window when generating week 5);
-    B works a half Sunday in every windowed week and must be counted 4 times.
-    """
-    old = {"A": ShiftState.FULL, "B": ShiftState.AM, "C": ShiftState.REST}
-    quiet = {"A": ShiftState.REST, "B": ShiftState.AM, "C": ShiftState.REST}
-    store.save_roster(conn, trio_facility, _output_with_sundays(_week(0), old))
-    for n in range(1, 5):
-        store.save_roster(conn, trio_facility, _output_with_sundays(_week(n), quiet))
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(ri.week_start, quiet)
-
-    service.generate_week(conn, trio_facility, _week(5), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_history == {"B": SundayHistory(fulls=0, halves=4)}
-
-
-def test_sunday_history_drops_departed_nurses(
-    conn: store.Connection, solo_facility: int
-) -> None:
-    """History for a nurse no longer on the team is dropped, like carry_over —
-    passing an unknown name would rightly fail engine validation."""
-    store.add_nurse(conn, solo_facility, Nurse("Departed", Rank.EN))
-    store.save_roster(
-        conn,
-        solo_facility,
-        _output_with_sundays(
-            _week(0), {"A": ShiftState.FULL, "Departed": ShiftState.FULL}
-        ),
-    )
-    store.remove_nurse(conn, solo_facility, "Departed")
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(ri.week_start, {"A": ShiftState.REST})
-
-    service.generate_week(conn, solo_facility, _week(1), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_history == {"A": SundayHistory(fulls=1, halves=0)}
-
-
-def test_sunday_cycle_weeks_derived_from_observed_rate(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """3 floor nurses, 1 full Sunday observed every week for 4 weeks ->
-    ceil(3 / 1.0) = 3 weeks expected per cycle (design 2026-09-09-rotation-
-    fairness-design.md §3)."""
-    for n in range(4):
-        store.save_roster(
-            conn,
-            trio_facility,
-            _output_with_sundays(
-                _week(n),
-                {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
-            ),
-        )
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(
-            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
-        )
-
-    service.generate_week(conn, trio_facility, _week(4), solve=fake_solve)
-
-    assert seen["ri"].history.sunday_cycle_weeks == 3
-
-
-def test_weeks_since_full_sunday_flags_the_overdue_nurse(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """A has a full Sunday every week (weeks_since = 1, the most recent
-    week); B and C never do across the 4-week read, so both get the
-    lower-bound estimate of len(recent) + 1 = 5."""
-    for n in range(4):
-        store.save_roster(
-            conn,
-            trio_facility,
-            _output_with_sundays(
-                _week(n),
-                {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
-            ),
-        )
-    seen: dict[str, RosterInput] = {}
-
-    def fake_solve(ri: RosterInput) -> RosterOutput:
-        seen["ri"] = ri
-        return _output_with_sundays(
-            ri.week_start, dict.fromkeys(("A", "B", "C"), ShiftState.REST)
-        )
-
-    service.generate_week(conn, trio_facility, _week(4), solve=fake_solve)
-
-    assert seen["ri"].history.weeks_since_full_sunday == {"A": 1, "B": 5, "C": 5}
-
-
-def test_mid_run_joiner_is_not_reported_as_absurdly_overdue(
-    conn: store.Connection, trio_facility: int
-) -> None:
-    """A nurse rostered once is "1 week without a full Sunday", not 11.
-
-    The estimate for a nurse with no full Sunday in the read window is bounded
-    by the weeks she actually APPEARS in, not the raw window length. Before
-    this fix a transfer-in who joined last week was reported as overdue by the
-    whole lookback (up to 27 weeks), which is a false alarm about a tenure she
-    never had. B, who really has been here all ten weeks, still reads 11.
-    """
-    for n in range(9):
-        store.save_roster(
-            conn,
-            trio_facility,
-            _output_with_sundays(
-                _week(n),
-                {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
-            ),
-        )
-    store.add_nurse(conn, trio_facility, Nurse("D", Rank.EN))
-    # D's one and only appearance: the newest stored week, with no full Sunday.
-    store.save_roster(
-        conn,
-        trio_facility,
-        _output_with_sundays(
-            _week(9),
+        department_id,
+        _output_with_grid(
+            _MAY_WEEK,
             {
-                "A": ShiftState.FULL,
-                "B": ShiftState.REST,
-                "C": ShiftState.REST,
-                "D": ShiftState.REST,
+                "A": [_F, _H, _REST, _REST, _H, _REST, _REST],
+                "B": [_REST, _REST, _H, _H, _H, _H, _H],
+                "C": [_L, _L, _H, _H, _REST, _H, _H],
             },
         ),
     )
+
+
+def test_double_pay_history_counts_sundays_and_holidays(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    _store_may_week(conn, trio_facility)
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
         seen["ri"] = ri
-        return _output_with_sundays(
-            ri.week_start, dict.fromkeys(("A", "B", "C", "D"), ShiftState.REST)
-        )
+        return _output(ri.week_start, {"A": 0, "B": 0, "C": 0})
 
-    service.generate_week(conn, trio_facility, _week(10), solve=fake_solve)
+    service.generate_week(conn, trio_facility, _week(0), solve=fake_solve)
 
-    weeks_since = seen["ri"].history.weeks_since_full_sunday
-    assert weeks_since["D"] == 2  # one appearance + 1, not len(recent) + 1 = 11
-    assert weeks_since["B"] == 11  # a genuinely long-tenured nurse is unchanged
+    history = seen["ri"].history.double_pay_history
+    assert history["A"] == DoublePayHistory(hours=23, weeks=1)  # 11 + 6 + 6
+    assert history["B"] == DoublePayHistory(hours=6, weeks=1)
 
 
-def test_never_rostered_nurse_not_flagged_as_overdue(
+def test_premium_days_taken_off_count_as_taken_routine_rest_as_missed(
     conn: store.Connection, trio_facility: int
 ) -> None:
-    """A nurse who has never been rostered has no basis to be judged overdue
-    (design §3) — she must not appear in weeks_since_full_sunday at all."""
+    """Primus 2026-12-16: leave or D(r) on a Sunday/holiday credits a half
+    shift (6h); the tool's own rest day (D) there earns nothing — she is owed."""
+    _store_may_week(conn, trio_facility)
+    department = store.load_department(conn, trio_facility)
+    history = service.week_history_for(conn, department, _week(0))
+    # C: leave on Sunday and the Monday holiday, routine rest on Thursday's.
+    assert history.double_pay_history["C"] == DoublePayHistory(hours=12, weeks=1)
+    # B: routine rest on Sunday and Monday, a half on Thursday.
+    assert history.double_pay_history["B"] == DoublePayHistory(hours=6, weeks=1)
+
+
+def test_a_requested_day_off_on_a_sunday_counts_as_taken(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    asked = ShiftState.REST_REQUESTED
     store.save_roster(
         conn,
         trio_facility,
-        _output_with_sundays(
-            _week(0),
-            {"A": ShiftState.FULL, "B": ShiftState.REST, "C": ShiftState.REST},
+        _output_with_grid(
+            _week(-2),  # 17–23 May 2026: no public holiday, only Sunday counts
+            {
+                "A": [asked, _H, _H, _H, _F, _F, _REST],
+                "B": [_REST, _H, _H, _H, _F, _F, _REST],
+                "C": [_F, _H, _H, _H, _F, _REST, _REST],
+            },
         ),
     )
-    store.add_nurse(conn, trio_facility, Nurse("D", Rank.EN))
+    department = store.load_department(conn, trio_facility)
+    history = service.week_history_for(conn, department, _week(0))
+    assert history.double_pay_history["A"] == DoublePayHistory(hours=6, weeks=1)
+    assert history.double_pay_history["B"] == DoublePayHistory(hours=0, weeks=1)
+
+
+def test_unmarking_a_holiday_rederives_history_not_grids(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    _store_may_week(conn, trio_facility)
+    department = store.load_department(conn, trio_facility)
+    before = store.load_roster(conn, trio_facility, _MAY_WEEK).grid
+
+    store.set_holiday_mark(
+        conn, department.facility_id, datetime.date(2026, 5, 25), False
+    )
+    history = service.week_history_for(conn, department, _week(0))
+
+    assert history.double_pay_history["A"] == DoublePayHistory(hours=17, weeks=1)
+    assert store.load_roster(conn, trio_facility, _MAY_WEEK).grid == before
+
+
+def test_double_pay_history_window_is_52_weeks(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    """53 stored weeks: only A's oldest Sunday 7-7 falls outside the window."""
+    start = _week(0) - datetime.timedelta(days=7 * 53)
+    for n in range(53):
+        sunday = _F if n == 0 else _REST
+        store.save_roster(
+            conn,
+            trio_facility,
+            _output_with_grid(
+                start + datetime.timedelta(days=7 * n),
+                {name: [sunday] + [_REST] * 6 for name in "ABC"},
+            ),
+        )
+    department = store.load_department(conn, trio_facility)
+    history = service.week_history_for(conn, department, _week(0))
+    assert history.double_pay_history["A"].weeks == 52
+    assert history.double_pay_history["A"].hours == 0
+
+
+def test_srn_has_no_double_pay_history(conn: store.Connection) -> None:
+    department_id = _save_unit(
+        conn, OWNER, "S", [Nurse("SRN", Rank.SRN), Nurse("A", Rank.RN)]
+    )
+    office = ShiftState.FOUR_SEVEN
+    store.save_roster(
+        conn,
+        department_id,
+        _output_with_grid(
+            _MAY_WEEK,
+            {
+                "SRN": [_REST, office, office, office, office, office, _REST],
+                "A": [_F, _H, _REST, _REST, _H, _REST, _REST],
+            },
+        ),
+    )
+    department = store.load_department(conn, department_id)
+    history = service.week_history_for(conn, department, _week(0))
+    assert "SRN" not in history.double_pay_history
+    assert history.double_pay_history["A"] == DoublePayHistory(hours=23, weeks=1)
+
+
+def test_solve_receives_week_holiday_indexes(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    """The week of 27 Dec 2026 holds New Year's Day on its Friday."""
     seen: dict[str, RosterInput] = {}
 
     def fake_solve(ri: RosterInput) -> RosterOutput:
         seen["ri"] = ri
-        return _output_with_sundays(
-            ri.week_start, dict.fromkeys(("A", "B", "C", "D"), ShiftState.REST)
-        )
+        return _output(ri.week_start, {"A": 0, "B": 0, "C": 0})
 
-    service.generate_week(conn, trio_facility, _week(1), solve=fake_solve)
-
-    assert "D" not in seen["ri"].history.weeks_since_full_sunday
+    service.generate_week(
+        conn, trio_facility, datetime.date(2026, 12, 27), solve=fake_solve
+    )
+    assert seen["ri"].holidays == frozenset({5})
 
 
 # ---------------------------------------------------------------------------

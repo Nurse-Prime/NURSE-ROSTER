@@ -26,9 +26,6 @@ says so.
 - **Midwife versus accoucheur.** The gendered title for a nurse who practises
   midwifery. Needs a `gender` field, a spec update, and a derived helper that
   never stores the word. Drives no scheduling rule.
-- **Public-holiday input.** Spec S3 counts public-holiday work for fairness,
-  but the model has no public-holiday input. Deferred unless a facility
-  needs it.
 - **Real leave categories.** The five engine leave types are kept until the
   in-charge confirms her facility's actual set. Their short codes on the
   register (Ann, Sick, Vac, Comp, Wksp) were ruled 2026-12-08 and the kind is

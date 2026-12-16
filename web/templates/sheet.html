@@ -126,8 +126,16 @@
         <div class="sheet-row sheet-cols" role="row">
           <div class="name-col name-col-head" role="columnheader">{{ t('col.name_and_rank') }}</div>
           {% for day_name, day_num, iso in days %}
-            <div class="day-col{{ ' is-locked' if state == 'empty' }}" role="columnheader">
+            <div
+              class="day-col{{ ' is-locked' if state == 'empty' }}"
+              role="columnheader"
+              {% if iso in holiday_days %}data-holiday="{{ iso }}"{% endif %}
+            >
               <span class="dow">{{ day_name }}</span><span class="dnum">{{ day_num }}</span>
+              {% if iso in holiday_days %}
+                <span class="ph-tag" title="{{ t('holiday.tag_title') }}" aria-hidden="true">{{ t('holiday.tag') }}</span>
+                <span class="sr-only">{{ t('holiday.tag_title') }}</span>
+              {% endif %}
             </div>
           {% endfor %}
           <div class="hrs-col" role="columnheader">{{ t('col.hrs') }}</div>
@@ -232,6 +240,34 @@
       {% endif %}
     {% endif %}
   </div>
+
+  {# Public holidays (decision 042): the calendar marks them; she corrects a
+     declared or wrongly listed day here. One form per day, so it works without
+     JS; the marks live on the facility, not the week. #}
+  {% if state != 'empty' %}
+    <details class="holidays-panel no-print"{% if holiday_days %} open{% endif %}>
+      <summary>{{ t('holiday.panel_title') }}</summary>
+      <p class="muted holidays-hint">
+        {{ t('holiday.hint') }}{% if state == 'roster' %} {{ t('holiday.hint_planned') }}{% endif %}
+      </p>
+      <div class="holiday-days">
+        {% for day_name, day_num, iso in days %}
+          <form method="post" action="{{ url_for('pages.sheet_holiday', **facility.url_kwargs) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+            <button
+              type="submit"
+              class="holiday-day"
+              name="day"
+              value="{{ iso }}" aria-pressed="{{ 'true' if iso in holiday_days else 'false' }}"
+            >
+              <span>{{ day_name }} {{ day_num }}</span>
+              {% if iso in holiday_days %}<span class="ph-tag" aria-hidden="true">{{ t('holiday.tag') }}</span>{% endif %}
+            </button>
+          </form>
+        {% endfor %}
+      </div>
+    </details>
+  {% endif %}
 
   {# The engine's warnings and the carry-over assumption render together, under
      the register where she signs — a page that says only "legal" while a

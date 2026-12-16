@@ -78,6 +78,7 @@ FACILITY_KIND_DEPARTMENTAL = "departmental"
 _SCHEMA: dict[str, frozenset[str]] = {
     "facility": frozenset({"id", "owner_id", "name", "kind", "short_staffed"}),
     "department": frozenset({"id", "facility_id", "name"}),
+    "facility_holiday": frozenset({"facility_id", "day", "is_holiday"}),
     "nurse": frozenset(
         {
             "id",
@@ -102,7 +103,7 @@ _SCHEMA: dict[str, frozenset[str]] = {
 
 # The shape of export_owner_data()'s result; bumped when a field is added,
 # dropped or re-keyed, so a reader of an old file knows what it is looking at.
-EXPORT_FORMAT = 4
+EXPORT_FORMAT = 5
 
 
 class RosterExistsError(ValueError):
@@ -918,6 +919,48 @@ def set_short_staffed(conn: Connection, facility_id: int, enabled: bool) -> None
         raise KeyError(f"no facility with id {facility_id}")
 
 
+def load_holiday_marks(conn: Connection, facility_id: int) -> dict[datetime.date, bool]:
+    """The facility's corrections to the holiday calendar (decision 042).
+
+    True adds a declared day, False removes a built-in one; an unmarked day
+    follows the calendar. Another owner's facility simply has none (RLS).
+    """
+    rows = conn.execute(
+        "SELECT day, is_holiday FROM facility_holiday WHERE facility_id = %s",
+        (facility_id,),
+    ).fetchall()
+    return {_as_date(row[0]): bool(row[1]) for row in rows}
+
+
+def set_holiday_mark(
+    conn: Connection, facility_id: int, day: datetime.date, is_holiday: bool
+) -> None:
+    """Mark ``day`` as a holiday (True) or not (False) for the facility.
+
+    Raises KeyError for a facility this connection cannot see, so a stale or
+    foreign id never silently no-ops.
+    """
+    if (
+        conn.execute("SELECT 1 FROM facility WHERE id = %s", (facility_id,)).fetchone()
+        is None
+    ):
+        raise KeyError(f"no facility with id {facility_id}")
+    conn.execute(
+        "INSERT INTO facility_holiday (facility_id, day, is_holiday) "
+        "VALUES (%s, %s, %s) "
+        "ON CONFLICT (facility_id, day) DO UPDATE SET is_holiday = EXCLUDED.is_holiday",
+        (facility_id, day, is_holiday),
+    )
+
+
+def clear_holiday_mark(conn: Connection, facility_id: int, day: datetime.date) -> None:
+    """Drop the facility's mark for ``day``, so it follows the calendar again."""
+    conn.execute(
+        "DELETE FROM facility_holiday WHERE facility_id = %s AND day = %s",
+        (facility_id, day),
+    )
+
+
 def rename_nurse(
     conn: Connection, department_id: int, old_name: str, new_name: str
 ) -> None:
@@ -1298,8 +1341,9 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
     facilities, departments, whole teams (departed nurses included, marked
     inactive) and every saved week, read through the same loaders the app
     uses so nothing can drift. ``format`` names the shape: 1 carried a
-    ``planned_target`` per week and no ``active`` flag; 2 is this (decision
-    020). Dates become ISO strings and enums their values.
+    ``planned_target`` per week and no ``active`` flag; 2 added it (decision
+    020); 5 adds each facility's ``holiday_marks`` (decision 042). Dates
+    become ISO strings and enums their values.
     """
     facilities: list[dict[str, Any]] = []
     for facility_id, facility_name, kind in list_facilities(conn, owner_id):
@@ -1329,8 +1373,17 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
                     "rosters": rosters,
                 }
             )
+        marks = load_holiday_marks(conn, facility_id)
         facilities.append(
-            {"name": facility_name, "kind": kind, "departments": departments}
+            {
+                "name": facility_name,
+                "kind": kind,
+                "holiday_marks": [
+                    {"day": day.isoformat(), "is_holiday": marks[day]}
+                    for day in sorted(marks)
+                ],
+                "departments": departments,
+            }
         )
     return {
         "format": EXPORT_FORMAT,

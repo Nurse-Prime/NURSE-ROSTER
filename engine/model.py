@@ -135,15 +135,15 @@ class LeaveEntry:
 
 
 @dataclass(frozen=True)
-class SundayHistory:
-    """One nurse's recent Sunday record, the S16 rotation input (spec §1).
+class DoublePayHistory:
+    """One nurse's double-pay record, the S16 rotation input (spec §1, S16).
 
-    Counts are over the caller's lookback window. Never entered by hand:
-    derived from stored weeks, and absent means zero history.
+    Over the caller's lookback window. Never entered by hand: derived from
+    stored weeks; an absent name has no record and sits at the team average.
     """
 
-    fulls: int  # Sundays worked as 7-7 in the window
-    halves: int  # Sundays worked as Am or Pm in the window
+    hours: int  # paid hours worked on Sundays and public holidays
+    weeks: int  # stored weeks she appears in
 
 
 @dataclass(frozen=True)
@@ -159,8 +159,8 @@ class WeekHistory:
     carry_over: dict[str, int] = field(default_factory=dict)
     # True per nurse when the previous Saturday was a 7-7 (H9 seam input).
     prev_saturday_full: dict[str, bool] = field(default_factory=dict)
-    # Per-nurse recent Sunday record (S16).
-    sunday_history: dict[str, SundayHistory] = field(default_factory=dict)
+    # Per-nurse double-pay record (S16, decision 042).
+    double_pay_history: dict[str, DoublePayHistory] = field(default_factory=dict)
     # True per nurse when the previous week ended Fri+Sat off — the teed-up
     # half of an S17 weekend-off block.
     prev_weekend_rest: dict[str, bool] = field(default_factory=dict)
@@ -168,8 +168,6 @@ class WeekHistory:
     weekend_off_history: dict[str, int] = field(default_factory=dict)
     # Self-calibrated overdue-rotation facts (the S16/S17 overdue warnings).
     # None/empty: no basis yet to judge "overdue".
-    sunday_cycle_weeks: int | None = None
-    weeks_since_full_sunday: dict[str, int] = field(default_factory=dict)
     weekend_off_cycle_weeks: int | None = None
     weeks_since_weekend_off: dict[str, int] = field(default_factory=dict)
     # True when no stored week precedes this one: the unit's first roster
@@ -197,6 +195,9 @@ class RosterInput:
     # minimised, warned shortfalls. Never on by default; the facility opts in
     # once, in settings, after reading the indirect-supervision condition.
     allow_short_staffed: bool = False
+    # Day indexes (0 = Sunday … 6) of the week's public holidays. Staffed like
+    # any day; paid double, so premium days for S15/S16 (decision 042).
+    holidays: frozenset[int] = frozenset()
 
 
 # ---------------------------------------------------------------------------

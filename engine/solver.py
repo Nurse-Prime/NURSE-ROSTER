@@ -188,10 +188,11 @@ def solve_week(
         model,
         shift_vars,
         nurses,
-        roster_input.history.sunday_history,
+        roster_input.history.double_pay_history,
         roster_input.history.prev_weekend_rest,
         roster_input.history.weekend_off_history,
         completion_misses,
+        roster_input.holidays,
     )
     splits_expr = cp_model.LinearExpr.sum(splits)
     pairs_expr = cp_model.LinearExpr.sum(rn_pairs)
@@ -1092,6 +1093,7 @@ def _extract_solution(
         srn_name,
         rn_names,
         history=roster_input.history,
+        holidays=roster_input.holidays,
     )
 
     return RosterOutput(
