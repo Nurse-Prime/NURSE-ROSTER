@@ -1,8 +1,10 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}{{ t('facilities.title') }}{% endblock %}
+{% block title %}{{ t('nav.home') }} &mdash; {{ t('nav.brand') }}{% endblock %}
 {% block main_class %}main-wide{% endblock %}
 {% block content %}
+  {# Home names itself: the app's start page (decision 044). #}
+  <p class="page-label">{{ t('nav.home') }}</p>
   {% if facilities %}
     <header class="welcome">
       <h1>{{ t('facilities.welcome') }}</h1>

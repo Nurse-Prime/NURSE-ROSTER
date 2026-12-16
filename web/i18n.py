@@ -41,6 +41,7 @@ _CATALOG: dict[str, dict[str, str]] = {
     "nav.brand": {"en": "Off-On Duty", "af": "Off-On Duty"},
     "lang.label": {"en": "Language", "af": "Taal"},
     "nav.account": {"en": "Account", "af": "Rekening"},
+    "nav.home": {"en": "Home", "af": "Tuis"},  # review
     # --- SEO defaults (the <title> + meta description on pages that don't set
     # their own; the brand name itself is not translated). ---
     "meta.title": {

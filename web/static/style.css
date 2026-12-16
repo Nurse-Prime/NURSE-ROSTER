@@ -326,24 +326,32 @@ select:focus-visible,
   box-shadow: var(--shadow-1);
 }
 
-/* Sign-out — a quiet link in the bar. */
-.logout-form { margin: 0; }
-.btn-link {
+/* Account — a real button in the bar (decision 044). */
+.btn-account {
   display: inline-flex;
   align-items: center;
+  gap: var(--space-2);
   min-height: var(--tap-min);
-  background: none;
-  border: none;
-  padding: var(--space-1) 0;
-  color: var(--color-ink-muted);
-  font: inherit;
-  font-size: 0.85rem;
+  padding: 0 var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-primary);
+  font-size: 0.9rem;
   font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
+  text-decoration: none;
 }
-.btn-link:hover { color: var(--color-ink); }
+.btn-account:hover { border-color: var(--color-primary); }
+
+/* Names the page you are on, above its heading: Home (decision 044). */
+.page-label {
+  margin: var(--space-4) 0 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-muted);
+}
 
 main {
   padding: var(--space-4);

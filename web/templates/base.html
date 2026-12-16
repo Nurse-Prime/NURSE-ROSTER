@@ -78,7 +78,7 @@
     </script>
     {% block head_extra %}{% endblock %}
   </head>
-  <body>
+  <body class="{% block body_class %}{% endblock %}">
     {% block topbar %}
     <header class="topbar">
       <a class="home-link" href="{{ url_for('pages.home') }}">
@@ -99,14 +99,13 @@
         {% endfor %}
       </nav>
       {% if logged_in %}
-        {# The account link IS the menu: it opens the account page, where sign
-           out, data export and account deletion live. Reuses the quiet .btn-link
-           look the sign-out button had. #}
+        {# Opens the account page, where sign out, data export and account
+           deletion live. A real button, not a quiet link (decision 044). #}
         <a
-          class="btn-link"
+          class="btn-account"
           href="{{ url_for('pages.account') }}"
           title="{{ account_email }}"
-        >{{ t('nav.account') }}</a>
+        >{{ icon('user', 18) }} {{ t('nav.account') }}</a>
       {% endif %}
     </header>
     {% endblock %}
