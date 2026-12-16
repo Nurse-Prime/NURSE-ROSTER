@@ -3039,11 +3039,11 @@ def test_month_page_is_owner_scoped(client: FlaskClient) -> None:
 
 def test_month_link_shown_only_when_on(client: FlaskClient) -> None:
     """The register links to the month only for a facility that turned it on."""
-    assert "/d/1/month" not in client.get("/d/1/sheet").get_data(as_text=True)
+    assert 'href="/d/1/month"' not in client.get("/d/1/sheet").get_data(as_text=True)
 
     client.post("/d/1/settings/monthly-view", data={"enabled": "1"})
 
-    assert "/d/1/month" in client.get("/d/1/sheet").get_data(as_text=True)
+    assert 'href="/d/1/month"' in client.get("/d/1/sheet").get_data(as_text=True)
 
 
 def test_turn_on_with_next_month_lands_on_month_page(client: FlaskClient) -> None:

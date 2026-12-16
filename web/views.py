@@ -933,6 +933,9 @@ def _sheet_context(
         "already_exists": False,
         "failing_day_text": None,
         "show_short_staffed_hint": False,
+        "show_monthly_nudge": _show_monthly_nudge(
+            fac.parent, len(stored_weeks), _today()
+        ),
         # State 4: the engine's own answer, styled through the one display path
         # (web.display), so the grid can never disagree with the stored week.
         "cells_for": {row.name: row.cells for row in rows} or None,
@@ -1898,6 +1901,29 @@ def settings_monthly_view(department_id: int) -> ResponseReturnValue:
     if request.form.get("next") == "month":
         return redirect(_unit_url("pages.month", fac))
     return redirect(_unit_url("pages.settings", fac))
+
+
+@bp.route("/d/<int:department_id>/monthly-nudge/dismiss", methods=["POST"])
+def monthly_nudge_dismiss(department_id: int) -> ResponseReturnValue:
+    """ "Not now" on the monthly-view nudge: hide it for the rest of this month."""
+    conn = get_connection()
+    fac = _resolve_department_or_404(department_id)
+    store.set_monthly_nudge_dismissed(conn, fac.parent.id, _today())
+    return redirect(_unit_url("pages.sheet", fac))
+
+
+def _show_monthly_nudge(
+    facility: store.StoredFacility, stored_weeks: int, today: datetime.date
+) -> bool:
+    """The register's monthly-view nudge (decision 043): only in the month's
+    last 7 days, once there are two weeks to join, until it is answered for
+    this month or the view is on."""
+    if facility.monthly_view or stored_weeks < 2:
+        return False
+    if (today + datetime.timedelta(days=7)).month == today.month:
+        return False
+    dismissed = facility.monthly_nudge_dismissed
+    return dismissed is None or dismissed < today.replace(day=1)
 
 
 @bp.route("/d/<int:department_id>/month")

@@ -6,6 +6,7 @@ seeds "Aranos" with a team and one generated week; tests that need a *cold* ward
 create their own facility alongside it.
 """
 
+import dataclasses
 import datetime
 import re
 
@@ -1494,3 +1495,101 @@ def test_a_rostered_nurse_is_never_offered_a_hand_answer(client: FlaskClient) ->
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/d/1/sheet")
     assert "change=1" not in client.get("/d/1/sheet").get_data(as_text=True)
+
+
+# --- the monthly-view nudge (decision 043) ---------------------------------
+
+
+def _facility(**changes: object) -> store.StoredFacility:
+    base = store.StoredFacility(id=1, owner_id=OWNER, name="F", kind="combined")
+    return dataclasses.replace(base, **changes)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("today", "weeks", "changes", "shown"),
+    [
+        (datetime.date(2026, 12, 25), 2, {}, True),  # last 7 days, 2 weeks
+        (datetime.date(2026, 12, 24), 2, {}, False),  # 8 days left
+        (datetime.date(2026, 12, 25), 1, {}, False),  # nothing to join yet
+        (datetime.date(2026, 12, 25), 2, {"monthly_view": True}, False),
+        (
+            datetime.date(2026, 12, 27),
+            2,
+            {"monthly_nudge_dismissed": datetime.date(2026, 12, 1)},
+            False,
+        ),
+        (
+            datetime.date(2026, 12, 27),
+            2,
+            {"monthly_nudge_dismissed": datetime.date(2026, 11, 1)},
+            True,
+        ),
+    ],
+)
+def test_show_monthly_nudge_rules(
+    today: datetime.date, weeks: int, changes: dict[str, object], shown: bool
+) -> None:
+    assert views._show_monthly_nudge(_facility(**changes), weeks, today) is shown
+
+
+def _store_second_week(client: FlaskClient) -> None:
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
+    store.save_roster(
+        conn,
+        1,
+        RosterOutput(
+            week_start=datetime.date(2026, 6, 7),
+            grid={"RN1": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+            weekly_hours={"RN1": 55},
+            ending_streak={"RN1": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+    conn.close()
+
+
+def _nudge_text() -> str:
+    from web import i18n
+
+    return i18n._CATALOG["monthly.nudge"]["en"][:40]
+
+
+def test_register_shows_nudge_in_last_week(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _store_second_week(client)
+    monkeypatch.setattr(views, "_today", lambda: datetime.date(2026, 6, 25))
+
+    body = client.get("/d/1/sheet").get_data(as_text=True)
+
+    assert _nudge_text() in body
+    assert "/d/1/settings/monthly-view" in body
+    assert "/d/1/monthly-nudge/dismiss" in body
+
+
+def test_not_now_hides_until_next_month(
+    client: FlaskClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _store_second_week(client)
+    monkeypatch.setattr(views, "_today", lambda: datetime.date(2026, 6, 25))
+
+    resp = client.post("/d/1/monthly-nudge/dismiss")
+
+    assert resp.status_code == 302
+    monkeypatch.setattr(views, "_today", lambda: datetime.date(2026, 6, 26))
+    assert _nudge_text() not in client.get("/d/1/sheet").get_data(as_text=True)
+    monkeypatch.setattr(views, "_today", lambda: datetime.date(2026, 7, 25))
+    assert _nudge_text() in client.get("/d/1/sheet").get_data(as_text=True)
+
+
+def test_nudge_dismiss_is_owner_scoped(client: FlaskClient) -> None:
+    other, dept_id = someone_elses_ward(client)
+
+    assert client.post(f"/d/{dept_id}/monthly-nudge/dismiss").status_code == 404
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=other)
+    assert (
+        store.load_facility_by_name(conn, other, "Theirs").monthly_nudge_dismissed
+        is None
+    )
+    conn.close()

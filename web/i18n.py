@@ -896,6 +896,19 @@ _CATALOG: dict[str, dict[str, str]] = {
         "en": "Print or save as PDF",
         "af": "Druk of stoor as PDF",  # review
     },
+    "monthly.nudge": {
+        "en": (
+            "See the whole month as one roster — each nurse's hours, Sunday "
+            "and holiday duty, and weekends off, added up for the month."
+        ),
+        "af": (  # review
+            "Sien die hele maand as een rooster — elke verpleegkundige se "
+            "ure, Sondag- en vakansiedagdiens, en naweke af, opgetel vir die "
+            "maand."
+        ),
+    },
+    "monthly.turn_on": {"en": "Turn on", "af": "Skakel aan"},  # review
+    "monthly.not_now": {"en": "Not now", "af": "Nie nou nie"},  # review
     "monthly_view.title": {
         "en": "Monthly view",
         "af": "Maandaansig",
