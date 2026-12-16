@@ -76,7 +76,17 @@ FACILITY_KIND_DEPARTMENTAL = "departmental"
 # every request (decision 023). Declared once, here, so a new column is added
 # in the same change as the query that reads it.
 _SCHEMA: dict[str, frozenset[str]] = {
-    "facility": frozenset({"id", "owner_id", "name", "kind", "short_staffed"}),
+    "facility": frozenset(
+        {
+            "id",
+            "owner_id",
+            "name",
+            "kind",
+            "short_staffed",
+            "monthly_view",
+            "monthly_nudge_dismissed",
+        }
+    ),
     "department": frozenset({"id", "facility_id", "name"}),
     "facility_holiday": frozenset({"facility_id", "day", "is_holiday"}),
     "nurse": frozenset(
@@ -103,7 +113,7 @@ _SCHEMA: dict[str, frozenset[str]] = {
 
 # The shape of export_owner_data()'s result; bumped when a field is added,
 # dropped or re-keyed, so a reader of an old file knows what it is looking at.
-EXPORT_FORMAT = 5
+EXPORT_FORMAT = 6
 
 
 class RosterExistsError(ValueError):
@@ -197,6 +207,9 @@ class StoredFacility:
     URL (decision 018). ``kind`` is ``'combined'`` or ``'departmental'``; the
     team lives on the departments. ``short_staffed`` is the standing
     facility-level declaration (decision 027), never a per-week button.
+    ``monthly_view`` is the standing monthly-view setting and
+    ``monthly_nudge_dismissed`` the 1st of the month its nudge was last
+    dismissed (decision 043).
     """
 
     id: int
@@ -204,6 +217,8 @@ class StoredFacility:
     name: str
     kind: str
     short_staffed: bool = False
+    monthly_view: bool = False
+    monthly_nudge_dismissed: datetime.date | None = None
 
 
 @dataclass(frozen=True)
@@ -919,6 +934,35 @@ def set_short_staffed(conn: Connection, facility_id: int, enabled: bool) -> None
         raise KeyError(f"no facility with id {facility_id}")
 
 
+def set_monthly_view(conn: Connection, facility_id: int, enabled: bool) -> None:
+    """Turn the facility's standing monthly view on or off (decision 043).
+
+    Raises KeyError for an unknown facility so a stale id never no-ops.
+    """
+    cur = conn.execute(
+        "UPDATE facility SET monthly_view = %s WHERE id = %s",
+        (enabled, facility_id),
+    )
+    if cur.rowcount == 0:
+        raise KeyError(f"no facility with id {facility_id}")
+
+
+def set_monthly_nudge_dismissed(
+    conn: Connection, facility_id: int, month: datetime.date
+) -> None:
+    """Record that the monthly-view nudge was dismissed for ``month``.
+
+    Stored as the month's 1st, so the nudge stays hidden for the rest of that
+    month only (decision 043). Raises KeyError for an unknown facility.
+    """
+    cur = conn.execute(
+        "UPDATE facility SET monthly_nudge_dismissed = %s WHERE id = %s",
+        (month.replace(day=1), facility_id),
+    )
+    if cur.rowcount == 0:
+        raise KeyError(f"no facility with id {facility_id}")
+
+
 def load_holiday_marks(conn: Connection, facility_id: int) -> dict[datetime.date, bool]:
     """The facility's corrections to the holiday calendar (decision 042).
 
@@ -1129,7 +1173,7 @@ def _leave_value(state: ShiftState, kind: LeaveType | None) -> str | None:
 def load_facility(conn: Connection, facility_id: int) -> StoredFacility:
     """Load a facility (the building) by id. Raises ``KeyError`` if not found."""
     row = conn.execute(
-        "SELECT id, owner_id, name, kind, short_staffed FROM facility WHERE id = %s",
+        f"SELECT {_FACILITY_COLUMNS} FROM facility WHERE id = %s",
         (facility_id,),
     ).fetchone()
     if row is None:
@@ -1146,7 +1190,7 @@ def load_facility_by_name(
     "Aranos" must never be reachable through this lookup.
     """
     row = conn.execute(
-        "SELECT id, owner_id, name, kind, short_staffed FROM facility "
+        f"SELECT {_FACILITY_COLUMNS} FROM facility "
         "WHERE owner_id = %s AND name = %s",
         (owner_id, name),
     ).fetchone()
@@ -1155,14 +1199,21 @@ def load_facility_by_name(
     return _row_to_facility(row)
 
 
+_FACILITY_COLUMNS = (
+    "id, owner_id, name, kind, short_staffed, monthly_view, monthly_nudge_dismissed"
+)
+
+
 def _row_to_facility(row: tuple[object, ...]) -> StoredFacility:
-    """One ``facility`` row, in the column order the two loaders select."""
+    """One ``facility`` row, in the order of :data:`_FACILITY_COLUMNS`."""
     return StoredFacility(
         id=_as_int(row[0]),
         owner_id=_as_uuid(row[1]),
         name=_as_str(row[2]),
         kind=_as_str(row[3]),
         short_staffed=_as_bool(row[4]),
+        monthly_view=_as_bool(row[5]),
+        monthly_nudge_dismissed=None if row[6] is None else _as_date(row[6]),
     )
 
 
@@ -1316,6 +1367,24 @@ def load_recent_rosters_before(
     )
 
 
+def load_rosters_between(
+    conn: Connection, department_id: int, first: datetime.date, last: datetime.date
+) -> list[StoredRoster]:
+    """Every stored week with ``first <= week_start <= last``, oldest first.
+
+    The month view's loader (decision 043). Two queries however many weeks.
+    """
+    rows = conn.execute(
+        "SELECT id, week_start FROM roster "
+        "WHERE department_id = %s AND week_start BETWEEN %s AND %s "
+        "ORDER BY week_start",
+        (department_id, first, last),
+    ).fetchall()
+    return _build_stored_rosters(
+        conn, [(_as_int(row[0]), _as_date(row[1])) for row in rows]
+    )
+
+
 def list_roster_weeks(conn: Connection, department_id: int) -> list[datetime.date]:
     """The start date of every stored week for a department, newest first.
 
@@ -1342,11 +1411,13 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
     inactive) and every saved week, read through the same loaders the app
     uses so nothing can drift. ``format`` names the shape: 1 carried a
     ``planned_target`` per week and no ``active`` flag; 2 added it (decision
-    020); 5 adds each facility's ``holiday_marks`` (decision 042). Dates
+    020); 5 adds each facility's ``holiday_marks`` (decision 042); 6 adds
+    each facility's ``monthly_view`` (decision 043). Dates
     become ISO strings and enums their values.
     """
     facilities: list[dict[str, Any]] = []
     for facility_id, facility_name, kind in list_facilities(conn, owner_id):
+        monthly_view = load_facility(conn, facility_id).monthly_view
         departments: list[dict[str, Any]] = []
         for department_id, _dept_name in list_departments(conn, facility_id):
             department = load_department(conn, department_id)
@@ -1378,6 +1449,7 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
             {
                 "name": facility_name,
                 "kind": kind,
+                "monthly_view": monthly_view,
                 "holiday_marks": [
                     {"day": day.isoformat(), "is_holiday": marks[day]}
                     for day in sorted(marks)

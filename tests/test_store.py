@@ -845,7 +845,7 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
     assert export["format"] == store.EXPORT_FORMAT
     assert all(n["active"] is True for n in department["nurses"])
-    assert store.EXPORT_FORMAT == 5
+    assert store.EXPORT_FORMAT == 6
     assert facility["holiday_marks"] == []
     assert department["rosters"][0]["leave_kinds"] == {}
     assert all(
@@ -1178,3 +1178,79 @@ def test_holiday_marks_go_with_their_facility(conn: store.Connection) -> None:
 def test_holiday_mark_on_unknown_facility_raises(conn: store.Connection) -> None:
     with pytest.raises(KeyError):
         store.set_holiday_mark(conn, 999_999, datetime.date(2027, 5, 24), True)
+
+
+# --- monthly view: facility setting, nudge dismissal (decision 043) --------
+
+
+def _one_week(week: datetime.date) -> RosterOutput:
+    """A minimal stored week for range queries: one RN, five fulls."""
+    return RosterOutput(
+        week_start=week,
+        grid={"J.P. Fillipus": [ShiftState.FULL] * 5 + [ShiftState.REST] * 2},
+        weekly_hours={"J.P. Fillipus": 55},
+        ending_streak={"J.P. Fillipus": 0},
+        coverage=[],
+        warnings=[],
+    )
+
+
+def test_monthly_view_defaults_off_and_toggles(conn: store.Connection) -> None:
+    """Off for every facility until its in-charge turns it on."""
+    facility_id = store.load_department(conn, _save_unit(conn)).facility_id
+    assert store.load_facility(conn, facility_id).monthly_view is False
+    store.set_monthly_view(conn, facility_id, True)
+    assert store.load_facility(conn, facility_id).monthly_view is True
+    assert store.load_facility_by_name(conn, OWNER, "Aranos HC").monthly_view is True
+    store.set_monthly_view(conn, facility_id, False)
+    assert store.load_facility(conn, facility_id).monthly_view is False
+
+
+def test_set_monthly_view_unknown_facility_raises(conn: store.Connection) -> None:
+    """A stale id never silently no-ops."""
+    with pytest.raises(KeyError):
+        store.set_monthly_view(conn, 999_999, True)
+
+
+def test_nudge_dismissal_is_stored_as_first_of_month(conn: store.Connection) -> None:
+    """Dismissed on the 27th means dismissed for that month."""
+    facility_id = store.load_department(conn, _save_unit(conn)).facility_id
+    assert store.load_facility(conn, facility_id).monthly_nudge_dismissed is None
+    store.set_monthly_nudge_dismissed(conn, facility_id, datetime.date(2026, 12, 27))
+    loaded = store.load_facility(conn, facility_id)
+    assert loaded.monthly_nudge_dismissed == datetime.date(2026, 12, 1)
+    with pytest.raises(KeyError):
+        store.set_monthly_nudge_dismissed(conn, 999_999, datetime.date(2026, 12, 1))
+
+
+def test_load_rosters_between_is_inclusive_and_oldest_first(
+    conn: store.Connection,
+) -> None:
+    """Both ends included, nothing outside, oldest first."""
+    department_id = _save_unit(conn)
+    for day in (31, 7, 14, 21):
+        month = 5 if day == 31 else 6
+        store.save_roster(
+            conn, department_id, _one_week(datetime.date(2026, month, day))
+        )
+
+    weeks = store.load_rosters_between(
+        conn, department_id, datetime.date(2026, 6, 7), datetime.date(2026, 6, 14)
+    )
+
+    assert [w.week_start for w in weeks] == [
+        datetime.date(2026, 6, 7),
+        datetime.date(2026, 6, 14),
+    ]
+    assert weeks[0].grid["J.P. Fillipus"][0] is ShiftState.FULL
+
+
+def test_export_carries_monthly_view(conn: store.Connection) -> None:
+    """Her standing setting is her data (export format 6)."""
+    facility_id = store.save_facility(conn, OWNER, "Aranos HC")
+    store.set_monthly_view(conn, facility_id, True)
+
+    export = store.export_owner_data(conn, OWNER)
+
+    assert export["format"] == 6
+    assert export["facilities"][0]["monthly_view"] is True
