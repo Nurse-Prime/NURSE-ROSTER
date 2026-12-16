@@ -196,14 +196,12 @@ def _leave_kinds(
 
 @dataclass(frozen=True)
 class CadenceFacts:
-    """The four self-calibrated overdue-rotation facts for one week (spec S16/S17).
+    """The self-calibrated overdue-rotation facts for one week (spec S17).
 
     Computed once by :func:`_cadence_facts` for both the week's history and
     the team page's rotation summary.
     """
 
-    sunday_cycle_weeks: int | None
-    weeks_since_full_sunday: dict[str, int]
     weekend_off_cycle_weeks: int | None
     weeks_since_weekend_off: dict[str, int]
 
@@ -320,8 +318,6 @@ def derive_week_history(
         double_pay_history={},
         prev_weekend_rest=prev_weekend_rest,
         weekend_off_history=_weekend_off_history_from(recent, current),
-        sunday_cycle_weeks=cadence.sunday_cycle_weeks,
-        weeks_since_full_sunday=cadence.weeks_since_full_sunday,
         weekend_off_cycle_weeks=cadence.weekend_off_cycle_weeks,
         weeks_since_weekend_off=cadence.weeks_since_weekend_off,
         handover=prior is None,
@@ -388,16 +384,8 @@ def _cadence_facts(
     ever_rostered: set[str],
 ) -> CadenceFacts:
     """The cadence facts shared by the week's history and the team page."""
-    avg_full = _avg_full_sundays_per_week(recent)
     avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
     return CadenceFacts(
-        sunday_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_full),
-        weeks_since_full_sunday={
-            name: weeks
-            for name in floor_names
-            if (weeks := _weeks_since_last_full_sunday(name, recent, ever_rostered))
-            is not None
-        },
         weekend_off_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_weekend),
         weeks_since_weekend_off={
             name: weeks
@@ -423,46 +411,6 @@ def _expected_cycle_weeks(
     if not avg_per_week:
         return None
     return math.ceil(floor_nurse_count / avg_per_week)
-
-
-def _avg_full_sundays_per_week(recent: list[store.StoredRoster]) -> float | None:
-    """Mean full-Sunday count per week across ``recent``, None with no stored week.
-
-    Read over the whole lookback, wider than S16's own ranking window, for a
-    more stable average.
-    """
-    if not recent:
-        return None
-    total = sum(
-        1
-        for week in recent
-        for schedule in week.grid.values()
-        if schedule[0] == ShiftState.FULL
-    )
-    return total / len(recent)
-
-
-def _weeks_since_last_full_sunday(
-    name: str, recent: list[store.StoredRoster], ever_rostered: set[str]
-) -> int | None:
-    """Weeks since ``name``'s most recent full Sunday; None when never rostered.
-
-    ``recent`` is newest-first. With no full Sunday in the window the answer
-    is a lower bound: one more than the weeks she actually appears in, never
-    the raw window length, which would overstate a recent transfer-in's
-    tenure.
-    """
-    if name not in ever_rostered:
-        return None
-    appearances = 0
-    for i, week in enumerate(recent):
-        schedule = week.grid.get(name)
-        if schedule is None:
-            continue
-        appearances += 1
-        if schedule[0] == ShiftState.FULL:
-            return i + 1
-    return appearances + 1
 
 
 def _avg_weekend_off_completions_per_week(
@@ -500,8 +448,8 @@ def _weeks_since_last_weekend_off(
 
     Scans the same seam pairs as ``_weekend_off_history_from``, newest first.
     With no completion in the window the answer is a lower bound: one more
-    than the pairs she appears in on both sides, as in
-    ``_weeks_since_last_full_sunday``.
+    than the pairs she appears in on both sides, never the raw window length,
+    which would overstate a recent transfer-in's tenure.
     """
     if name not in ever_rostered:
         return None
@@ -578,9 +526,6 @@ def rotation_summary_for(
     for nurse in floor:
         name = nurse.name
         sunday_fulls, sunday_halves = sunday_hist.get(name, (0, 0))
-        sunday_overdue_weeks, sunday_cycle_weeks, sunday_misses = _sunday_overdue_facts(
-            name, cadence, sunday_window
-        )
         weekend_overdue_weeks, weekend_cycle_weeks, weekend_teed_up = (
             _weekend_overdue_facts(name, cadence, latest)
         )
@@ -588,37 +533,15 @@ def rotation_summary_for(
             sunday_window_weeks=_SUNDAY_HISTORY_WEEKS,
             sunday_fulls=sunday_fulls,
             sunday_halves=sunday_halves,
-            sunday_overdue_weeks=sunday_overdue_weeks,
-            sunday_cycle_weeks=sunday_cycle_weeks,
-            sunday_self_requested_misses=sunday_misses,
+            sunday_overdue_weeks=None,
+            sunday_cycle_weeks=None,
+            sunday_self_requested_misses=0,
             weekend_count=weekend_hist.get(name, 0),
             weekend_overdue_weeks=weekend_overdue_weeks,
             weekend_cycle_weeks=weekend_cycle_weeks,
             weekend_teed_up=weekend_teed_up,
         )
     return summaries
-
-
-def _sunday_overdue_facts(
-    name: str, cadence: CadenceFacts, sunday_window: list[store.StoredRoster]
-) -> tuple[int | None, int | None, int]:
-    """Her (weeks_since, cycle_weeks, self_requested_misses) on the Sunday axis.
-
-    The first two are None when she is not overdue. ``misses`` counts only a
-    direct fact off her own grid cell, never a guess at coverage squeezes or
-    other nurses' pins.
-    """
-    cycle = cadence.sunday_cycle_weeks
-    weeks_since = cadence.weeks_since_full_sunday.get(name)
-    if cycle is None or weeks_since is None or weeks_since <= cycle * OVERDUE_MARGIN:
-        return None, None, 0
-    misses = sum(
-        1
-        for week in sunday_window
-        if (schedule := week.grid.get(name)) is not None
-        and schedule[0] in (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
-    )
-    return weeks_since, cycle, misses
 
 
 def _weekend_overdue_facts(

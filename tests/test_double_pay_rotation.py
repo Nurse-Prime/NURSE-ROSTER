@@ -19,9 +19,11 @@ from engine.model import (
     Rank,
     RosterOutput,
     ShiftState,
+    WeekHistory,
 )
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput
+from engine.warnings import coverage_summary, generate_warnings
 from tests.conftest import make_input
 
 _POOL = [
@@ -153,48 +155,73 @@ def test_double_pay_history_for_unknown_nurse_is_invalid() -> None:
         )
 
 
-def test_overdue_sunday_warning_names_the_nurse() -> None:
-    """A nurse past this team's own Sunday cadence (with margin) is flagged
-    by name (design 2026-09-09-rotation-fairness-design.md §3)."""
-    result = solve_week(
-        make_input(
-            _POOL,
-            sunday_cycle_weeks=2,
-            weeks_since_full_sunday={"EN_3": 5},
-        )
+F, A, P, D = ShiftState.FULL, ShiftState.AM, ShiftState.PM, ShiftState.REST
+OFF = ShiftState.FOUR_SEVEN
+
+# A hand-made week: Thursday (4) is a holiday. "Behind" works only plain days.
+_GRID: dict[str, list[ShiftState]] = {
+    "SRN": [D, OFF, OFF, OFF, OFF, OFF, D],
+    "Behind": [D, F, A, P, D, F, A],
+    "Sunday": [F, A, D, D, P, F, A],
+    "Holiday": [D, A, F, D, P, F, A],
+}
+
+
+def _warnings(
+    history: dict[str, DoublePayHistory], grid: dict[str, list[ShiftState]] = _GRID
+) -> list[str]:
+    hours = {n: sum(s.paid_hours for s in states) for n, states in grid.items()}
+    coverage = coverage_summary(grid, {"Behind"}, "SRN", 3)
+    return generate_warnings(
+        grid,
+        hours,
+        coverage,
+        "SRN",
+        {"Behind"},
+        history=WeekHistory(double_pay_history=history),
+        holidays=frozenset({THURSDAY}),
     )
-    assert isinstance(result, RosterOutput)
-    if result.grid["EN_3"][0] != ShiftState.FULL:
-        assert any(
-            "EN_3" in w and "hasn't had a full Sunday" in w for w in result.warnings
-        ), result.warnings
 
 
-def test_no_overdue_sunday_warning_below_the_margin() -> None:
-    """A nurse only slightly behind cadence (at, not past, the 1.5x margin)
-    is not flagged."""
-    result = solve_week(
-        make_input(
-            _POOL,
-            sunday_cycle_weeks=4,
-            weeks_since_full_sunday={"EN_3": 4},
-        )
-    )
-    assert isinstance(result, RosterOutput)
-    assert not any("hasn't had a full Sunday" in w for w in result.warnings)
+def _behind(warnings: list[str]) -> list[str]:
+    return [w for w in warnings if "behind on double-pay hours" in w]
 
 
-def test_unknown_names_in_overdue_sunday_inputs_are_rejected() -> None:
-    """The overdue-Sunday input validates names like every other seam input —
-    a stale name is a real bug, not a warning that quietly never fires."""
-    with pytest.raises(InvalidRosterInput, match="Ghost"):
-        solve_week(make_input(_POOL, weeks_since_full_sunday={"Ghost": 3}))
+def test_holiday_duty_lists_who_works_it() -> None:
+    warnings = _warnings({})
+    assert "Sunday duty: Sunday" in warnings
+    assert "Public holiday duty (Thursday): Holiday, Sunday" in warnings
 
 
-def test_nonsensical_sunday_cycle_is_rejected() -> None:
-    """A cycle length below 1 week is meaningless — caught as malformed input,
-    not silently used as a warning threshold."""
-    with pytest.raises(InvalidRosterInput, match="sunday_cycle_weeks"):
-        solve_week(make_input(_POOL, sunday_cycle_weeks=0))
-    with pytest.raises(InvalidRosterInput, match="sunday_cycle_weeks"):
-        solve_week(make_input(_POOL, sunday_cycle_weeks=-3))
+def test_behind_warning_fires_one_full_shift_behind() -> None:
+    history = {  # rate 11h/week; Behind's share 11h, she has 0
+        "Behind": DoublePayHistory(hours=0, weeks=1),
+        "Sunday": DoublePayHistory(hours=22, weeks=1),
+    }
+    assert _behind(_warnings(history)) == [
+        "Behind: 11h behind on double-pay hours (Sundays and public holidays)"
+    ]
+
+
+def test_no_behind_warning_under_one_full_shift() -> None:
+    history = {  # rate 11h/week; Behind is 10h short
+        "Behind": DoublePayHistory(hours=1, weeks=1),
+        "Sunday": DoublePayHistory(hours=21, weeks=1),
+    }
+    assert _behind(_warnings(history)) == []
+
+
+def test_no_behind_warning_when_she_works_a_premium_shift() -> None:
+    history = {
+        "Holiday": DoublePayHistory(hours=0, weeks=1),
+        "Sunday": DoublePayHistory(hours=22, weeks=1),
+    }
+    assert _behind(_warnings(history)) == []
+
+
+def test_srn_is_never_named_behind() -> None:
+    history = {
+        "SRN": DoublePayHistory(hours=0, weeks=4),
+        "Sunday": DoublePayHistory(hours=44, weeks=4),
+    }
+    assert not any("SRN" in w for w in _behind(_warnings(history)))

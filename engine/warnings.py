@@ -6,6 +6,7 @@ from the solved grid, hours, and coverage data — no solver logic here.
 
 from engine.config import STATUTORY_LIMITS
 from engine.constraints import workable_days
+from engine.double_pay import SUNDAY, premium_days, surplus_hours
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
 
 # H10 standard week: 2 full (22h) + 3 half (18h) = 40h (spec H10).
@@ -20,6 +21,16 @@ _FAIRNESS_THRESHOLD: float = 2.0
 # flagged overdue (the S16/S17 overdue warnings). A proposed default: adjust if
 # it fires too eagerly or too rarely against real stored data.
 OVERDUE_MARGIN: float = 1.5
+
+_WEEKDAYS: tuple[str, ...] = (
+    "Sunday",
+    "Monday",
+    "Tuesday",
+    "Wednesday",
+    "Thursday",
+    "Friday",
+    "Saturday",
+)
 
 _DAY_NAMES: tuple[str, ...] = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 _BLOCK_NAMES: tuple[str, str] = ("morning", "afternoon")
@@ -85,6 +96,7 @@ def generate_warnings(
     rn_names: set[str],
     *,
     history: WeekHistory | None = None,
+    holidays: frozenset[int] = frozenset(),
 ) -> list[str]:
     """Produce human-readable advisory messages from a solved roster (spec §7).
 
@@ -112,15 +124,9 @@ def generate_warnings(
     _warn_full_pairs(warnings, grid, rn_names, history.prev_saturday_full)
     _warn_ot(warnings, weekly_hours, srn_name)
     _warn_nonstandard_week(warnings, grid, srn_name, history.carry_over)
-    _warn_sunday_duty(warnings, grid, srn_name)
+    _warn_premium_duty(warnings, grid, srn_name, holidays)
     _warn_fairness(warnings, grid, srn_name)
-    _warn_overdue_sunday(
-        warnings,
-        grid,
-        srn_name,
-        history.sunday_cycle_weeks,
-        history.weeks_since_full_sunday,
-    )
+    _warn_behind_double_pay(warnings, grid, srn_name, history, holidays)
     _warn_overdue_weekend_off(
         warnings,
         srn_name,
@@ -303,19 +309,27 @@ def _warn_nonstandard_week(
         )
 
 
-def _warn_sunday_duty(
+def _warn_premium_duty(
     warnings: list[str],
     grid: dict[str, list[ShiftState]],
     srn_name: str,
+    holidays: frozenset[int],
 ) -> None:
-    """List floor nurses working Sunday (index 0) for cross-week fairness tracking."""
-    workers = sorted(
-        name
-        for name, schedule in grid.items()
-        if name != srn_name and schedule[0].is_working
-    )
-    if workers:
-        warnings.append(f"Sunday duty: {', '.join(workers)}")
+    """List floor nurses working each premium day, for double-pay tracking (S3)."""
+    for day in sorted(premium_days(holidays)):
+        workers = sorted(
+            name
+            for name, schedule in grid.items()
+            if name != srn_name and schedule[day].is_working
+        )
+        if not workers:
+            continue
+        label = (
+            "Sunday duty"
+            if day == SUNDAY
+            else f"Public holiday duty ({_WEEKDAYS[day]})"
+        )
+        warnings.append(f"{label}: {', '.join(workers)}")
 
 
 def _warn_fairness(
@@ -377,36 +391,31 @@ def _warn_short_blocks(
                 )
 
 
-def _warn_overdue_sunday(
+def _warn_behind_double_pay(
     warnings: list[str],
     grid: dict[str, list[ShiftState]],
     srn_name: str,
-    cycle_weeks: int | None,
-    weeks_since: dict[str, int],
+    history: WeekHistory,
+    holidays: frozenset[int],
 ) -> None:
-    """Flag a nurse well past this team's own Sunday cadence without a full Sunday.
+    """Flag a floor nurse a full shift or more behind her double-pay share (S16).
 
-    ``cycle_weeks`` is None when there is no basis to judge yet (cold start,
-    or no full Sundays ever observed), and nothing is flagged. A nurse getting
-    a full Sunday this week is never flagged even if she was overdue walking
-    in: ``weeks_since`` reflects prior weeks only, so her own grid is checked
-    directly (spec S16).
+    Not flagged when she works a Sunday or holiday this week: the rotation is
+    already paying her back.
     """
-    if cycle_weeks is None:
-        return
-    threshold = cycle_weeks * OVERDUE_MARGIN
-    for name in sorted(weeks_since):
-        if name == srn_name:
+    floor = sorted(name for name in grid if name != srn_name)
+    surplus = surplus_hours(history.double_pay_history, floor)
+    premium = premium_days(holidays)
+    behind_at = -ShiftState.FULL.paid_hours + 1e-9  # float slack on an exact share
+    for name in floor:
+        if surplus[name] > behind_at:
             continue
-        schedule = grid.get(name)
-        if schedule is not None and schedule[0] == ShiftState.FULL:
-            continue  # she's getting one this week — no longer overdue
-        weeks = weeks_since[name]
-        if weeks > threshold:
-            warnings.append(
-                f"{name}: hasn't had a full Sunday in {weeks} weeks "
-                f"(expected roughly every {cycle_weeks})"
-            )
+        if any(grid[name][day].is_working for day in premium):
+            continue
+        warnings.append(
+            f"{name}: {round(-surplus[name])}h behind on double-pay hours "
+            "(Sundays and public holidays)"
+        )
 
 
 def _warn_overdue_weekend_off(

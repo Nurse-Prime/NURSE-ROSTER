@@ -168,25 +168,12 @@ def _history_problems(
         elif count < 0:
             problems.append(f"Weekend-off history for {name!r} is negative ({count}).")
 
-    for name in history.weeks_since_full_sunday:
-        if name not in name_set:
-            problems.append(
-                f"Weeks-since-full-Sunday for unknown nurse {name!r} — "
-                "check the spelling."
-            )
-
     for name in history.weeks_since_weekend_off:
         if name not in name_set:
             problems.append(
                 f"Weeks-since-weekend-off for unknown nurse {name!r} — "
                 "check the spelling."
             )
-
-    if history.sunday_cycle_weeks is not None and history.sunday_cycle_weeks < 1:
-        problems.append(
-            "sunday_cycle_weeks must be at least 1; got "
-            f"{history.sunday_cycle_weeks}."
-        )
 
     if (
         history.weekend_off_cycle_weeks is not None

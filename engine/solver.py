@@ -1093,6 +1093,7 @@ def _extract_solution(
         srn_name,
         rn_names,
         history=roster_input.history,
+        holidays=roster_input.holidays,
     )
 
     return RosterOutput(

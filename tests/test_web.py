@@ -462,8 +462,8 @@ def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
     first = datetime.date.fromisoformat(_SUNDAY)
 
     cold = service.week_history_for(conn, department, first)
-    assert cold.sunday_cycle_weeks is None
-    assert cold.weeks_since_full_sunday == {}
+    assert cold.weekend_off_cycle_weeks is None
+    assert cold.weeks_since_weekend_off == {}
 
     for n in range(5):
         store.save_roster(
@@ -474,11 +474,8 @@ def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
     facts = service.week_history_for(
         conn, department, first + datetime.timedelta(days=35)
     )
-    # 3 floor nurses, 1 full Sunday observed per week -> ceil(3 / 1.0) = 3.
-    assert facts.sunday_cycle_weeks == 3
-    # A took the newest week's full Sunday; B and C appear in all 5 read weeks
-    # without one, so both sit at appearances + 1 = 6.
-    assert facts.weeks_since_full_sunday == {"A": 1, "B": 6, "C": 6}
+    # Five stored weeks: the double-pay history covers all of them for A/B/C.
+    assert {r.weeks for r in facts.double_pay_history.values()} <= {5}
     conn.close()
 
 
@@ -486,31 +483,6 @@ def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
 # Team-page rotation summary (brainstormed 2026-09-10 — plain-English
 # Sunday/weekend-off fairness lines, a display feature, not a spec warning)
 # ---------------------------------------------------------------------------
-
-
-def test_the_overdue_sunday_warning_reaches_the_sheet(
-    db: str, client: FlaskClient
-) -> None:
-    """The overdue-rotation warnings actually reach the page (final-review gap).
-
-    ``_week_warnings`` recomputes warnings at view time, so a fact it does not
-    re-derive is a warning that silently never fires — which is exactly what
-    happened to these two until the cadence facts were threaded through. Six
-    lopsided weeks put B and C at 6 weeks without a full Sunday against a
-    3-week observed cadence (past the 1.5x margin), so the last week's sheet
-    must name them.
-    """
-    conn = store.connect(db, owner=OWNER)
-    _seed_cadence_facility(conn, weeks=6)
-    conn.close()
-
-    last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
-    resp = client.get(f"{unit_path(db, 'Cadence')}/sheet?week={last.isoformat()}")
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    # The apostrophe in "hasn't" is HTML-escaped by Jinja — probe the rest.
-    assert "had a full Sunday in 6 weeks" in body, body
-    assert "B: hasn" in body and "C: hasn" in body
 
 
 def test_the_handover_warning_reaches_the_sheet(db: str, client: FlaskClient) -> None:
@@ -597,67 +569,6 @@ def test_rotation_summary_shows_raw_counts_when_on_track(db: str) -> None:
     assert summaries["B"].sunday_overdue_weeks is None
     assert summaries["B"].weekend_count == 0
     assert summaries["B"].weekend_overdue_weeks is None
-    conn.close()
-
-
-def test_rotation_summary_flags_sunday_overdue_with_no_claimed_cause(
-    db: str,
-) -> None:
-    """B and C never take a full Sunday across 6 lopsided weeks — overdue past
-    the 3-week observed cadence — but every one of those Sundays was engine-
-    chosen rest (never her own request), so no cause is claimed."""
-    conn = store.connect(db, owner=OWNER)
-    dept_id = _seed_cadence_facility(conn, weeks=6)
-    last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
-    latest = store.load_roster(conn, dept_id, last)
-
-    summaries = service.rotation_summary_for(
-        conn, store.load_department(conn, dept_id), latest
-    )
-
-    assert summaries["B"].sunday_overdue_weeks == 7
-    assert summaries["B"].sunday_cycle_weeks == 3
-    assert summaries["B"].sunday_self_requested_misses == 0
-    conn.close()
-
-
-def test_rotation_summary_flags_sunday_overdue_with_self_requested_cause(
-    db: str,
-) -> None:
-    """B is overdue on full Sundays, and 3 of her last 4 Sundays were her own
-    D(r)/leave pin, not the roster's doing — the note must say so."""
-    conn = store.connect(db, owner=OWNER)
-    first = datetime.date.fromisoformat(_SUNDAY)
-    _facility_id, dept_id = store.save_combined_facility(
-        conn, OWNER, "SelfCause", _CADENCE_TEAM
-    )
-    b_sundays = [
-        ShiftState.REST,
-        ShiftState.REST,
-        ShiftState.REST_REQUESTED,
-        ShiftState.REST_REQUESTED,
-        ShiftState.REST_REQUESTED,
-        ShiftState.REST,
-    ]
-    for n, b_state in enumerate(b_sundays):
-        store.save_roster(
-            conn,
-            dept_id,
-            _sunday_week(
-                first + datetime.timedelta(days=7 * n),
-                {"A": ShiftState.FULL, "B": b_state, "C": ShiftState.REST},
-            ),
-        )
-    latest = store.load_roster(conn, dept_id, first + datetime.timedelta(days=35))
-
-    summaries = service.rotation_summary_for(
-        conn, store.load_department(conn, dept_id), latest
-    )
-
-    assert summaries["B"].sunday_overdue_weeks == 7
-    assert summaries["B"].sunday_cycle_weeks == 3
-    assert summaries["B"].sunday_self_requested_misses == 3
-    assert summaries["B"].sunday_window_weeks == 4
     conn.close()
 
 
@@ -769,23 +680,6 @@ def test_rotation_summary_excludes_the_srn(db: str) -> None:
 
     assert "Chief" not in summaries
     conn.close()
-
-
-def test_team_page_shows_rotation_summary_for_overdue_nurse(
-    db: str, client: FlaskClient
-) -> None:
-    """The Team page surfaces the same fairness facts as the roster-page
-    warning, but in plain English with the raw counts alongside."""
-    conn = store.connect(db, owner=OWNER)
-    _seed_cadence_facility(conn, weeks=6)
-    conn.close()
-
-    resp = client.get(f"{unit_path(db, 'Cadence')}/team")
-    assert resp.status_code == 200
-    body = resp.get_data(as_text=True)
-    assert "Sunday shifts (last 4 weeks): 0 full day, 0 half day" in body, body
-    assert "had a full-day Sunday in 7 weeks" in body, body
-    assert "about every 3 weeks" in body, body
 
 
 def test_team_page_shows_rotation_summary_in_afrikaans(

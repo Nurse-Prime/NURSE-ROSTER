@@ -168,8 +168,6 @@ class WeekHistory:
     weekend_off_history: dict[str, int] = field(default_factory=dict)
     # Self-calibrated overdue-rotation facts (the S16/S17 overdue warnings).
     # None/empty: no basis yet to judge "overdue".
-    sunday_cycle_weeks: int | None = None
-    weeks_since_full_sunday: dict[str, int] = field(default_factory=dict)
     weekend_off_cycle_weeks: int | None = None
     weeks_since_weekend_off: dict[str, int] = field(default_factory=dict)
     # True when no stored week precedes this one: the unit's first roster
