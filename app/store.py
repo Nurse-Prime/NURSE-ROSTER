@@ -103,7 +103,7 @@ _SCHEMA: dict[str, frozenset[str]] = {
 
 # The shape of export_owner_data()'s result; bumped when a field is added,
 # dropped or re-keyed, so a reader of an old file knows what it is looking at.
-EXPORT_FORMAT = 4
+EXPORT_FORMAT = 5
 
 
 class RosterExistsError(ValueError):
@@ -1341,8 +1341,9 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
     facilities, departments, whole teams (departed nurses included, marked
     inactive) and every saved week, read through the same loaders the app
     uses so nothing can drift. ``format`` names the shape: 1 carried a
-    ``planned_target`` per week and no ``active`` flag; 2 is this (decision
-    020). Dates become ISO strings and enums their values.
+    ``planned_target`` per week and no ``active`` flag; 2 added it (decision
+    020); 5 adds each facility's ``holiday_marks`` (decision 042). Dates
+    become ISO strings and enums their values.
     """
     facilities: list[dict[str, Any]] = []
     for facility_id, facility_name, kind in list_facilities(conn, owner_id):
@@ -1372,8 +1373,17 @@ def export_owner_data(conn: Connection, owner_id: uuid.UUID) -> dict[str, Any]:
                     "rosters": rosters,
                 }
             )
+        marks = load_holiday_marks(conn, facility_id)
         facilities.append(
-            {"name": facility_name, "kind": kind, "departments": departments}
+            {
+                "name": facility_name,
+                "kind": kind,
+                "holiday_marks": [
+                    {"day": day.isoformat(), "is_holiday": marks[day]}
+                    for day in sorted(marks)
+                ],
+                "departments": departments,
+            }
         )
     return {
         "format": EXPORT_FORMAT,

@@ -21,6 +21,7 @@ from engine.model import (
     ShiftState,
     WeekHistory,
 )
+from engine.objective import _W_S13, _s16_weight
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput
 from engine.warnings import coverage_summary, generate_warnings
@@ -225,3 +226,12 @@ def test_srn_is_never_named_behind() -> None:
         "Sunday": DoublePayHistory(hours=44, weeks=4),
     }
     assert not any("SRN" in w for w in _behind(_warnings(history)))
+
+
+def test_s16_never_outweighs_even_presence_however_far_behind() -> None:
+    # A nurse 150h behind must not price the rest of the team off Sundays and
+    # holidays: one premium shift may never cost more than one staff missing
+    # from a block (S13 outranks S16, spec §5).
+    for state in (ShiftState.FULL, ShiftState.AM, ShiftState.PM):
+        assert _s16_weight(150, state) < _W_S13
+        assert _s16_weight(150, state) == _s16_weight(22, state)

@@ -65,6 +65,9 @@ _W_S15: int = 40  # per premium-day 7-7 — double pay is shared via halves
 # (16 for a half): weight = gap_hours × shift_hours × _W_S16 / 11².
 _W_S16: int = 30
 _S16_FULL_SHIFT_SQ: int = 121
+# The gap counts up to two full shifts (22h): beyond that a far-behind nurse
+# would price everyone else off the premium days, out-weighing S13 (spec §5).
+_S16_MAX_GAP_HOURS: int = 2 * 11
 _W_S17_COMPLETE: int = 60  # per teed-up due nurse whose Sun+Mon does NOT close a block
 _W_S17_TEE: int = 25  # per due nurse who does NOT end the week resting Fri+Sat
 _W_S7: int = 10  # per worked day after rest that is not Am
@@ -243,6 +246,12 @@ def _s15_premium_halves(
     ]
 
 
+def _s16_weight(gap_hours: float, state: ShiftState) -> int:
+    """S16's cost for one premium-day shift by a nurse ``gap_hours`` ahead."""
+    gap = min(gap_hours, _S16_MAX_GAP_HOURS)
+    return round(gap * state.paid_hours * _W_S16 / _S16_FULL_SHIFT_SQ)
+
+
 def _s16_double_pay_rotation(
     shift_vars: ShiftVars,
     nurses: list[Nurse],
@@ -264,7 +273,7 @@ def _s16_double_pay_rotation(
     for i in floor:
         gap = surplus[nurses[i].name] - lowest
         for state in (ShiftState.FULL, ShiftState.AM, ShiftState.PM):
-            weight = round(gap * state.paid_hours * _W_S16 / _S16_FULL_SHIFT_SQ)
+            weight = _s16_weight(gap, state)
             if weight:
                 terms += [
                     weight * shift_vars[i][day][state]

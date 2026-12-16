@@ -24,6 +24,9 @@ the last 4 stored weeks.
   long the window. The old "no full Sunday in N weeks" warning becomes "at
   least 11h behind on double-pay hours", which matches a measure where an even
   nurse may hold only halves. Marks are per facility: holidays are national.
+  The gap S16 prices counts up to two full shifts (22h), so a far-behind nurse
+  never makes a premium shift cost more than a missing staff member (S13).
+  The account export carries the marks (format 5).
 
 ## Why
 
@@ -33,6 +36,8 @@ have few holidays but more sundays … they both have the same weight when it
 comes to getting paid."
 
 **Claude:** a rate over 52 weeks dilutes one shift 52-fold and stops steering.
+Uncapped, a nurse 150h behind made every colleague's holiday shift cost 409,
+over three times S13's 120, and thinned the holiday to the legal minimum.
 
 ## Rejected alternatives
 

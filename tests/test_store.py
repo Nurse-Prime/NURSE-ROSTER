@@ -845,7 +845,8 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     assert department["rosters"][0]["grid"]["J.P. Fillipus"][0] == ShiftState.FULL.value
     assert export["format"] == store.EXPORT_FORMAT
     assert all(n["active"] is True for n in department["nurses"])
-    assert store.EXPORT_FORMAT == 4
+    assert store.EXPORT_FORMAT == 5
+    assert facility["holiday_marks"] == []
     assert department["rosters"][0]["leave_kinds"] == {}
     assert all(
         n["last_off_as_of"] is None and n["last_off"] is None
@@ -853,6 +854,19 @@ def test_export_round_trips_an_owners_data(conn: store.Connection) -> None:
     )
     # It must be plain JSON — no custom encoder needed (dates/enums are strings).
     json.dumps(export)
+
+
+def test_export_carries_the_facility_holiday_marks(conn: store.Connection) -> None:
+    """Her own holiday marks change double-pay history, so they are her data."""
+    facility_id = store.save_facility(conn, OWNER, "Aranos HC")
+    store.set_holiday_mark(conn, facility_id, datetime.date(2026, 12, 24), True)
+    store.set_holiday_mark(conn, facility_id, datetime.date(2026, 12, 26), False)
+
+    [facility] = store.export_owner_data(conn, OWNER)["facilities"]
+    assert facility["holiday_marks"] == [
+        {"day": "2026-12-24", "is_holiday": True},
+        {"day": "2026-12-26", "is_holiday": False},
+    ]
 
 
 def test_export_carries_all_departments_of_a_departmental_facility(
