@@ -2963,3 +2963,109 @@ def test_monthly_view_toggle_is_owner_scoped(client: FlaskClient) -> None:
     conn = store.connect(client.application.config["DATABASE_URL"], owner=other)
     assert store.load_facility_by_name(conn, other, "Theirs").monthly_view is False
     conn.close()
+
+
+# --- the Month page (decision 043) ------------------------------------------
+
+
+def _save_rn1_week(db: str, week: str, states: list[ShiftState]) -> None:
+    """Store a one-nurse week with a chosen grid, no solve."""
+    conn = store.connect(db, owner=OWNER)
+    store.save_roster(
+        conn,
+        1,
+        RosterOutput(
+            week_start=datetime.date.fromisoformat(week),
+            grid={"RN1": states},
+            weekly_hours={"RN1": sum(s.paid_hours for s in states)},
+            ending_streak={"RN1": 0},
+            coverage=[],
+            warnings=[],
+        ),
+    )
+    conn.close()
+
+
+def test_month_page_joins_weeks(client: FlaskClient, db: str) -> None:
+    """Every week of June 2026 on one page, each band linking to its week."""
+    for week in ("2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"):
+        _save_extra_week(db, week)
+
+    resp = client.get("/d/1/month/2026-06")
+
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "June 2026" in body
+    for week in ("2026-05-31", "2026-06-07", "2026-06-14", "2026-06-21", "2026-06-28"):
+        assert f"week={week}" in body
+    assert i18n._CATALOG["month.so_far"]["en"] not in body
+
+
+def test_month_page_partial_month_says_so_far(client: FlaskClient, db: str) -> None:
+    """Weeks not yet planned show as such, and the totals are 'so far'."""
+    _save_extra_week(db, "2026-06-07")
+
+    body = client.get("/d/1/month/2026-06").get_data(as_text=True)
+
+    assert i18n._CATALOG["month.so_far"]["en"] in body
+    assert i18n._CATALOG["month.not_planned"]["en"] in body
+
+
+def test_month_page_default_is_newest_weeks_month(client: FlaskClient, db: str) -> None:
+    """With no month given, the month the newest stored week mostly falls in."""
+    _save_extra_week(db, "2026-06-07")
+    _save_extra_week(db, "2026-06-14")
+
+    body = client.get("/d/1/month").get_data(as_text=True)
+
+    assert "June 2026" in body
+
+
+def test_month_page_empty_month(client: FlaskClient) -> None:
+    body = client.get("/d/1/month/2027-03").get_data(as_text=True)
+    assert i18n._CATALOG["month.empty"]["en"].format(month="March 2027") in body
+
+
+@pytest.mark.parametrize("month", ["2026-13", "abc", "0001-01", "9999-12", "2026-6"])
+def test_month_page_rejects_bad_month(client: FlaskClient, month: str) -> None:
+    assert client.get(f"/d/1/month/{month}").status_code == 404
+
+
+def test_month_page_is_owner_scoped(client: FlaskClient) -> None:
+    _other, dept_id = someone_elses_ward(client)
+    assert client.get(f"/d/{dept_id}/month").status_code == 404
+    assert client.get(f"/d/{dept_id}/month/2026-06").status_code == 404
+
+
+def test_month_link_shown_only_when_on(client: FlaskClient) -> None:
+    """The register links to the month only for a facility that turned it on."""
+    assert "/d/1/month" not in client.get("/d/1/sheet").get_data(as_text=True)
+
+    client.post("/d/1/settings/monthly-view", data={"enabled": "1"})
+
+    assert "/d/1/month" in client.get("/d/1/sheet").get_data(as_text=True)
+
+
+def test_turn_on_with_next_month_lands_on_month_page(client: FlaskClient) -> None:
+    resp = client.post(
+        "/d/1/settings/monthly-view", data={"enabled": "1", "next": "month"}
+    )
+    assert resp.headers["Location"].endswith("/d/1/month")
+
+    resp = client.post(
+        "/d/1/settings/monthly-view", data={"enabled": "1", "next": "elsewhere"}
+    )
+    assert resp.headers["Location"].endswith("/d/1/settings")
+
+
+def test_month_page_totals_worked_hours(client: FlaskClient, db: str) -> None:
+    """A worked Sunday full counts 11; a Sunday on leave claims nothing."""
+    _save_rn1_week(db, "2026-06-07", [ShiftState.FULL] + [ShiftState.REST] * 6)
+    _save_rn1_week(db, "2026-06-14", [ShiftState.LEAVE] + [ShiftState.REST] * 6)
+
+    body = client.get("/d/1/month/2026-06").get_data(as_text=True)
+
+    row = re.search(r'<tr data-nurse="RN1">(.*?)</tr>', body, re.S)
+    assert row is not None
+    premium = re.search(r'data-total="premium"[^>]*>\s*(\d+)', row.group(1))
+    assert premium is not None and premium.group(1) == "11"

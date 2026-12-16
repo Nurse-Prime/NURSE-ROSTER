@@ -9,6 +9,9 @@
 
   <h1>{{ t('saved_weeks.heading') }}</h1>
   <p class="muted">{{ unit_name(facility) }}</p>
+  {% if facility.parent.monthly_view and weeks %}
+    <p><a href="{{ url_for('pages.month', **facility.url_kwargs) }}">{{ icon('calendar', 18) }} {{ t('month.link') }}</a></p>
+  {% endif %}
 
   {% if select_mode and weeks %}
     {# Selection is server-rendered state (?select=1 / &all=1), not JavaScript,

@@ -853,6 +853,49 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- short-staffed mode (decision 027): a standing settings-page
     # declaration, never a default and never a per-week button.
+    "month.label": {"en": "Month", "af": "Maand"},  # review
+    "month.link": {"en": "Month", "af": "Maand"},  # review
+    "month.nav": {"en": "Other months", "af": "Ander maande"},  # review
+    "month.empty": {
+        "en": "No weeks planned in {month} yet.",
+        "af": "Nog geen weke in {month} beplan nie.",  # review
+    },
+    "month.to_register": {
+        "en": "Go to the register",
+        "af": "Gaan na die register",  # review
+    },
+    "month.totals": {"en": "Month totals", "af": "Maandtotale"},  # review
+    "month.so_far": {"en": "so far", "af": "tot dusver"},  # review
+    "month.legend": {
+        "en": "What the codes mean",
+        "af": "Wat die kodes beteken",
+    },  # review
+    "month.weekend_off": {
+        "en": "Weekend off (Fri to Mon)",
+        "af": "Naweek af (Vry tot Ma)",  # review
+    },
+    "month.week_of": {"en": "Week of {day}", "af": "Week van {day}"},  # review
+    "month.not_planned": {
+        "en": "not planned yet",
+        "af": "nog nie beplan nie",
+    },  # review
+    "month.col.hours": {"en": "Hrs", "af": "Ure"},  # review
+    "month.col.premium": {"en": "Sun/PH", "af": "Son/VD"},  # review
+    "month.col.weekends": {"en": "W/E off", "af": "Nw af"},  # review
+    "month.totals_note": {
+        "en": (
+            "Totals count only the 1st to the last day of the month. Sun/PH "
+            "is hours worked on Sundays and public holidays."
+        ),
+        "af": (  # review
+            "Totale tel slegs die 1ste tot die laaste dag van die maand. "
+            "Son/VD is ure gewerk op Sondae en openbare vakansiedae."
+        ),
+    },
+    "month.print": {
+        "en": "Print or save as PDF",
+        "af": "Druk of stoor as PDF",  # review
+    },
     "monthly_view.title": {
         "en": "Monthly view",
         "af": "Maandaansig",

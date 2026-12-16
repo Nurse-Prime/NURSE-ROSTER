@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% from "_unit_header.html" import unit_name %}
+{% block title %}{{ title }} &mdash; {{ facility.full_name }}{% endblock %}
+{% block head_extra %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='sheet.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='month.css') }}" />
+{% endblock %}
+{% block main_class %}main-wide{% endblock %}
+{% block content %}
+  {# The calendar month as one roster (decision 043). A view of stored weeks:
+     every week is still planned and changed on the register. #}
+  <a class="back-link no-print" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">
+    {{ icon('chevron-right', 18) }} {{ t('action.back') }}
+  </a>
+
+  <header class="month-head">
+    <h1>{{ title }}</h1>
+    <p class="muted">{{ unit_name(facility) }}</p>
+    <dl class="form-fields print-only">
+      <div><dt>{{ t('sheet.institution') }}</dt><dd>{{ facility.parent.name }}</dd></div>
+      <div><dt>{{ t('sheet.branch') }}</dt><dd>{{ facility.name }}</dd></div>
+      <div><dt>{{ t('month.label') }}</dt><dd>{{ title }}</dd></div>
+    </dl>
+    <nav class="week-switch no-print" aria-label="{{ t('month.nav') }}">
+      <a class="week-step" href="{{ url_for('pages.month', month=prev_month.strftime('%Y-%m'), **facility.url_kwargs) }}">
+        {{ icon('chevron-left', 18) }} {{ prev_month.strftime('%B') }}
+      </a>
+      <a class="week-step week-step-next" href="{{ url_for('pages.month', month=next_month.strftime('%Y-%m'), **facility.url_kwargs) }}">
+        {{ next_month.strftime('%B') }} {{ icon('chevron-right', 18) }}
+      </a>
+    </nav>
+  </header>
+
+  {% if not view.rows %}
+    <section class="card month-empty">
+      <p>{{ t('month.empty').format(month=title) }}</p>
+      <a class="btn" href="{{ url_for('pages.sheet', **facility.url_kwargs) }}">{{ t('month.to_register') }}</a>
+    </section>
+  {% else %}
+    {% set totals_label = t('month.totals') ~ ((' — ' ~ t('month.so_far')) if not view.complete else '') %}
+
+    <ul class="legend month-legend" aria-label="{{ t('month.legend') }}">
+      {% for cell in legend %}
+        <li><span class="swatch cell-{{ cell.css_class }}" aria-hidden="true"></span><b translate="no">{{ t(cell.label_key) }}</b> {{ t(cell.title_key) }}</li>
+      {% endfor %}
+      <li><span class="swatch swatch-weekend" aria-hidden="true"></span>{{ t('month.weekend_off') }}</li>
+    </ul>
+
+    {# Only the strip scrolls sideways, never the page; the names stay put. #}
+    <div class="month-scroll" role="region" tabindex="0" aria-label="{{ title }}">
+      <table class="month-grid">
+        <thead>
+          <tr>
+            <th scope="col" class="month-name" rowspan="2">{{ t('field.name') }}</th>
+            {% for start in view.week_starts %}
+              {% set planned = view.days[loop.index0 * 7].planned %}
+              <th scope="colgroup" colspan="7" class="week-band{{ ' is-unplanned' if not planned }}">
+                {% if planned %}
+                  <a href="{{ url_for('pages.sheet', week=start.isoformat(), **facility.url_kwargs) }}">{{ t('month.week_of').format(day=start.strftime('%d %b')) }}</a>
+                {% else %}
+                  {{ start.strftime('%d %b') }} · {{ t('month.not_planned') }}
+                {% endif %}
+              </th>
+            {% endfor %}
+            <th scope="colgroup" colspan="3" class="totals-col">{{ totals_label }}</th>
+          </tr>
+          <tr>
+            {% for d in view.days %}
+              {% set iso = d.day.isoformat() %}
+              <th scope="col" class="day-head{{ ' is-out' if not d.in_month }}{{ ' is-premium' if d.premium }}{{ ' is-seam' if loop.index0 % 7 == 0 }}">
+                <span class="dn">{{ day_names[loop.index0 % 7] }}</span>
+                <span class="dd">{{ d.day.day }}</span>
+                {% if iso in holiday_isos %}<span class="ph-tag" title="{{ t('holiday.tag_title') }}">{{ t('holiday.tag') }}</span>{% endif %}
+              </th>
+            {% endfor %}
+            <th scope="col" class="totals-col">{{ t('month.col.hours') }}</th>
+            <th scope="col" class="totals-col">{{ t('month.col.premium') }}</th>
+            <th scope="col" class="totals-col">{{ t('month.col.weekends') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% set ns = namespace(rank=none) %}
+          {% for row in view.rows %}
+            {% set rank = rank_of.get(row.name, '') %}
+            {% if rank != ns.rank %}
+              {% set ns.rank = rank %}
+              <tr class="month-rank"><th scope="rowgroup" colspan="{{ view.days|length + 4 }}"><span>{{ rank }}</span></th></tr>
+            {% endif %}
+            <tr data-nurse="{{ row.name }}">
+              <th scope="row" class="month-name" translate="no">{{ row.name }}</th>
+              {% for cell in cells[row.name] %}
+                {% set d = view.days[loop.index0] %}
+                {% set cls = ('is-out ' if not d.in_month else '') ~ ('is-seam ' if loop.index0 % 7 == 0 else '') ~ ('is-weekend-off' if row.weekend_off[loop.index0] else '') %}
+                {% if cell %}
+                  <td class="cell cell-{{ cell.css_class }} {{ cls }}" title="{{ t(cell.title_key) }}">
+                    <span class="lab" aria-hidden="true" translate="no">{{ t(cell.label_key) }}</span>
+                    <span class="sr-only">{{ t(cell.title_key) }}</span>
+                  </td>
+                {% else %}
+                  <td class="is-blank {{ cls }}"></td>
+                {% endif %}
+              {% endfor %}
+              {% if row.totals.office %}
+                <td class="totals-col" data-total="hours" colspan="3">{{ t('hours.office') }}</td>
+              {% else %}
+                <td class="totals-col" data-total="hours">{{ row.totals.hours }}</td>
+                <td class="totals-col" data-total="premium">{{ row.totals.premium_hours }}</td>
+                <td class="totals-col" data-total="weekends">{{ row.totals.weekends_off }}</td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    {# On a phone the totals sit here, readable without scrolling sideways. #}
+    <section class="month-totals" aria-labelledby="month-totals-title">
+      <h2 id="month-totals-title">{{ totals_label }}</h2>
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">{{ t('field.name') }}</th>
+            <th scope="col">{{ t('month.col.hours') }}</th>
+            <th scope="col">{{ t('month.col.premium') }}</th>
+            <th scope="col">{{ t('month.col.weekends') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in view.rows %}
+            <tr>
+              <th scope="row" translate="no">{{ row.name }}</th>
+              {% if row.totals.office %}
+                <td colspan="3">{{ t('hours.office') }}</td>
+              {% else %}
+                <td>{{ row.totals.hours }}</td>
+                <td>{{ row.totals.premium_hours }}</td>
+                <td>{{ row.totals.weekends_off }}</td>
+              {% endif %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p class="muted">{{ t('month.totals_note') }}</p>
+    </section>
+
+    {% set flagged = warnings|selectattr(1)|list %}
+    {% if flagged %}
+      <section class="warnings">
+        <h2>{{ t('warnings.heading') }}</h2>
+        {% for start, items in flagged %}
+          <h3>{{ t('month.week_of').format(day=start.strftime('%d %b')) }}</h3>
+          <ul class="warnings-list">{% for w in items %}<li>{{ w }}</li>{% endfor %}</ul>
+        {% endfor %}
+      </section>
+    {% endif %}
+
+    <p class="no-print">
+      <button type="button" class="btn btn-primary" onclick="window.print()">{{ t('month.print') }}</button>
+    </p>
+  {% endif %}
+{% endblock %}

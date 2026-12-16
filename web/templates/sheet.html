@@ -46,6 +46,11 @@
         {% endif %}
       </nav>
     {% endif %}
+    {% if facility.parent.monthly_view %}
+      <p class="no-print month-link">
+        <a class="week-step" href="{{ url_for('pages.month', **facility.url_kwargs) }}">{{ icon('calendar', 18) }} {{ t('month.link') }}</a>
+      </p>
+    {% endif %}
   </header>
 
   {% if state == 'empty' %}
