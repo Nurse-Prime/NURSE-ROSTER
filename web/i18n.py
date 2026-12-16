@@ -853,6 +853,42 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- short-staffed mode (decision 027): a standing settings-page
     # declaration, never a default and never a per-week button.
+    "monthly_view.title": {
+        "en": "Monthly view",
+        "af": "Maandaansig",
+    },  # review
+    "monthly_view.explain": {
+        "en": (
+            "See the whole month as one roster — each nurse's hours, Sunday "
+            "and holiday duty, and weekends off, added up for the month. "
+            "Weeks are still planned one at a time."
+        ),
+        "af": (  # review
+            "Sien die hele maand as een rooster — elke verpleegkundige se "
+            "ure, Sondag- en vakansiedagdiens, en naweke af, opgetel vir die "
+            "maand. Weke word steeds een op 'n slag beplan."
+        ),
+    },
+    "monthly_view.state_on": {
+        "en": "Monthly view is on for this facility.",
+        "af": "Maandaansig is aan vir hierdie fasiliteit.",  # review
+    },
+    "monthly_view.turn_on": {
+        "en": "Turn on monthly view",
+        "af": "Skakel maandaansig aan",  # review
+    },
+    "monthly_view.turn_off": {
+        "en": "Turn off monthly view",
+        "af": "Skakel maandaansig af",  # review
+    },
+    "flash.monthly_view_on": {
+        "en": "Monthly view is on.",
+        "af": "Maandaansig is aan.",  # review
+    },
+    "flash.monthly_view_off": {
+        "en": "Monthly view is off.",
+        "af": "Maandaansig is af.",  # review
+    },
     "short_staffed.title": {
         "en": "Short-staffed mode",
         "af": "Onderbeman-modus",

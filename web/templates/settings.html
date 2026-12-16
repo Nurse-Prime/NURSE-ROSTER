@@ -43,6 +43,25 @@
     </form>
   </section>
 
+  {# Monthly view (decision 043): a standing facility setting, off by default.
+     It changes only what is shown; every week is still planned on its own. #}
+  <section class="card">
+    <h2>{{ t('monthly_view.title') }}</h2>
+    <p class="muted">{{ t('monthly_view.explain') }}</p>
+    <form method="post"
+          action="{{ url_for('pages.settings_monthly_view', **facility.url_kwargs) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+      {% if monthly_view %}
+        <input type="hidden" name="enabled" value="0">
+        <p>{{ t('monthly_view.state_on') }}</p>
+        <button class="btn" type="submit">{{ t('monthly_view.turn_off') }}</button>
+      {% else %}
+        <input type="hidden" name="enabled" value="1">
+        <button class="btn" type="submit">{{ t('monthly_view.turn_on') }}</button>
+      {% endif %}
+    </form>
+  </section>
+
   {# Unit-scoped danger zone. Account-wide actions (export / delete account) now
      live on the Account page, not here — this page holds only this unit's settings
      plus the one destructive action that belongs to it. A ward of a departmental

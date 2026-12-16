@@ -1836,6 +1836,7 @@ def settings(department_id: int) -> str:
         summary=summary,
         short_staffed=fac.parent.short_staffed,
         needs_mode=needs_mode,
+        monthly_view=fac.parent.monthly_view,
     )
 
 
@@ -1857,6 +1858,30 @@ def settings_short_staffed(department_id: int) -> ResponseReturnValue:
     flash(
         i18n.translate(
             "flash.short_staffed_on" if enabled else "flash.short_staffed_off",
+            g.lang,
+        ),
+        "success",
+    )
+    return redirect(_unit_url("pages.settings", fac))
+
+
+@bp.route("/d/<int:department_id>/settings/monthly-view", methods=["POST"])
+def settings_monthly_view(department_id: int) -> ResponseReturnValue:
+    """Turn the facility's standing monthly view on or off (decision 043).
+
+    The resolver's owner scoping is the authorization.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(department_id)
+    enabled = request.form.get("enabled") == "1"
+    store.set_monthly_view(conn, fac.parent.id, enabled)
+    _audit(
+        "facility.monthly_view_on" if enabled else "facility.monthly_view_off",
+        fac.parent.id,
+    )
+    flash(
+        i18n.translate(
+            "flash.monthly_view_on" if enabled else "flash.monthly_view_off",
             g.lang,
         ),
         "success",

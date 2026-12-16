@@ -2923,3 +2923,43 @@ def test_holiday_toggle_requires_a_csrf_token(db: str) -> None:
     app.config["LOGIN_DISABLED"] = True  # wall off; CSRF stays ON
     resp = app.test_client().post("/d/1/sheet/holiday", data={"day": "2026-12-31"})
     assert resp.status_code == 403
+
+
+# --- monthly view setting (decision 043) -----------------------------------
+
+
+def test_settings_shows_monthly_view_card(client: FlaskClient) -> None:
+    """Off by default: the card explains it and offers to turn it on."""
+    body = client.get("/d/1/settings").get_data(as_text=True)
+    assert i18n._CATALOG["monthly_view.title"]["en"] in body
+    assert "/d/1/settings/monthly-view" in body
+    assert i18n._CATALOG["monthly_view.turn_on"]["en"] in body
+
+
+def test_monthly_view_toggle_on_and_off(client: FlaskClient) -> None:
+    """The POST flips the standing setting and says so."""
+    resp = client.post("/d/1/settings/monthly-view", data={"enabled": "1"})
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/d/1/settings")
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
+    assert store.load_facility_by_name(conn, OWNER, "Aranos").monthly_view is True
+
+    page = client.get("/d/1/settings").get_data(as_text=True)
+    assert i18n._CATALOG["monthly_view.state_on"]["en"] in page
+    assert i18n._CATALOG["flash.monthly_view_on"]["en"] in page
+
+    client.post("/d/1/settings/monthly-view", data={"enabled": "0"})
+    assert store.load_facility_by_name(conn, OWNER, "Aranos").monthly_view is False
+    conn.close()
+
+
+def test_monthly_view_toggle_is_owner_scoped(client: FlaskClient) -> None:
+    """Another account's ward 404s and stays untouched."""
+    other, dept_id = someone_elses_ward(client)
+
+    resp = client.post(f"/d/{dept_id}/settings/monthly-view", data={"enabled": "1"})
+
+    assert resp.status_code == 404
+    conn = store.connect(client.application.config["DATABASE_URL"], owner=other)
+    assert store.load_facility_by_name(conn, other, "Theirs").monthly_view is False
+    conn.close()
