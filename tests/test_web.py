@@ -1195,15 +1195,11 @@ def test_ward_settings_offers_department_delete_and_landing_offers_facility_dele
     assert 'href="/f/1/delete"' in combined  # unchanged for combined
 
 
-def test_settings_legal_note_says_fixed_by_law(client: FlaskClient) -> None:
-    """The legal-limits note names the law, not "most hours" (critique P3).
-
-    "most hours and most days in a row" read as odd English and hid the *why*;
-    the note now says the maximums are fixed by law — matching the Afrikaans,
-    which already said "maksimum".
-    """
+def test_settings_legal_limits_say_set_by_law(client: FlaskClient) -> None:
+    """The legal limits name the law, not "most hours" (critique P3): the
+    facts list says hours and days in a row are set by law."""
     body = client.get("/d/1/settings").get_data(as_text=True)
-    assert "fixed by law" in body
+    assert "<dd>Set by law</dd>" in body
     assert "most hours" not in body
 
 
@@ -1856,7 +1852,7 @@ def test_settings_get_shows_the_team_fact(dsn: str) -> None:
         .get(f"{unit_path(dsn, 'Fresh')}/settings")
         .get_data(as_text=True)
     )
-    assert "staffs about" in body  # settings.team_fact copy
+    assert "<dt>Staff per shift</dt>" in body  # the team facts list
 
 
 def test_settings_post_is_not_allowed(dsn: str) -> None:
@@ -1883,7 +1879,9 @@ def test_settings_toggle_flips_short_staffed(client: FlaskClient) -> None:
     )
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert i18n._CATALOG["short_staffed.state_on"]["en"] in body
+    assert 'aria-checked="true" aria-labelledby="short-staffed-label"' in " ".join(
+        body.split()
+    )
     assert i18n._CATALOG["flash.short_staffed_on"]["en"] in body
 
     conn = store.connect(client.application.config["DATABASE_URL"], owner=OWNER)
@@ -2934,11 +2932,13 @@ def test_holiday_toggle_requires_a_csrf_token(db: str) -> None:
 
 
 def test_settings_shows_monthly_view_card(client: FlaskClient) -> None:
-    """Off by default: the card explains it and offers to turn it on."""
+    """Off by default: the row explains it and its switch posts to turn it on."""
     body = client.get("/d/1/settings").get_data(as_text=True)
     assert i18n._CATALOG["monthly_view.title"]["en"] in body
     assert "/d/1/settings/monthly-view" in body
-    assert i18n._CATALOG["monthly_view.turn_on"]["en"] in body
+    flat = " ".join(body.split())
+    assert 'aria-checked="false" aria-labelledby="monthly-view-label"' in flat
+    assert 'name="enabled" value="1"' in flat
 
 
 def test_monthly_view_toggle_on_and_off(client: FlaskClient) -> None:
@@ -2950,7 +2950,9 @@ def test_monthly_view_toggle_on_and_off(client: FlaskClient) -> None:
     assert store.load_facility_by_name(conn, OWNER, "Aranos").monthly_view is True
 
     page = client.get("/d/1/settings").get_data(as_text=True)
-    assert i18n._CATALOG["monthly_view.state_on"]["en"] in page
+    assert 'aria-checked="true" aria-labelledby="monthly-view-label"' in " ".join(
+        page.split()
+    )
     assert i18n._CATALOG["flash.monthly_view_on"]["en"] in page
 
     client.post("/d/1/settings/monthly-view", data={"enabled": "0"})
