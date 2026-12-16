@@ -211,3 +211,47 @@ def test_month_hours_match_the_weekly_sheet() -> None:
     for name in ("A", "B"):
         weekly = sum(s.paid_hours for g in grids for s in g[name])
         assert _row(view, name).totals.hours == weekly
+
+
+def test_block_crossing_the_months_end_is_shaded_not_counted() -> None:
+    """July 2027 ends Sat 31: Fri 30 + Sat 31 shaded, counted in August."""
+    weeks = [
+        _week(D(2027, 7, 25), {"A": [S.AM] * 5 + [S.REST, S.REST]}),
+        _week(D(2027, 8, 1), {"A": [S.REST, S.REST] + [S.AM] * 5}),
+    ]
+
+    view = build_month_view(D(2027, 7, 1), weeks, frozenset(), ["A"])
+
+    row = _row(view, "A")
+    assert row.weekend_off[_day_index(view, D(2027, 7, 30))] is True
+    assert row.weekend_off[_day_index(view, D(2027, 7, 31))] is True
+    assert row.totals.weekends_off == 0
+    assert all(d.day <= D(2027, 7, 31) for d in view.days)  # August not shown
+
+
+def _week_ids(
+    start: datetime.date, grid: dict[str, list[S]], ids: dict[str, int]
+) -> store.StoredRoster:
+    return store.StoredRoster(
+        week_start=start, grid=grid, weekly_hours={}, ending_streak={}, nurse_ids=ids
+    )
+
+
+def test_a_leaver_and_a_namesake_are_two_rows() -> None:
+    """Names are unique only among active nurses: a leaver and a new hire
+    called the same must not share a row, totals, or a weekend off."""
+    weeks = [
+        _week_ids(D(2026, 2, 1), {"Anna": [S.AM] * 5 + [S.REST] * 2}, {"Anna": 1}),
+        _week_ids(D(2026, 2, 8), {"Anna": [S.REST] * 2 + [S.FULL] * 5}, {"Anna": 2}),
+    ]
+
+    view = build_month_view(
+        D(2026, 2, 1), weeks, frozenset(), ["Anna"], current_ids={"Anna": 2}
+    )
+
+    assert [r.name for r in view.rows] == ["Anna", "Anna"]
+    current, leaver = view.rows
+    assert current.key == ("Anna", 2) and leaver.key == ("Anna", 1)
+    assert current.totals.hours == 55 and leaver.totals.hours == 30
+    assert current.totals.weekends_off == 0 and leaver.totals.weekends_off == 0
+    assert not any(current.weekend_off) and not any(leaver.weekend_off)

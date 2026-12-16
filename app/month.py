@@ -8,7 +8,7 @@ count only the 1st to the last day, because nurses claim by calendar month.
 
 import datetime
 import re
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from app import store
@@ -20,6 +20,8 @@ _WEEK = datetime.timedelta(days=7)
 _DAY = datetime.timedelta(days=1)
 _MONTH_PATTERN = re.compile(r"(\d{4})-(\d{2})")
 _YEARS = range(2000, 2101)
+
+RowKey = tuple[str, int | None]
 
 
 @dataclass(frozen=True)
@@ -47,6 +49,7 @@ class MonthRow:
     """One nurse across the strip; None where she is absent or the week unplanned."""
 
     name: str
+    key: RowKey  # (name, row id): a row is one nurse row, not one name
     states: list[ShiftState | None]
     kinds: list[LeaveType | None]
     weekend_off: list[bool]
@@ -92,13 +95,16 @@ def build_month_view(
     weeks: Sequence[store.StoredRoster],
     holidays: frozenset[datetime.date],
     names: Sequence[str],
+    current_ids: Mapping[str, int] | None = None,
 ) -> MonthView:
     """Join the stored weeks touching ``month`` into one strip with totals.
 
-    ``weeks`` may include the week before the strip: it is never shown, but a
-    weekend off ending on the strip's first Sunday+Monday needs its Fri+Sat.
-    ``names`` gives the row order; anyone else in the weeks follows, in the
-    order first seen.
+    ``weeks`` may include the week before and the week after the strip: never
+    shown, but a weekend off crossing either edge needs them to be seen.
+    ``names`` gives the row order (``current_ids`` their row ids); anyone
+    else in the weeks follows, in the order first seen. A row is one nurse
+    *row*, not one name: names are unique only among active nurses, so a
+    leaver and a new hire of the same name stay two rows (decision 020).
     """
     first = month.replace(day=1)
     last = _last_day(first)
@@ -115,8 +121,8 @@ def build_month_view(
         for i in range(7)
     ]
     shown = [by_start[s] for s in starts if s in by_start]
-    order = _row_names(names, shown)
-    rows = [_row(name, days, starts, by_start) for name in order]
+    keys = _row_keys(names, current_ids, shown)
+    rows = [_row(key, days, starts, by_start) for key in keys]
     return MonthView(
         month=first,
         days=days,
@@ -138,17 +144,36 @@ def _is_premium(
     return index in premium_days(week_holidays)
 
 
-def _row_names(names: Sequence[str], shown: Sequence[store.StoredRoster]) -> list[str]:
-    in_weeks = [name for week in shown for name in week.grid]
-    order = [name for name in names if name in in_weeks]
-    for name in in_weeks:
-        if name not in order:
-            order.append(name)
-    return order
+def _row_keys(
+    names: Sequence[str],
+    current_ids: Mapping[str, int] | None,
+    shown: Sequence[store.StoredRoster],
+) -> list[RowKey]:
+    seen: list[RowKey] = []
+    for week in shown:
+        for name in week.grid:
+            key = (name, week.nurse_ids.get(name))
+            if key not in seen:
+                seen.append(key)
+    order: list[RowKey] = []
+    for name in names:
+        wanted = None if current_ids is None else current_ids.get(name)
+        order += [
+            k for k in seen if k[0] == name and (current_ids is None or k[1] == wanted)
+        ]
+    return order + [k for k in seen if k not in order]
+
+
+def _states(week: store.StoredRoster | None, key: RowKey) -> list[ShiftState] | None:
+    """This row's week, only if the week holds this very nurse row."""
+    name, nurse_id = key
+    if week is None or week.nurse_ids.get(name) != nurse_id:
+        return None
+    return week.grid.get(name)
 
 
 def _row(
-    name: str,
+    key: RowKey,
     days: list[MonthDay],
     starts: list[datetime.date],
     by_start: dict[datetime.date, store.StoredRoster],
@@ -157,12 +182,12 @@ def _row(
     kinds: list[LeaveType | None] = []
     for start in starts:
         week = by_start.get(start)
-        grid = week.grid.get(name) if week else None
-        week_kinds = week.leave_kinds.get(name, {}) if week else {}
+        grid = _states(week, key)
+        week_kinds = week.leave_kinds.get(key[0], {}) if week and grid else {}
         for i in range(7):
             states.append(grid[i] if grid else None)
             kinds.append(week_kinds.get(i) if grid else None)
-    weekend_off, blocks = _weekend_offs(name, days, starts, by_start)
+    weekend_off, blocks = _weekend_offs(key, days, starts, by_start)
     counted = [(day, state) for day, state in zip(days, states) if day.in_month]
     worked = [state for _, state in counted if state is not None]
     totals = MonthTotals(
@@ -174,32 +199,33 @@ def _row(
         office=ShiftState.FOUR_SEVEN in worked
         and not any(state.paid_hours for state in worked),
     )
-    return MonthRow(name, states, kinds, weekend_off, totals)
+    return MonthRow(key[0], key, states, kinds, weekend_off, totals)
 
 
 def _weekend_offs(
-    name: str,
+    key: RowKey,
     days: list[MonthDay],
     starts: list[datetime.date],
     by_start: dict[datetime.date, store.StoredRoster],
 ) -> tuple[list[bool], int]:
     """Which strip days sit in a completed block, and how many blocks count.
 
-    A block is counted in the month of its Sunday, so each is counted once.
+    Every seam is checked, including the one before the strip and the one
+    after it. A block is counted in the month of its Sunday, so each is
+    counted once.
     """
     marked = [False] * len(days)
     counted = 0
-    for w, start in enumerate(starts):
-        earlier, later = by_start.get(start - _WEEK), by_start.get(start)
-        if earlier is None or later is None:
-            continue
-        before, after = earlier.grid.get(name), later.grid.get(name)
+    for w in range(len(starts) + 1):
+        start = starts[0] + w * _WEEK
+        before = _states(by_start.get(start - _WEEK), key)
+        after = _states(by_start.get(start), key)
         if before is None or after is None or not completes_weekend_off(before, after):
             continue
         sunday = w * 7
         for i in (sunday - 2, sunday - 1, sunday, sunday + 1):
-            if i >= 0:
+            if 0 <= i < len(days):
                 marked[i] = True
-        if days[sunday].in_month:
+        if sunday < len(days) and days[sunday].in_month:
             counted += 1
     return marked, counted

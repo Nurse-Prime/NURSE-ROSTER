@@ -82,14 +82,14 @@
         <tbody>
           {% set ns = namespace(rank=none) %}
           {% for row in view.rows %}
-            {% set rank = rank_of.get(row.name, '') %}
+            {% set rank = rank_of.get(row.key, '') %}
             {% if rank != ns.rank %}
               {% set ns.rank = rank %}
               <tr class="month-rank"><th scope="rowgroup" colspan="{{ view.days|length + 4 }}"><span>{{ rank }}</span></th></tr>
             {% endif %}
             <tr data-nurse="{{ row.name }}">
               <th scope="row" class="month-name" translate="no">{{ row.name }}</th>
-              {% for cell in cells[row.name] %}
+              {% for cell in cells[row.key] %}
                 {% set d = view.days[loop.index0] %}
                 {% set cls = ('is-out ' if not d.in_month else '') ~ ('is-seam ' if loop.index0 % 7 == 0 else '') ~ ('is-weekend-off' if row.weekend_off[loop.index0] else '') %}
                 {% if cell %}

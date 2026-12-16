@@ -3069,3 +3069,18 @@ def test_month_page_totals_worked_hours(client: FlaskClient, db: str) -> None:
     assert row is not None
     premium = re.search(r'data-total="premium"[^>]*>\s*(\d+)', row.group(1))
     assert premium is not None and premium.group(1) == "11"
+
+
+def test_month_page_shades_a_weekend_off_crossing_the_months_end(
+    client: FlaskClient, db: str
+) -> None:
+    """Feb 2026 ends Sat 28; with March's first week stored, Fri+Sat shade."""
+    rest_end = [ShiftState.AM] * 5 + [ShiftState.REST] * 2
+    rest_start = [ShiftState.REST] * 2 + [ShiftState.AM] * 5
+    _save_rn1_week(db, "2026-02-22", rest_end)
+    _save_rn1_week(db, "2026-03-01", rest_start)
+
+    body = client.get("/d/1/month/2026-02").get_data(as_text=True)
+
+    row = re.search(r'<tr data-nurse="RN1">(.*?)</tr>', body, re.S)
+    assert row is not None and row.group(1).count("is-weekend-off") == 2

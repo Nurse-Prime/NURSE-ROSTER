@@ -40,7 +40,13 @@ from flask.typing import ResponseReturnValue
 from app import service, store
 from app.holidays import effective_holidays, namibian_public_holidays
 from app.last_off import LastOff, is_current, seam_before
-from app.month import MonthView, build_month_view, month_week_starts, parse_month
+from app.month import (
+    MonthView,
+    RowKey,
+    build_month_view,
+    month_week_starts,
+    parse_month,
+)
 from engine import (
     STATUTORY_LIMITS,
     DayOffRequest,
@@ -1939,12 +1945,19 @@ def month(department_id: int, month: str | None = None) -> str:
     first = _month_or_404(month) if month else _default_month(conn, fac)
     starts = month_week_starts(first)
     week = datetime.timedelta(days=7)
-    weeks = store.load_rosters_between(conn, fac.id, starts[0] - week, starts[-1])
+    weeks = store.load_rosters_between(
+        conn, fac.id, starts[0] - week, starts[-1] + week
+    )
     marks = store.load_holiday_marks(conn, fac.parent.id)
     holidays = effective_holidays(starts[0] - week, starts[-1] + week, marks)
     bands = group_by_rank(fac.nurses)
+    current_ids = {m.name: m.id for m in fac.department.members if m.active}
     view = build_month_view(
-        first, weeks, holidays, [n.name for _, members in bands for n in members]
+        first,
+        weeks,
+        holidays,
+        [n.name for _, members in bands for n in members],
+        current_ids,
     )
     shown = [w for w in weeks if w.week_start in starts]
     return render_template(
@@ -1952,7 +1965,11 @@ def month(department_id: int, month: str | None = None) -> str:
         facility=fac,
         view=view,
         title=first.strftime("%B %Y"),
-        rank_of={n.name: rank for rank, members in bands for n in members},
+        rank_of={
+            (n.name, current_ids.get(n.name)): rank
+            for rank, members in bands
+            for n in members
+        },
         cells=_month_cells(view),
         holiday_isos={d.isoformat() for d in holidays},
         day_names=i18n.day_names(g.lang),
@@ -1991,10 +2008,10 @@ def _default_month(conn: store.Connection, fac: ResolvedUnit) -> datetime.date:
     return (weeks[0] + datetime.timedelta(days=3)).replace(day=1)
 
 
-def _month_cells(view: MonthView) -> dict[str, list[CellStyle | None]]:
+def _month_cells(view: MonthView) -> dict[RowKey, list[CellStyle | None]]:
     """Each row's cells as the register styles them (decision 030)."""
     return {
-        row.name: [
+        row.key: [
             None if state is None else cell_style(state, kind)
             for state, kind in zip(row.states, row.kinds)
         ]
