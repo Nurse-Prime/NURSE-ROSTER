@@ -414,6 +414,36 @@ _CATALOG: dict[str, dict[str, str]] = {
             "Hoe Sondag-, openbare-vakansiedag- en naweekdiens onlangs " "versprei is."
         ),
     },
+    "holiday.tag": {"en": "PH", "af": "OV"},  # review
+    "holiday.tag_title": {"en": "Public holiday", "af": "Openbare vakansiedag"},
+    "holiday.panel_title": {
+        "en": "Public holidays this week",
+        "af": "Openbare vakansiedae hierdie week",  # review
+    },
+    "holiday.hint": {
+        "en": (
+            "Paid double, like Sunday, and shared out fairly across the team. "
+            "Tap a day to mark it a public holiday, or tap again to undo."
+        ),
+        "af": (  # review
+            "Dubbel betaal, soos Sondag, en regverdig oor die span versprei. "
+            "Tik op 'n dag om dit as 'n openbare vakansiedag te merk, of tik "
+            "weer om dit te herstel."
+        ),
+    },
+    "holiday.hint_planned": {
+        "en": "This week's shifts stay as they are; the change counts from now on.",
+        "af": (  # review
+            "Hierdie week se skofte bly soos hulle is; die verandering tel van "
+            "nou af."
+        ),
+    },
+    "team.rotation.double_pay_line_one": {
+        "en": "Sunday and public-holiday hours (last 1 week): {hours}h",
+        "af": (  # review
+            "Sondag- en openbare-vakansiedag-ure (laaste 1 week): {hours}h"
+        ),
+    },
     "team.rotation.double_pay_line": {
         "en": "Sunday and public-holiday hours (last {weeks} weeks): {hours}h",
         "af": (  # review
@@ -1883,7 +1913,12 @@ def rotation_summary_text(
     this module owns the words (decision 010), the same split
     :func:`infeasible_reason` uses for the engine's ``InfeasibleResult``.
     """
-    double_pay_line = translate("team.rotation.double_pay_line", lang).format(
+    line_key = (
+        "team.rotation.double_pay_line_one"
+        if summary.double_pay_weeks == 1
+        else "team.rotation.double_pay_line"
+    )
+    double_pay_line = translate(line_key, lang).format(
         weeks=summary.double_pay_weeks, hours=summary.double_pay_hours
     )
     double_pay_note: str | None = None

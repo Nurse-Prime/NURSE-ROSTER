@@ -2858,3 +2858,59 @@ def test_generate_logs_a_solver_timeout(
     line = json.loads(logging_config.JsonFormatter().format(timeout))
     assert line["event"] == "solve_timeout"
     assert line["week"] == _SUNDAY
+
+
+# ---------------------------------------------------------------------------
+# Public holidays on the register (decision 042)
+# ---------------------------------------------------------------------------
+
+_NEW_YEAR_WEEK = "2026-12-27"  # New Year's Day is its Friday
+
+
+def test_register_tags_a_built_in_holiday(client: FlaskClient) -> None:
+    body = client.get(f"/d/1/sheet?week={_NEW_YEAR_WEEK}").get_data(as_text=True)
+    assert 'data-holiday="2027-01-01"' in body, body
+    assert 'data-holiday="2026-12-31"' not in body
+
+
+def test_register_offers_a_toggle_per_day(client: FlaskClient) -> None:
+    body = client.get(f"/d/1/sheet?week={_NEW_YEAR_WEEK}").get_data(as_text=True)
+    assert body.count('name="day"') == 7
+    assert 'value="2027-01-01" aria-pressed="true"' in body
+    assert 'value="2026-12-31" aria-pressed="false"' in body
+
+
+def test_marking_a_plain_day_makes_it_a_holiday(client: FlaskClient) -> None:
+    resp = client.post("/d/1/sheet/holiday", data={"day": "2026-12-31"})
+    assert resp.status_code == 302
+    assert f"week={_NEW_YEAR_WEEK}" in resp.headers["Location"]
+    body = client.get(resp.headers["Location"]).get_data(as_text=True)
+    assert 'data-holiday="2026-12-31"' in body
+
+
+def test_unmarking_a_built_in_holiday_removes_it(client: FlaskClient) -> None:
+    client.post("/d/1/sheet/holiday", data={"day": "2027-01-01"})
+    body = client.get(f"/d/1/sheet?week={_NEW_YEAR_WEEK}").get_data(as_text=True)
+    assert 'data-holiday="2027-01-01"' not in body
+
+
+def test_marking_twice_returns_a_day_to_the_calendar(client: FlaskClient) -> None:
+    client.post("/d/1/sheet/holiday", data={"day": "2026-12-31"})
+    client.post("/d/1/sheet/holiday", data={"day": "2026-12-31"})
+    body = client.get(f"/d/1/sheet?week={_NEW_YEAR_WEEK}").get_data(as_text=True)
+    assert 'data-holiday="2026-12-31"' not in body
+
+
+def test_holiday_toggle_refuses_a_bad_day_or_unit(client: FlaskClient) -> None:
+    assert client.post("/d/1/sheet/holiday", data={"day": "nope"}).status_code == 404
+    assert (
+        client.post("/d/999999/sheet/holiday", data={"day": "2026-12-31"}).status_code
+        == 404
+    )
+
+
+def test_holiday_toggle_requires_a_csrf_token(db: str) -> None:
+    app = create_app(db)
+    app.config["LOGIN_DISABLED"] = True  # wall off; CSRF stays ON
+    resp = app.test_client().post("/d/1/sheet/holiday", data={"day": "2026-12-31"})
+    assert resp.status_code == 403

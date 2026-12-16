@@ -161,6 +161,14 @@ def test_rotation_summary_text_on_track_shows_raw_counts_in_both_languages() -> 
     assert af.weekend_note is None
 
 
+def test_double_pay_line_says_one_week_in_the_singular() -> None:
+    summary = _rotation_summary(double_pay_weeks=1, double_pay_hours=6)
+    en = i18n.rotation_summary_text(summary, "en")
+    assert en.double_pay_line == "Sunday and public-holiday hours (last 1 week): 6h"
+    af = i18n.rotation_summary_text(summary, "af")
+    assert "1 week)" in af.double_pay_line
+
+
 def test_rotation_summary_text_behind_localises() -> None:
     summary = _rotation_summary(double_pay_behind_hours=22)
     en = i18n.rotation_summary_text(summary, "en")

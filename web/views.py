@@ -38,6 +38,7 @@ from flask import (
 from flask.typing import ResponseReturnValue
 
 from app import service, store
+from app.holidays import namibian_public_holidays
 from app.last_off import LastOff, is_current, seam_before
 from engine import (
     STATUTORY_LIMITS,
@@ -604,6 +605,28 @@ def sheet_carry_over(department_id: int) -> ResponseReturnValue:
     return redirect(_unit_url("pages.last_off", fac))
 
 
+@bp.route("/d/<int:department_id>/sheet/holiday", methods=["POST"])
+def sheet_holiday(department_id: int) -> ResponseReturnValue:
+    """Flip one day between holiday and ordinary day for the facility (decision 042).
+
+    A day the in-charge already marked goes back to the calendar; otherwise a
+    built-in holiday is unmarked and an ordinary day becomes a holiday. So
+    each tap flips what the page shows. Marks live on the facility, because
+    holidays are national; a planned week keeps its shifts.
+    """
+    fac = _resolve_department_or_404(department_id)
+    day = _parse_week_or_404(request.form.get("day", ""))
+    facility_id = fac.department.facility_id
+    conn = get_connection()
+    if day in store.load_holiday_marks(conn, facility_id):
+        store.clear_holiday_mark(conn, facility_id, day)
+    else:
+        built_in = day in namibian_public_holidays(day.year)
+        store.set_holiday_mark(conn, facility_id, day, not built_in)
+    week = day - datetime.timedelta(days=(day.weekday() + 1) % 7)
+    return redirect(_unit_url("pages.sheet", fac, week=week.isoformat()))
+
+
 @bp.route("/d/<int:department_id>/sheet/generate", methods=["POST"])
 def sheet_generate(department_id: int) -> ResponseReturnValue:
     """Fill the register in place, state 3 to 4 (decision 005).
@@ -863,6 +886,7 @@ def _sheet_context(
         "ranks": _RANKS,
         "bands": _sheet_bands(fac, rows),
         "days": _sheet_days(week),
+        "holiday_days": _holiday_isos(conn, fac, week),
         "week": week,
         "week_end": week + datetime.timedelta(days=6),
         "blank_lines": _BLANK_NAME_LINES,
@@ -1064,6 +1088,16 @@ def _stored_roster_or_none(
         return store.load_roster(conn, department_id, week)
     except KeyError:
         return None
+
+
+def _holiday_isos(
+    conn: store.Connection, fac: "ResolvedUnit", week: datetime.date
+) -> frozenset[str]:
+    """ISO dates of the week's public holidays, for the PH tags (decision 042)."""
+    return frozenset(
+        (week + datetime.timedelta(days=i)).isoformat()
+        for i in service.week_holidays(conn, fac.department, week)
+    )
 
 
 def _sheet_days(week: datetime.date) -> list[tuple[str, int, str]]:
