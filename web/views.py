@@ -885,7 +885,7 @@ def _sheet_context(
     asked: list[Nurse] = []
     if state == "team":
         rostered = store.names_ever_rostered(conn, fac.id)
-        never_rostered = [n for n in fac.nurses if n.name not in rostered]
+        never_rostered = _never_rostered(fac, rostered)
         asked = _asked_nurses(
             fac,
             store.load_last_off(conn, fac.id),
@@ -1835,6 +1835,25 @@ def department_new(facility_id: int) -> ResponseReturnValue:
     _audit("department.create", department_id)
     flash(i18n.translate("flash.department_created", g.lang), "success")
     return redirect(url_for("pages.facility", facility_id=facility_row.id))
+
+
+def _never_rostered(fac: ResolvedUnit, rostered: set[str]) -> list[Nurse]:
+    """The unit's nurses no stored week holds: the ones asked when last off
+    (decision 008), whose answers stay changeable."""
+    return [n for n in fac.nurses if n.name not in rostered]
+
+
+@bp.route("/d/<int:department_id>/menu")
+def menu(department_id: int) -> str:
+    """Everything that is not a daily destination, in one place (decision 044)."""
+    fac = _resolve_department_or_404(department_id)
+    rostered = store.names_ever_rostered(get_connection(), fac.id)
+    return render_template(
+        "menu.html",
+        facility=fac,
+        monthly_view=fac.parent.monthly_view,
+        change_answers=bool(_never_rostered(fac, rostered)),
+    )
 
 
 @bp.route("/d/<int:department_id>/settings")

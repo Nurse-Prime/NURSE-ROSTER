@@ -809,17 +809,19 @@ def test_the_old_week_url_redirects_to_the_sheet_on_that_week(
 
 
 def test_the_sheet_links_to_everything_around_it(client: FlaskClient, db: str) -> None:
-    """Team, saved weeks and settings are one tap from the register; the team
-    editor only once there is a team. Settings stays reachable on an empty
-    ward — that is where the facility is deleted from."""
+    """Team, saved weeks and the menu are one tap from the register, through the
+    bar (decision 044). The menu — and Settings in it — stays reachable on an
+    empty ward: that is where the facility is deleted from."""
     body = client.get("/d/1/sheet").get_data(as_text=True)
-    for path in ("/team", "/weeks", "/settings", "/team/edit"):
+    for path in ("/team", "/weeks", "/menu"):
         assert f'href="/d/1{path}"' in body, path
 
     _cold_facility(db)
     empty = client.get(f"{unit_path(db, 'Gobabis')}/sheet").get_data(as_text=True)
-    assert f'href="{unit_path(db, 'Gobabis')}/settings"' in empty
+    assert f'href="{unit_path(db, 'Gobabis')}/menu"' in empty
     assert f'href="{unit_path(db, 'Gobabis')}/team/edit"' not in empty
+    menu = client.get(f"{unit_path(db, 'Gobabis')}/menu").get_data(as_text=True)
+    assert f'href="{unit_path(db, 'Gobabis')}/settings"' in menu
 
 
 def test_the_sheet_says_it_builds_the_day_roster(client: FlaskClient) -> None:

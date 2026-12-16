@@ -1,0 +1,21 @@
+{#- The layout of every page of a roster unit (decision 044). A page sets
+    nav_section to the bar item it belongs to (register, team, weeks, menu),
+    and overrides up_href/up_label when "up" is not the unit's own parent. -#}
+{% extends "base.html" %}
+{% from "_unit_nav.html" import unit_header, unit_nav with context %}
+{% from "_unit_header.html" import unit_name %}
+{% block body_class %}has-unit-nav{% endblock %}
+{% block up_href -%}
+  {%- if facility.is_departmental -%}
+    {{ url_for('pages.facility', facility_id=facility.parent.id) }}
+  {%- else -%}
+    {{ url_for('pages.home') }}
+  {%- endif -%}
+{%- endblock %}
+{% block up_label -%}
+  {%- if facility.is_departmental -%}{{ facility.parent.name }}{%- else -%}{{ t('nav.home') }}{%- endif -%}
+{%- endblock %}
+{% block topbar %}
+  {{ unit_header(self.up_href()|trim, self.up_label()|trim, unit_name(facility)) }}
+  {{ unit_nav(facility, self.nav_section()|trim) }}
+{% endblock %}

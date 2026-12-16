@@ -6,8 +6,14 @@ four-item bar with exactly one item lit.
 """
 
 import re
+from pathlib import Path
 
 from flask.testing import FlaskClient
+
+import web
+from tests.conftest import _run, facility_path, someone_elses_ward, unit_path
+
+_STATIC = Path(web.__file__).resolve().parent / "static"
 
 
 def _tag(body: str, cls: str) -> str:
@@ -15,6 +21,25 @@ def _tag(body: str, cls: str) -> str:
     match = re.search(rf'<[a-z]+\s[^>]*class="{cls}"[^>]*>', body)
     assert match, f"no element with class {cls!r}"
     return " ".join(match.group(0).split())
+
+
+def _lit(body: str) -> list[str]:
+    """The hrefs of the links marked as the current page."""
+    tags = re.findall(r"<a\s[^>]*>", body)
+    return [
+        re.search(r'href="([^"]+)"', tag).group(1)  # type: ignore[union-attr]
+        for tag in tags
+        if 'aria-current="page"' in tag
+    ]
+
+
+def _make_departmental(client: FlaskClient, facility: str, *wards: str) -> None:
+    """Create a departmental facility and add the named wards."""
+    client.post("/facility/new", data={"name": facility, "kind": "departmental"})
+    for ward in wards:
+        client.post(
+            f"{facility_path(client, facility)}/departments/new", data={"name": ward}
+        )
 
 
 def test_home_says_home(client: FlaskClient) -> None:
@@ -29,3 +54,74 @@ def test_account_is_a_button(client: FlaskClient) -> None:
     """Account is a bordered button, not a grey underlined link."""
     body = client.get("/").get_data(as_text=True)
     assert 'href="/account"' in _tag(body, "btn-account")
+
+
+# --- the unit frame (Task 2) -------------------------------------------------
+
+
+def test_register_has_header_and_bar(client: FlaskClient) -> None:
+    """The register names its unit, goes up to Home, and lights Register."""
+    body = client.get("/d/1/sheet").get_data(as_text=True)
+    header = body.split('<header class="unit-header no-print"')[1].split("</header>")[0]
+    assert "Aranos" in header
+    assert 'href="/"' in _tag(body, "unit-up") and "Home" in header
+    assert 'class="unit-nav no-print"' in body
+    for href in ("/d/1/sheet", "/d/1/team", "/d/1/weeks", "/d/1/menu"):
+        assert f'href="{href}"' in body, href
+    assert _lit(body) == ["/d/1/sheet"]
+    assert "sheet-nav" not in body  # the old bottom link row is gone
+
+
+def test_menu_lists_settings_first(client: FlaskClient) -> None:
+    """Everything else lives in the Menu, Settings leading."""
+    resp = client.get("/d/1/menu")
+    body = resp.get_data(as_text=True)
+    assert resp.status_code == 200
+    assert _lit(body) == ["/d/1/menu"]
+    assert body.index('href="/d/1/settings"') < body.index('href="/account"')
+    assert 'action="/logout"' in body
+    assert "/language/af" in body and 'href="/privacy"' in body
+    # "All facilities" goes Home; its link is in the menu body, not just the header.
+    menu = body.split('class="menu-list"', 1)[1]
+    assert 'href="/"' in menu
+
+
+def test_menu_month_row_follows_the_setting(client: FlaskClient) -> None:
+    """Month is offered only when the monthly view is on (decision 043)."""
+    assert 'href="/d/1/month"' not in client.get("/d/1/menu").get_data(as_text=True)
+    client.post("/d/1/settings/monthly-view", data={"enabled": "1"})
+    assert 'href="/d/1/month"' in client.get("/d/1/menu").get_data(as_text=True)
+
+
+def test_menu_last_off_row_only_for_never_rostered(
+    client: FlaskClient, db: str
+) -> None:
+    """The last-off answers are offered while someone has never been rostered."""
+    assert "/d/1/last-off" not in client.get("/d/1/menu").get_data(as_text=True)
+    assert _run(db, "add-nurse", "Aranos", "New", "--rank", "EN") == 0
+    assert "/d/1/last-off" in client.get("/d/1/menu").get_data(as_text=True)
+
+
+def test_menu_is_owner_scoped(client: FlaskClient) -> None:
+    """Another account's unit has no menu for you."""
+    _other, department_id = someone_elses_ward(client)
+    assert client.get(f"/d/{department_id}/menu").status_code == 404
+
+
+def test_ward_goes_up_to_its_facility(client: FlaskClient) -> None:
+    """A ward's up link and menu lead to its facility's ward list; a combined
+    facility's menu offers no other wards."""
+    _make_departmental(client, "KH", "ICU")
+    ward, fac = unit_path(client, "KH", "ICU"), facility_path(client, "KH")
+    body = client.get(f"{ward}/sheet").get_data(as_text=True)
+    assert f'href="{fac}"' in _tag(body, "unit-up")
+    menu = client.get(f"{ward}/menu").get_data(as_text=True)
+    assert f'href="{fac}"' in menu and "Other wards in KH" in menu
+    assert "Other wards" not in client.get("/d/1/menu").get_data(as_text=True)
+
+
+def test_phone_bar_lifts_the_sticky_bars() -> None:
+    """On a phone the register's action bar and the bulk bar sit above the nav."""
+    css = (_STATIC / "style.css").read_text()
+    assert ".has-unit-nav .sheet-bar" in css
+    assert ".has-unit-nav .bulk-bar" in css

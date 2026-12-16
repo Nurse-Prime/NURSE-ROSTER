@@ -42,6 +42,23 @@ _CATALOG: dict[str, dict[str, str]] = {
     "lang.label": {"en": "Language", "af": "Taal"},
     "nav.account": {"en": "Account", "af": "Rekening"},
     "nav.home": {"en": "Home", "af": "Tuis"},  # review
+    "nav.label": {"en": "Roster pages", "af": "Roosterbladsye"},  # review
+    "nav.register": {"en": "Register", "af": "Register"},  # review
+    "nav.menu": {"en": "Menu", "af": "Kieslys"},  # review
+    "menu.title": {"en": "Menu", "af": "Kieslys"},  # review
+    "menu.this_ward": {"en": "This ward", "af": "Hierdie saal"},  # review
+    "menu.this_facility": {"en": "This facility", "af": "Hierdie fasiliteit"},
+    "menu.switch": {"en": "Switch", "af": "Wissel"},  # review
+    "menu.you": {"en": "You", "af": "Jy"},
+    "menu.all_facilities": {
+        "en": "All facilities (Home)",
+        "af": "Alle fasiliteite (Tuis)",
+    },  # review
+    "menu.other_wards": {
+        "en": "Other wards in {facility}",
+        "af": "Ander sale in {facility}",
+    },  # review
+    "menu.language": {"en": "Language", "af": "Taal"},
     # --- SEO defaults (the <title> + meta description on pages that don't set
     # their own; the brand name itself is not translated). ---
     "meta.title": {
