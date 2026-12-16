@@ -1046,7 +1046,13 @@ def _week_warnings(
     )
     history = service.week_history_for(conn, fac.department, stored.week_start)
     return generate_warnings(
-        stored.grid, stored.weekly_hours, coverage, srn_name, rn_names, history=history
+        stored.grid,
+        stored.weekly_hours,
+        coverage,
+        srn_name,
+        rn_names,
+        history=history,
+        holidays=service.week_holidays(conn, fac.department, stored.week_start),
     )
 
 

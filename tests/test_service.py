@@ -15,6 +15,7 @@ from app import cli, service, store
 from app.last_off import LastOff
 from engine.model import (
     DayOffRequest,
+    DoublePayHistory,
     InfeasibleResult,
     LeaveEntry,
     LeaveType,
@@ -579,6 +580,133 @@ def trio_facility(conn: store.Connection) -> int:
     """A facility with nurses A/B/C; returns its id."""
     nurses = [Nurse("A", Rank.RN), Nurse("B", Rank.EN), Nurse("C", Rank.EN)]
     return _save_unit(conn, OWNER, "F", nurses)
+
+
+# ---------------------------------------------------------------------------
+# Double-pay history (spec S16, decision 042)
+# ---------------------------------------------------------------------------
+
+_F, _H, _L = ShiftState.FULL, ShiftState.PM, ShiftState.LEAVE
+_REST = ShiftState.REST
+_MAY_WEEK = datetime.date(2026, 5, 24)  # holidays Mon 25 (Africa Day), Thu 28
+
+
+def _store_may_week(conn: store.Connection, department_id: int) -> None:
+    """The week before _week(0): A works Sunday 7-7 and both holidays as
+    halves, B only the Thursday holiday, C is on leave Sun+Mon and rests Thu."""
+    store.save_roster(
+        conn,
+        department_id,
+        _output_with_grid(
+            _MAY_WEEK,
+            {
+                "A": [_F, _H, _REST, _REST, _H, _REST, _REST],
+                "B": [_REST, _REST, _H, _H, _H, _H, _H],
+                "C": [_L, _L, _H, _H, _REST, _H, _H],
+            },
+        ),
+    )
+
+
+def test_double_pay_history_counts_sundays_and_holidays(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    _store_may_week(conn, trio_facility)
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 0, "B": 0, "C": 0})
+
+    service.generate_week(conn, trio_facility, _week(0), solve=fake_solve)
+
+    history = seen["ri"].history.double_pay_history
+    assert history["A"] == DoublePayHistory(hours=23, weeks=1)  # 11 + 6 + 6
+    assert history["B"] == DoublePayHistory(hours=6, weeks=1)
+
+
+def test_leave_on_a_holiday_earns_nothing(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    _store_may_week(conn, trio_facility)
+    department = store.load_department(conn, trio_facility)
+    history = service.week_history_for(conn, department, _week(0))
+    assert history.double_pay_history["C"] == DoublePayHistory(hours=0, weeks=1)
+
+
+def test_unmarking_a_holiday_rederives_history_not_grids(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    _store_may_week(conn, trio_facility)
+    department = store.load_department(conn, trio_facility)
+    before = store.load_roster(conn, trio_facility, _MAY_WEEK).grid
+
+    store.set_holiday_mark(
+        conn, department.facility_id, datetime.date(2026, 5, 25), False
+    )
+    history = service.week_history_for(conn, department, _week(0))
+
+    assert history.double_pay_history["A"] == DoublePayHistory(hours=17, weeks=1)
+    assert store.load_roster(conn, trio_facility, _MAY_WEEK).grid == before
+
+
+def test_double_pay_history_window_is_52_weeks(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    """53 stored weeks: only A's oldest Sunday 7-7 falls outside the window."""
+    start = _week(0) - datetime.timedelta(days=7 * 53)
+    for n in range(53):
+        sunday = _F if n == 0 else _REST
+        store.save_roster(
+            conn,
+            trio_facility,
+            _output_with_grid(
+                start + datetime.timedelta(days=7 * n),
+                {name: [sunday] + [_REST] * 6 for name in "ABC"},
+            ),
+        )
+    department = store.load_department(conn, trio_facility)
+    history = service.week_history_for(conn, department, _week(0))
+    assert history.double_pay_history["A"].weeks == 52
+    assert history.double_pay_history["A"].hours == 0
+
+
+def test_srn_has_no_double_pay_history(conn: store.Connection) -> None:
+    department_id = _save_unit(
+        conn, OWNER, "S", [Nurse("SRN", Rank.SRN), Nurse("A", Rank.RN)]
+    )
+    office = ShiftState.FOUR_SEVEN
+    store.save_roster(
+        conn,
+        department_id,
+        _output_with_grid(
+            _MAY_WEEK,
+            {
+                "SRN": [_REST, office, office, office, office, office, _REST],
+                "A": [_F, _H, _REST, _REST, _H, _REST, _REST],
+            },
+        ),
+    )
+    department = store.load_department(conn, department_id)
+    history = service.week_history_for(conn, department, _week(0))
+    assert "SRN" not in history.double_pay_history
+    assert history.double_pay_history["A"] == DoublePayHistory(hours=23, weeks=1)
+
+
+def test_solve_receives_week_holiday_indexes(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    """The week of 27 Dec 2026 holds New Year's Day on its Friday."""
+    seen: dict[str, RosterInput] = {}
+
+    def fake_solve(ri: RosterInput) -> RosterOutput:
+        seen["ri"] = ri
+        return _output(ri.week_start, {"A": 0, "B": 0, "C": 0})
+
+    service.generate_week(
+        conn, trio_facility, datetime.date(2026, 12, 27), solve=fake_solve
+    )
+    assert seen["ri"].holidays == frozenset({5})
 
 
 # ---------------------------------------------------------------------------

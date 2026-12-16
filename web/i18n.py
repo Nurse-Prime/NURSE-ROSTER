@@ -406,32 +406,35 @@ _CATALOG: dict[str, dict[str, str]] = {
     "team.edit": {"en": "Edit team", "af": "Wysig span"},
     "team.staff": {"en": "staff", "af": "personeel"},
     "team.rotation_intro": {
-        "en": "How Sunday and weekend duty has been shared out recently.",
-        "af": "Hoe Sondag- en naweekdiens onlangs versprei is.",  # review
-    },
-    "team.rotation.sunday_line": {
-        "en": "Sunday shifts (last {weeks} weeks): {fulls} full day, {halves} half day",
-        "af": (  # review
-            "Sondagskofte (laaste {weeks} weke): {fulls} volle dag, "
-            "{halves} halwe dag"
-        ),
-    },
-    "team.rotation.sunday_overdue": {
         "en": (
-            "Hasn't had a full-day Sunday in {weeks} weeks — most nurses on "
-            "this team get one about every {cycle} weeks."
+            "How Sunday, public-holiday and weekend duty has been shared out "
+            "recently."
         ),
         "af": (  # review
-            "Het nie in {weeks} weke 'n volle Sondag gehad nie — die meeste "
-            "verpleegkundiges in hierdie span kry een omtrent elke {cycle} "
-            "weke."
+            "Hoe Sondag-, openbare-vakansiedag- en naweekdiens onlangs " "versprei is."
         ),
     },
-    "team.rotation.sunday_self_requested": {
-        "en": (" Asked to be off on {misses} of the last {window} Sundays."),
+    "team.rotation.double_pay_line": {
+        "en": "Sunday and public-holiday hours (last {weeks} weeks): {hours}h",
         "af": (  # review
-            " Het self gevra om af te wees op {misses} van die laaste "
-            "{window} Sondae."
+            "Sondag- en openbare-vakansiedag-ure (laaste {weeks} weke): {hours}h"
+        ),
+    },
+    "team.rotation.double_pay_behind": {
+        "en": (
+            "{hours}h behind this team's fair share of Sunday and public-holiday "
+            "hours — the next ones go to whoever is furthest behind."
+        ),
+        "af": (  # review
+            "{hours}h agter hierdie span se regverdige deel van Sondag- en "
+            "openbare-vakansiedag-ure — die volgende gaan na wie die verste agter is."
+        ),
+    },
+    "team.rotation.double_pay_self_requested": {
+        "en": " Asked to be off on {misses} Sundays or public holidays in that time.",
+        "af": (  # review
+            " Het self gevra om af te wees op {misses} Sondae of openbare "
+            "vakansiedae in daardie tyd."
         ),
     },
     "team.rotation.weekend_line": {
@@ -1865,8 +1868,8 @@ def infeasible_reason(result: "InfeasibleResult", lang: str) -> str:
 class RotationSummaryText:
     """The Team page's per-nurse rotation sentences in one reader's language."""
 
-    sunday_line: str
-    sunday_note: str | None
+    double_pay_line: str
+    double_pay_note: str | None
     weekend_line: str
     weekend_note: str | None
 
@@ -1874,32 +1877,24 @@ class RotationSummaryText:
 def rotation_summary_text(
     summary: "NurseRotationSummary", lang: str
 ) -> RotationSummaryText:
-    """Render one nurse's Sunday and weekend-off facts into the reader's language.
+    """Render one nurse's double-pay and weekend-off facts in the reader's language.
 
     ``app.service.rotation_summary_for`` hands back facts, not sentences, so
     this module owns the words (decision 010), the same split
     :func:`infeasible_reason` uses for the engine's ``InfeasibleResult``.
     """
-    sunday_line = translate("team.rotation.sunday_line", lang).format(
-        weeks=summary.sunday_window_weeks,
-        fulls=summary.sunday_fulls,
-        halves=summary.sunday_halves,
+    double_pay_line = translate("team.rotation.double_pay_line", lang).format(
+        weeks=summary.double_pay_weeks, hours=summary.double_pay_hours
     )
-    sunday_note: str | None = None
-    if (
-        summary.sunday_overdue_weeks is not None
-        and summary.sunday_cycle_weeks is not None
-    ):
-        sunday_note = translate("team.rotation.sunday_overdue", lang).format(
-            weeks=summary.sunday_overdue_weeks, cycle=summary.sunday_cycle_weeks
+    double_pay_note: str | None = None
+    if summary.double_pay_behind_hours is not None:
+        double_pay_note = translate("team.rotation.double_pay_behind", lang).format(
+            hours=summary.double_pay_behind_hours
         )
-        if summary.sunday_self_requested_misses:
-            sunday_note += translate(
-                "team.rotation.sunday_self_requested", lang
-            ).format(
-                misses=summary.sunday_self_requested_misses,
-                window=summary.sunday_window_weeks,
-            )
+        if summary.double_pay_self_requested_misses:
+            double_pay_note += translate(
+                "team.rotation.double_pay_self_requested", lang
+            ).format(misses=summary.double_pay_self_requested_misses)
     weekend_line = translate("team.rotation.weekend_line", lang).format(
         n=summary.weekend_count
     )
@@ -1914,4 +1909,6 @@ def rotation_summary_text(
             weekend_note = translate("team.rotation.weekend_overdue", lang).format(
                 weeks=summary.weekend_overdue_weeks, cycle=summary.weekend_cycle_weeks
             )
-    return RotationSummaryText(sunday_line, sunday_note, weekend_line, weekend_note)
+    return RotationSummaryText(
+        double_pay_line, double_pay_note, weekend_line, weekend_note
+    )

@@ -6,7 +6,7 @@ and the warnings.
 
 from collections.abc import Iterable, Mapping
 
-from engine.model import DoublePayHistory
+from engine.model import DoublePayHistory, ShiftState
 
 SUNDAY = 0  # the roster week always starts on Sunday (engine.model)
 
@@ -35,3 +35,14 @@ def surplus_hours(
         n: records[n].hours - rate * records[n].weeks if n in records else 0.0
         for n in names
     }
+
+
+def behind_hours(surplus: float) -> int | None:
+    """Whole hours behind her fair share, once that is a full shift or more.
+
+    The one threshold for the behind warning and the Team page (spec S16).
+    Below one full shift the gap is ordinary rotation and is not flagged.
+    """
+    if surplus > -ShiftState.FULL.paid_hours + 1e-9:  # slack for an exact share
+        return None
+    return round(-surplus)

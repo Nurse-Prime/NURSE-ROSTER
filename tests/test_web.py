@@ -27,6 +27,7 @@ from app import cli, service, store
 from app.last_off import LastOff
 from engine import (
     DayOffRequest,
+    DoublePayHistory,
     InfeasibleResult,
     LeaveType,
     Nurse,
@@ -474,8 +475,12 @@ def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
     facts = service.week_history_for(
         conn, department, first + datetime.timedelta(days=35)
     )
-    # Five stored weeks: the double-pay history covers all of them for A/B/C.
-    assert {r.weeks for r in facts.double_pay_history.values()} <= {5}
+    # Five stored weeks; A took every Sunday 7-7.
+    assert facts.double_pay_history == {
+        "A": DoublePayHistory(hours=55, weeks=5),
+        "B": DoublePayHistory(hours=0, weeks=5),
+        "C": DoublePayHistory(hours=0, weeks=5),
+    }
     conn.close()
 
 
@@ -483,6 +488,26 @@ def test_week_history_for_reads_the_cadence_facts(db: str) -> None:
 # Team-page rotation summary (brainstormed 2026-09-10 — plain-English
 # Sunday/weekend-off fairness lines, a display feature, not a spec warning)
 # ---------------------------------------------------------------------------
+
+
+def test_the_behind_on_double_pay_warning_reaches_the_sheet(
+    db: str, client: FlaskClient
+) -> None:
+    """View-time warnings re-derive the double-pay history (decision 042).
+
+    Five lopsided weeks before the viewed one: A 55h, B and C none, so each
+    of B and C sits 18h behind a fair share of 55/15 per week.
+    """
+    conn = store.connect(db, owner=OWNER)
+    _seed_cadence_facility(conn, weeks=6)
+    conn.close()
+
+    last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
+    resp = client.get(f"{unit_path(db, 'Cadence')}/sheet?week={last.isoformat()}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "B: 18h behind on double-pay hours" in body, body
+    assert "C: 18h behind on double-pay hours" in body, body
 
 
 def test_the_handover_warning_reaches_the_sheet(db: str, client: FlaskClient) -> None:
@@ -559,14 +584,12 @@ def test_rotation_summary_shows_raw_counts_when_on_track(db: str) -> None:
         conn, store.load_department(conn, dept_id), latest
     )
 
-    assert summaries["A"].sunday_window_weeks == 4
-    assert summaries["A"].sunday_fulls == 1
-    assert summaries["A"].sunday_halves == 0
-    assert summaries["A"].sunday_overdue_weeks is None
-    assert summaries["A"].sunday_cycle_weeks is None
-    assert summaries["B"].sunday_fulls == 0
-    assert summaries["B"].sunday_halves == 0
-    assert summaries["B"].sunday_overdue_weeks is None
+    assert summaries["A"].double_pay_weeks == 1
+    assert summaries["A"].double_pay_hours == 11
+    assert summaries["A"].double_pay_behind_hours is None
+    assert summaries["B"].double_pay_hours == 0
+    # One week: B is 3.67h behind, under a full shift, so not flagged.
+    assert summaries["B"].double_pay_behind_hours is None
     assert summaries["B"].weekend_count == 0
     assert summaries["B"].weekend_overdue_weeks is None
     conn.close()
@@ -682,6 +705,37 @@ def test_rotation_summary_excludes_the_srn(db: str) -> None:
     conn.close()
 
 
+def test_rotation_summary_flags_a_nurse_behind_on_double_pay(db: str) -> None:
+    """Six weeks with A on every Sunday 7-7: B and C each sit 22h behind a fair
+    share of 66/18 hours per week (decision 042)."""
+    conn = store.connect(db, owner=OWNER)
+    dept_id = _seed_cadence_facility(conn, weeks=6)
+    last = datetime.date.fromisoformat(_SUNDAY) + datetime.timedelta(days=35)
+    latest = store.load_roster(conn, dept_id, last)
+
+    summaries = service.rotation_summary_for(
+        conn, store.load_department(conn, dept_id), latest
+    )
+
+    assert summaries["A"].double_pay_hours == 66
+    assert summaries["A"].double_pay_behind_hours is None
+    assert summaries["B"].double_pay_behind_hours == 22
+    assert summaries["B"].double_pay_self_requested_misses == 0
+    conn.close()
+
+
+def test_team_page_shows_double_pay_hours(db: str, client: FlaskClient) -> None:
+    conn = store.connect(db, owner=OWNER)
+    _seed_cadence_facility(conn, weeks=6)
+    conn.close()
+
+    resp = client.get(f"{unit_path(db, 'Cadence')}/team")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Sunday and public-holiday hours (last 6 weeks): 66h" in body, body
+    assert "22h behind this team&#39;s fair share" in body, body
+
+
 def test_team_page_shows_rotation_summary_in_afrikaans(
     db: str, client: FlaskClient
 ) -> None:
@@ -697,9 +751,9 @@ def test_team_page_shows_rotation_summary_in_afrikaans(
     resp = client.get(f"{unit_path(db, 'Cadence')}/team")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "Sunday shifts (last 4 weeks)" not in body, body
-    assert "had a full-day Sunday in 7 weeks" not in body, body
-    assert "7" in body and "3" in body, body
+    assert "Sunday and public-holiday hours" not in body, body
+    assert "behind this team's fair share" not in body, body
+    assert "22" in body and "66" in body, body
 
 
 def test_team_page_has_no_rotation_summary_before_any_week_is_generated(

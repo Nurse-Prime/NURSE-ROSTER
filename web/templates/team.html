@@ -85,9 +85,9 @@
             {% if rotation.get(nurse.name) %}
               {% set r = rotation[nurse.name] %}
               <div class="rotation-summary">
-                <p class="muted rotation-line">{{ r.sunday_line }}</p>
-                {% if r.sunday_note %}
-                  <p class="rotation-note">{{ r.sunday_note }}</p>
+                <p class="muted rotation-line">{{ r.double_pay_line }}</p>
+                {% if r.double_pay_note %}
+                  <p class="rotation-note">{{ r.double_pay_note }}</p>
                 {% endif %}
                 <p class="muted rotation-line">{{ r.weekend_line }}</p>
                 {% if r.weekend_note %}
