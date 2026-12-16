@@ -137,7 +137,6 @@ def _rotation_summary(**overrides: object) -> "NurseRotationSummary":
         double_pay_weeks=4,
         double_pay_hours=0,
         double_pay_behind_hours=None,
-        double_pay_self_requested_misses=0,
         weekend_count=0,
         weekend_overdue_weeks=None,
         weekend_cycle_weeks=None,
@@ -150,7 +149,10 @@ def _rotation_summary(**overrides: object) -> "NurseRotationSummary":
 def test_rotation_summary_text_on_track_shows_raw_counts_in_both_languages() -> None:
     summary = _rotation_summary(double_pay_hours=28, weekend_count=3)
     en = i18n.rotation_summary_text(summary, "en")
-    assert en.double_pay_line == "Sunday and public-holiday hours (last 4 weeks): 28h"
+    assert (
+        en.double_pay_line
+        == "Sunday and public-holiday hours (4 weeks on the team): 28h"
+    )
     assert en.double_pay_note is None
     assert en.weekend_line == "Full weekends off (last 6 months): 3"
     assert en.weekend_note is None
@@ -164,9 +166,11 @@ def test_rotation_summary_text_on_track_shows_raw_counts_in_both_languages() -> 
 def test_double_pay_line_says_one_week_in_the_singular() -> None:
     summary = _rotation_summary(double_pay_weeks=1, double_pay_hours=6)
     en = i18n.rotation_summary_text(summary, "en")
-    assert en.double_pay_line == "Sunday and public-holiday hours (last 1 week): 6h"
+    assert (
+        en.double_pay_line == "Sunday and public-holiday hours (1 week on the team): 6h"
+    )
     af = i18n.rotation_summary_text(summary, "af")
-    assert "1 week)" in af.double_pay_line
+    assert "(1 week in die span)" in af.double_pay_line
 
 
 def test_rotation_summary_text_behind_localises() -> None:
@@ -180,19 +184,6 @@ def test_rotation_summary_text_behind_localises() -> None:
     assert af.double_pay_note is not None
     assert af.double_pay_note != en.double_pay_note
     assert "22" in af.double_pay_note
-
-
-def test_rotation_summary_text_behind_names_self_requested_cause() -> None:
-    summary = _rotation_summary(
-        double_pay_behind_hours=22, double_pay_self_requested_misses=3
-    )
-    en = i18n.rotation_summary_text(summary, "en")
-    assert en.double_pay_note is not None
-    assert en.double_pay_note.endswith(
-        " Asked to be off on 3 Sundays or public holidays in that time."
-    )
-    af = i18n.rotation_summary_text(summary, "af")
-    assert af.double_pay_note is not None and "3" in af.double_pay_note
 
 
 def test_rotation_summary_text_weekend_overdue_not_teed_up_localises() -> None:

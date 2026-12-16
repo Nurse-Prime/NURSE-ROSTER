@@ -625,13 +625,40 @@ def test_double_pay_history_counts_sundays_and_holidays(
     assert history["B"] == DoublePayHistory(hours=6, weeks=1)
 
 
-def test_leave_on_a_holiday_earns_nothing(
+def test_premium_days_taken_off_count_as_taken_routine_rest_as_missed(
     conn: store.Connection, trio_facility: int
 ) -> None:
+    """Primus 2026-12-16: leave or D(r) on a Sunday/holiday credits a half
+    shift (6h); the tool's own rest day (D) there earns nothing — she is owed."""
     _store_may_week(conn, trio_facility)
     department = store.load_department(conn, trio_facility)
     history = service.week_history_for(conn, department, _week(0))
-    assert history.double_pay_history["C"] == DoublePayHistory(hours=0, weeks=1)
+    # C: leave on Sunday and the Monday holiday, routine rest on Thursday's.
+    assert history.double_pay_history["C"] == DoublePayHistory(hours=12, weeks=1)
+    # B: routine rest on Sunday and Monday, a half on Thursday.
+    assert history.double_pay_history["B"] == DoublePayHistory(hours=6, weeks=1)
+
+
+def test_a_requested_day_off_on_a_sunday_counts_as_taken(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    asked = ShiftState.REST_REQUESTED
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(-2),  # 17–23 May 2026: no public holiday, only Sunday counts
+            {
+                "A": [asked, _H, _H, _H, _F, _F, _REST],
+                "B": [_REST, _H, _H, _H, _F, _F, _REST],
+                "C": [_F, _H, _H, _H, _F, _REST, _REST],
+            },
+        ),
+    )
+    department = store.load_department(conn, trio_facility)
+    history = service.week_history_for(conn, department, _week(0))
+    assert history.double_pay_history["A"] == DoublePayHistory(hours=6, weeks=1)
+    assert history.double_pay_history["B"] == DoublePayHistory(hours=0, weeks=1)
 
 
 def test_unmarking_a_holiday_rederives_history_not_grids(

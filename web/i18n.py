@@ -432,22 +432,25 @@ _CATALOG: dict[str, dict[str, str]] = {
         ),
     },
     "holiday.hint_planned": {
-        "en": "This week's shifts stay as they are; the change counts from now on.",
+        "en": (
+            "Shifts already planned stay as they are; everyone's Sunday and "
+            "public-holiday totals are recounted."
+        ),
         "af": (  # review
-            "Hierdie week se skofte bly soos hulle is; die verandering tel van "
-            "nou af."
+            "Skofte wat reeds beplan is, bly soos hulle is; almal se Sondag- en "
+            "openbare-vakansiedag-totale word herbereken."
         ),
     },
     "team.rotation.double_pay_line_one": {
-        "en": "Sunday and public-holiday hours (last 1 week): {hours}h",
+        "en": "Sunday and public-holiday hours (1 week on the team): {hours}h",
         "af": (  # review
-            "Sondag- en openbare-vakansiedag-ure (laaste 1 week): {hours}h"
+            "Sondag- en openbare-vakansiedag-ure (1 week in die span): {hours}h"
         ),
     },
     "team.rotation.double_pay_line": {
-        "en": "Sunday and public-holiday hours (last {weeks} weeks): {hours}h",
+        "en": "Sunday and public-holiday hours ({weeks} weeks on the team): {hours}h",
         "af": (  # review
-            "Sondag- en openbare-vakansiedag-ure (laaste {weeks} weke): {hours}h"
+            "Sondag- en openbare-vakansiedag-ure ({weeks} weke in die span): {hours}h"
         ),
     },
     "team.rotation.double_pay_behind": {
@@ -458,13 +461,6 @@ _CATALOG: dict[str, dict[str, str]] = {
         "af": (  # review
             "{hours}h agter hierdie span se regverdige deel van Sondag- en "
             "openbare-vakansiedag-ure — die volgende gaan na wie die verste agter is."
-        ),
-    },
-    "team.rotation.double_pay_self_requested": {
-        "en": " Asked to be off on {misses} Sundays or public holidays in that time.",
-        "af": (  # review
-            " Het self gevra om af te wees op {misses} Sondae of openbare "
-            "vakansiedae in daardie tyd."
         ),
     },
     "team.rotation.weekend_line": {
@@ -1926,10 +1922,6 @@ def rotation_summary_text(
         double_pay_note = translate("team.rotation.double_pay_behind", lang).format(
             hours=summary.double_pay_behind_hours
         )
-        if summary.double_pay_self_requested_misses:
-            double_pay_note += translate(
-                "team.rotation.double_pay_self_requested", lang
-            ).format(misses=summary.double_pay_self_requested_misses)
     weekend_line = translate("team.rotation.weekend_line", lang).format(
         n=summary.weekend_count
     )

@@ -16,6 +16,18 @@ def premium_days(holidays: frozenset[int]) -> frozenset[int]:
     return frozenset({SUNDAY}) | holidays
 
 
+def premium_credit_hours(state: ShiftState) -> int:
+    """Double-pay hours one Sunday or holiday in ``state`` counts for (S16).
+
+    Worked: its paid hours. Leave or a requested day off: her own choice, so
+    it counts as taken — a half shift, 6h (decision 042). The tool's
+    routine rest day was her turn, not her choice: 0, so she is still owed.
+    """
+    if state in (ShiftState.LEAVE, ShiftState.REST_REQUESTED):
+        return ShiftState.AM.paid_hours
+    return state.paid_hours
+
+
 def surplus_hours(
     history: Mapping[str, DoublePayHistory], names: Iterable[str]
 ) -> dict[str, float]:

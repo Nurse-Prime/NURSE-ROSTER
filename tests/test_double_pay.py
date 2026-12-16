@@ -8,7 +8,7 @@ import datetime
 
 import pytest
 
-from engine.double_pay import premium_days
+from engine.double_pay import premium_credit_hours, premium_days
 from engine.model import Nurse, Rank, RosterOutput, ShiftState
 from engine.solver import solve_week
 from engine.validation import InvalidRosterInput
@@ -82,3 +82,21 @@ def test_srn_keeps_office_shift_on_weekday_holiday() -> None:
 def test_holiday_index_out_of_range_is_invalid() -> None:
     with pytest.raises(InvalidRosterInput, match="holidays"):
         solve_week(make_input(_POOL, week_start=WEEK, holidays=frozenset({7})))
+
+
+def test_a_premium_day_taken_off_counts_as_a_half_shift() -> None:
+    # Primus 2026-12-16: leave or a requested day off on a Sunday or holiday
+    # is her choice — it counts as taken (6h), never as missed double pay.
+    assert premium_credit_hours(ShiftState.LEAVE) == 6
+    assert premium_credit_hours(ShiftState.REST_REQUESTED) == 6
+
+
+def test_a_routine_rest_day_on_a_premium_day_is_missed_not_taken() -> None:
+    # The tool's own rest day was her turn, not her choice: she is still owed.
+    assert premium_credit_hours(ShiftState.REST) == 0
+
+
+def test_a_worked_premium_day_counts_its_paid_hours() -> None:
+    assert premium_credit_hours(ShiftState.FULL) == 11
+    assert premium_credit_hours(ShiftState.AM) == 6
+    assert premium_credit_hours(ShiftState.PM) == 6

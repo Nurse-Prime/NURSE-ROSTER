@@ -6,7 +6,13 @@ from the solved grid, hours, and coverage data — no solver logic here.
 
 from engine.config import STATUTORY_LIMITS
 from engine.constraints import workable_days
-from engine.double_pay import SUNDAY, behind_hours, premium_days, surplus_hours
+from engine.double_pay import (
+    SUNDAY,
+    behind_hours,
+    premium_credit_hours,
+    premium_days,
+    surplus_hours,
+)
 from engine.model import NUM_DAYS, BlockCoverage, ShiftState, WeekHistory
 
 # H10 standard week: 2 full (22h) + 3 half (18h) = 40h (spec H10).
@@ -400,8 +406,8 @@ def _warn_behind_double_pay(
 ) -> None:
     """Flag a floor nurse a full shift or more behind her double-pay share (S16).
 
-    Not flagged when she works a Sunday or holiday this week: the rotation is
-    already paying her back.
+    Not flagged when she works a Sunday or holiday this week (the rotation is
+    already paying her back) or takes one off by leave or request (her choice).
     """
     floor = sorted(name for name in grid if name != srn_name)
     surplus = surplus_hours(history.double_pay_history, floor)
@@ -410,7 +416,7 @@ def _warn_behind_double_pay(
         hours = behind_hours(surplus[name])
         if hours is None:
             continue
-        if any(grid[name][day].is_working for day in premium):
+        if any(premium_credit_hours(grid[name][day]) for day in premium):
             continue
         warnings.append(
             f"{name}: {hours}h behind on double-pay hours "

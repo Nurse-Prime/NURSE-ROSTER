@@ -164,7 +164,7 @@ Also assert the full 2026 list against the fixed+Easter set (Easter 2026 = 5 Apr
 - [ ] **Step 2:** Run → FAIL.
 - [ ] **Step 3:** Migration + store functions + `_SCHEMA["facility_holiday"]`. Apply locally (`supabase db reset` or the repo's documented local-apply command — see README).
 - [ ] **Step 4:** PASS.
-- [ ] **Step 5: Commit** — `feat(db): facility holiday marks with owner RLS`. **Production push (`supabase db push --remote`) is Primus's call, after merge, then confirm the Render deploy.**
+- [ ] **Step 5: Commit** — `feat(db): facility holiday marks with owner RLS`. **Production push (`supabase db push --remote`) is Primus's call, from the PR branch *before* merging (docs/runbook.md, Deploy step 2), then merge and confirm the Render deploy.**
 
 ### Task 7: Service — holidays and double-pay history into every solve and view
 

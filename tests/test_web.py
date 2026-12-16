@@ -720,7 +720,6 @@ def test_rotation_summary_flags_a_nurse_behind_on_double_pay(db: str) -> None:
     assert summaries["A"].double_pay_hours == 66
     assert summaries["A"].double_pay_behind_hours is None
     assert summaries["B"].double_pay_behind_hours == 22
-    assert summaries["B"].double_pay_self_requested_misses == 0
     conn.close()
 
 
@@ -732,7 +731,7 @@ def test_team_page_shows_double_pay_hours(db: str, client: FlaskClient) -> None:
     resp = client.get(f"{unit_path(db, 'Cadence')}/team")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert "Sunday and public-holiday hours (last 6 weeks): 66h" in body, body
+    assert "Sunday and public-holiday hours (6 weeks on the team): 66h" in body, body
     assert "22h behind this team&#39;s fair share" in body, body
 
 
@@ -2899,6 +2898,16 @@ def test_marking_twice_returns_a_day_to_the_calendar(client: FlaskClient) -> Non
     client.post("/d/1/sheet/holiday", data={"day": "2026-12-31"})
     body = client.get(f"/d/1/sheet?week={_NEW_YEAR_WEEK}").get_data(as_text=True)
     assert 'data-holiday="2026-12-31"' not in body
+
+
+def test_holiday_hint_on_a_planned_week_says_past_totals_are_recounted(
+    client: FlaskClient,
+) -> None:
+    # A mark re-derives everyone's double-pay history, past weeks included;
+    # only the saved shifts stay put — "from now on" would mislead her.
+    body = client.get("/d/1/sheet?week=2026-05-31").get_data(as_text=True)
+    assert "Shifts already planned stay as they are" in body
+    assert "recounted" in body
 
 
 def test_holiday_toggle_refuses_a_bad_day_or_unit(client: FlaskClient) -> None:

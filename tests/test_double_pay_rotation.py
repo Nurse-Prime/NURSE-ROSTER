@@ -220,6 +220,16 @@ def test_no_behind_warning_when_she_works_a_premium_shift() -> None:
     assert _behind(_warnings(history)) == []
 
 
+def test_no_behind_warning_when_she_takes_a_premium_day_off() -> None:
+    # Leave on Sunday is her own choice this week: nothing to flag.
+    history = {
+        "Behind": DoublePayHistory(hours=0, weeks=1),
+        "Sunday": DoublePayHistory(hours=22, weeks=1),
+    }
+    grid = {**_GRID, "Behind": [ShiftState.LEAVE, F, A, P, D, F, A]}
+    assert _behind(_warnings(history, grid)) == []
+
+
 def test_srn_is_never_named_behind() -> None:
     history = {
         "SRN": DoublePayHistory(hours=0, weeks=4),

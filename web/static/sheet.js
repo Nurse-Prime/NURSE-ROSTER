@@ -40,6 +40,8 @@
   // Marks are kept for her (below); a typed name is not, so leaving asks first.
   var submitting = false;
   document.querySelectorAll("form").forEach(function (form) {
+    // Marking a holiday saves no typed name, so it still asks first.
+    if (form.closest(".holidays-panel")) return;
     form.addEventListener("submit", function () {
       submitting = true;
     });

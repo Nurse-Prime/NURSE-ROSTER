@@ -34,7 +34,12 @@ from engine import (
     WeekHistory,
     solve_week,
 )
-from engine.double_pay import behind_hours, premium_days, surplus_hours
+from engine.double_pay import (
+    behind_hours,
+    premium_credit_hours,
+    premium_days,
+    surplus_hours,
+)
 
 # The solver as this layer sees it. ``generate_week`` takes one as a parameter
 # so the web app can bind its worker cap and the tests can replay a recorded
@@ -367,8 +372,9 @@ def _double_pay_history_from(
     """Each floor nurse's double-pay hours and weeks on the team (spec S16).
 
     A premium day is a Sunday or a holiday, judged by today's calendar and
-    marks, so a day marked late still counts; paid hours only, so leave,
-    rest and requested rest earn nothing. A nurse in no week has no record.
+    marks, so a day marked late still counts. Each counts what
+    ``premium_credit_hours`` says: leave or D(r) there is taken, the tool's
+    rest day is missed. A nurse in no week has no record.
     """
     hours: dict[str, int] = {}
     weeks: dict[str, int] = {}
@@ -379,7 +385,7 @@ def _double_pay_history_from(
                 continue
             weeks[name] = weeks.get(name, 0) + 1
             hours[name] = hours.get(name, 0) + sum(
-                states[day].paid_hours for day in premium
+                premium_credit_hours(states[day]) for day in premium
             )
     return {
         name: DoublePayHistory(hours=hours[name], weeks=weeks[name]) for name in weeks
@@ -524,7 +530,6 @@ class NurseRotationSummary:
     double_pay_weeks: int  # stored weeks she appears in, within the window
     double_pay_hours: int
     double_pay_behind_hours: int | None
-    double_pay_self_requested_misses: int  # premium days she asked off / on leave
     weekend_count: int
     weekend_overdue_weeks: int | None
     weekend_cycle_weeks: int | None
@@ -573,31 +578,12 @@ def rotation_summary_for(
             double_pay_weeks=record.weeks if record else 0,
             double_pay_hours=record.hours if record else 0,
             double_pay_behind_hours=behind,
-            double_pay_self_requested_misses=(
-                _premium_days_asked_off(name, recent, holidays) if behind else 0
-            ),
             weekend_count=weekend_hist.get(name, 0),
             weekend_overdue_weeks=weekend_overdue_weeks,
             weekend_cycle_weeks=weekend_cycle_weeks,
             weekend_teed_up=weekend_teed_up,
         )
     return summaries
-
-
-def _premium_days_asked_off(
-    name: str,
-    recent: list[store.StoredRoster],
-    holidays: frozenset[datetime.date],
-) -> int:
-    """Sundays and holidays she was on D(r) or leave: a fact off her own cells,
-    never a guess at coverage squeezes or other nurses' pins."""
-    return sum(
-        1
-        for week in recent
-        if (schedule := week.grid.get(name)) is not None
-        for day in premium_days(week_holiday_indexes(week.week_start, holidays))
-        if schedule[day] in (ShiftState.REST_REQUESTED, ShiftState.LEAVE)
-    )
 
 
 def _weekend_overdue_facts(

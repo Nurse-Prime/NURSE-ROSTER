@@ -19,6 +19,9 @@ the last 4 stored weeks.
   mix. Holiday dates come from a built-in Namibian calendar (Public Holidays
   Act 26 of 1990, including the Monday after a Sunday holiday) plus the
   in-charge's own marks to add a declared day or remove one.
+  A Sunday or holiday she spends on leave or a requested day off counts as
+  taken, a half shift (6h); a routine rest day the tool gave her there counts
+  as missed, so she is still owed her share.
 - **Claude:** the measure is a surplus in hours (her hours minus the team rate
   times her weeks), not a rate, so one full shift always weighs 11h however
   long the window. The old "no full Sunday in N weeks" warning becomes "at
@@ -33,7 +36,10 @@ the last 4 stored weeks.
 **Primus:** "public holidays are worked normal as other days — its just that
 they are claimed as overtime hours … no hours are disturbed." And: "one can
 have few holidays but more sundays … they both have the same weight when it
-comes to getting paid."
+comes to getting paid." On leave and requested days off: "their PH and
+Sundays counts as taken/worked, not missed … they got rest! and you cant get
+both!" But routine rest days "count as missed double pay … they didn't choose
+to be off it was just their turn". The credit is 6 hours.
 
 **Claude:** a rate over 52 weeks dilutes one shift 52-fold and stops steering.
 Uncapped, a nurse 150h behind made every colleague's holiday shift cost 409,
