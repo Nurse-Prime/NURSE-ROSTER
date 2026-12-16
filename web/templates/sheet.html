@@ -46,7 +46,32 @@
         {% endif %}
       </nav>
     {% endif %}
+    {% if facility.parent.monthly_view %}
+      <p class="no-print month-link">
+        <a class="week-step" href="{{ url_for('pages.month', **facility.url_kwargs) }}">{{ icon('calendar', 18) }} {{ t('month.link') }}</a>
+      </p>
+    {% endif %}
   </header>
+
+  {# Monthly view (decision 043): told once a month, near the month's end, so
+     an in-charge who never opens Settings still learns it exists. #}
+  {% if show_monthly_nudge %}
+    <section class="card monthly-nudge no-print" aria-labelledby="monthly-nudge-text">
+      <p id="monthly-nudge-text">{{ icon('calendar', 20) }} {{ t('monthly.nudge') }}</p>
+      <div class="monthly-nudge-actions">
+        <form method="post" action="{{ url_for('pages.settings_monthly_view', **facility.url_kwargs) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="enabled" value="1">
+          <input type="hidden" name="next" value="month">
+          <button class="btn btn-primary" type="submit">{{ t('monthly.turn_on') }}</button>
+        </form>
+        <form method="post" action="{{ url_for('pages.monthly_nudge_dismiss', **facility.url_kwargs) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
+          <button class="btn" type="submit">{{ t('monthly.not_now') }}</button>
+        </form>
+      </div>
+    </section>
+  {% endif %}
 
   {% if state == 'empty' %}
     <section class="team-entry-instruction" aria-labelledby="team-entry-title">

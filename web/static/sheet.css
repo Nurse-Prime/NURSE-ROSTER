@@ -693,3 +693,8 @@ html:has(.sheet-bar) {
   outline: 2px solid var(--color-primary);
   outline-offset: 2px;
 }
+
+/* The monthly-view nudge (decision 043): one quiet card, two plain choices. */
+.monthly-nudge p { display: flex; gap: var(--space-2); align-items: flex-start; margin-top: 0; }
+.monthly-nudge-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.monthly-nudge-actions .btn { min-height: 44px; }

@@ -853,6 +853,110 @@ _CATALOG: dict[str, dict[str, str]] = {
     },
     # --- short-staffed mode (decision 027): a standing settings-page
     # declaration, never a default and never a per-week button.
+    "month.label": {"en": "Month", "af": "Maand"},  # review
+    "month.link": {"en": "Month", "af": "Maand"},  # review
+    "month.nav": {"en": "Other months", "af": "Ander maande"},  # review
+    "month.empty": {
+        "en": "No weeks planned in {month} yet.",
+        "af": "Nog geen weke in {month} beplan nie.",  # review
+    },
+    "month.to_register": {
+        "en": "Go to the register",
+        "af": "Gaan na die register",  # review
+    },
+    "month.totals": {"en": "Month totals", "af": "Maandtotale"},  # review
+    "month.so_far": {"en": "so far", "af": "tot dusver"},  # review
+    "month.legend": {
+        "en": "What the codes mean",
+        "af": "Wat die kodes beteken",
+    },  # review
+    "month.weekend_off": {
+        "en": "Weekend off (Fri to Mon)",
+        "af": "Naweek af (Vry tot Ma)",  # review
+    },
+    "month.week_of": {"en": "Week of {day}", "af": "Week van {day}"},  # review
+    "month.not_planned": {
+        "en": "not planned yet",
+        "af": "nog nie beplan nie",
+    },  # review
+    "month.col.hours": {"en": "Hrs", "af": "Ure"},  # review
+    "month.col.premium": {"en": "Sun/PH", "af": "Son/VD"},  # review
+    "month.col.weekends": {"en": "W/E off", "af": "Nw af"},  # review
+    "month.col.hours_full": {
+        "en": "Hours this month",
+        "af": "Ure hierdie maand",  # review
+    },
+    "month.col.premium_full": {
+        "en": "Hours worked on Sundays and public holidays",
+        "af": "Ure gewerk op Sondae en openbare vakansiedae",  # review
+    },
+    "month.col.weekends_full": {
+        "en": "Weekends off this month",
+        "af": "Naweke af hierdie maand",  # review
+    },
+    "month.totals_note": {
+        "en": (
+            "Totals count only the 1st to the last day of the month. Sun/PH "
+            "is hours worked on Sundays and public holidays."
+        ),
+        "af": (  # review
+            "Totale tel slegs die 1ste tot die laaste dag van die maand. "
+            "Son/VD is ure gewerk op Sondae en openbare vakansiedae."
+        ),
+    },
+    "month.print": {
+        "en": "Print or save as PDF",
+        "af": "Druk of stoor as PDF",  # review
+    },
+    "monthly.nudge": {
+        "en": (
+            "See the whole month as one roster — each nurse's hours, Sunday "
+            "and holiday duty, and weekends off, added up for the month."
+        ),
+        "af": (  # review
+            "Sien die hele maand as een rooster — elke verpleegkundige se "
+            "ure, Sondag- en vakansiedagdiens, en naweke af, opgetel vir die "
+            "maand."
+        ),
+    },
+    "monthly.turn_on": {"en": "Turn on", "af": "Skakel aan"},  # review
+    "monthly.not_now": {"en": "Not now", "af": "Nie nou nie"},  # review
+    "monthly_view.title": {
+        "en": "Monthly view",
+        "af": "Maandaansig",
+    },  # review
+    "monthly_view.explain": {
+        "en": (
+            "See the whole month as one roster — each nurse's hours, Sunday "
+            "and holiday duty, and weekends off, added up for the month. "
+            "Weeks are still planned one at a time."
+        ),
+        "af": (  # review
+            "Sien die hele maand as een rooster — elke verpleegkundige se "
+            "ure, Sondag- en vakansiedagdiens, en naweke af, opgetel vir die "
+            "maand. Weke word steeds een op 'n slag beplan."
+        ),
+    },
+    "monthly_view.state_on": {
+        "en": "Monthly view is on for this facility.",
+        "af": "Maandaansig is aan vir hierdie fasiliteit.",  # review
+    },
+    "monthly_view.turn_on": {
+        "en": "Turn on monthly view",
+        "af": "Skakel maandaansig aan",  # review
+    },
+    "monthly_view.turn_off": {
+        "en": "Turn off monthly view",
+        "af": "Skakel maandaansig af",  # review
+    },
+    "flash.monthly_view_on": {
+        "en": "Monthly view is on.",
+        "af": "Maandaansig is aan.",  # review
+    },
+    "flash.monthly_view_off": {
+        "en": "Monthly view is off.",
+        "af": "Maandaansig is af.",  # review
+    },
     "short_staffed.title": {
         "en": "Short-staffed mode",
         "af": "Onderbeman-modus",

@@ -38,8 +38,15 @@ from flask import (
 from flask.typing import ResponseReturnValue
 
 from app import service, store
-from app.holidays import namibian_public_holidays
+from app.holidays import effective_holidays, namibian_public_holidays
 from app.last_off import LastOff, is_current, seam_before
+from app.month import (
+    MonthView,
+    RowKey,
+    build_month_view,
+    month_week_starts,
+    parse_month,
+)
 from engine import (
     STATUTORY_LIMITS,
     DayOffRequest,
@@ -49,6 +56,7 @@ from engine import (
     Nurse,
     Rank,
     RosterOutput,
+    ShiftState,
     SolverTimedOut,
     coverage_summary,
     generate_warnings,
@@ -56,7 +64,14 @@ from engine import (
 )
 from web import assets, auth, directory, i18n
 from web.db import get_connection, ping_database
-from web.display import NurseRow, group_by_rank, order_by_rank, roster_rows
+from web.display import (
+    CellStyle,
+    NurseRow,
+    cell_style,
+    group_by_rank,
+    order_by_rank,
+    roster_rows,
+)
 from web.logging_config import (
     log_audit,
     log_db_unreachable,
@@ -924,6 +939,9 @@ def _sheet_context(
         "already_exists": False,
         "failing_day_text": None,
         "show_short_staffed_hint": False,
+        "show_monthly_nudge": _show_monthly_nudge(
+            fac.parent, len(stored_weeks), _today()
+        ),
         # State 4: the engine's own answer, styled through the one display path
         # (web.display), so the grid can never disagree with the stored week.
         "cells_for": {row.name: row.cells for row in rows} or None,
@@ -1836,6 +1854,7 @@ def settings(department_id: int) -> str:
         summary=summary,
         short_staffed=fac.parent.short_staffed,
         needs_mode=needs_mode,
+        monthly_view=fac.parent.monthly_view,
     )
 
 
@@ -1862,6 +1881,142 @@ def settings_short_staffed(department_id: int) -> ResponseReturnValue:
         "success",
     )
     return redirect(_unit_url("pages.settings", fac))
+
+
+@bp.route("/d/<int:department_id>/settings/monthly-view", methods=["POST"])
+def settings_monthly_view(department_id: int) -> ResponseReturnValue:
+    """Turn the facility's standing monthly view on or off (decision 043).
+
+    The resolver's owner scoping is the authorization.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(department_id)
+    enabled = request.form.get("enabled") == "1"
+    store.set_monthly_view(conn, fac.parent.id, enabled)
+    _audit(
+        "facility.monthly_view_on" if enabled else "facility.monthly_view_off",
+        fac.parent.id,
+    )
+    flash(
+        i18n.translate(
+            "flash.monthly_view_on" if enabled else "flash.monthly_view_off",
+            g.lang,
+        ),
+        "success",
+    )
+    if request.form.get("next") == "month":
+        return redirect(_unit_url("pages.month", fac))
+    return redirect(_unit_url("pages.settings", fac))
+
+
+@bp.route("/d/<int:department_id>/monthly-nudge/dismiss", methods=["POST"])
+def monthly_nudge_dismiss(department_id: int) -> ResponseReturnValue:
+    """ "Not now" on the monthly-view nudge: hide it for the rest of this month."""
+    conn = get_connection()
+    fac = _resolve_department_or_404(department_id)
+    store.set_monthly_nudge_dismissed(conn, fac.parent.id, _today())
+    return redirect(_unit_url("pages.sheet", fac))
+
+
+def _show_monthly_nudge(
+    facility: store.StoredFacility, stored_weeks: int, today: datetime.date
+) -> bool:
+    """The register's monthly-view nudge (decision 043): only in the month's
+    last 7 days, once there are two weeks to join, until it is answered for
+    this month or the view is on."""
+    if facility.monthly_view or stored_weeks < 2:
+        return False
+    if (today + datetime.timedelta(days=7)).month == today.month:
+        return False
+    dismissed = facility.monthly_nudge_dismissed
+    return dismissed is None or dismissed < today.replace(day=1)
+
+
+@bp.route("/d/<int:department_id>/month")
+@bp.route("/d/<int:department_id>/month/<month>")
+def month(department_id: int, month: str | None = None) -> str:
+    """The calendar month as one joined roster, with month totals (decision 043).
+
+    Read-only: weeks are still planned and changed on the register. Reachable
+    with the setting off (a bookmark never 404s); only the links depend on it.
+    """
+    conn = get_connection()
+    fac = _resolve_department_or_404(department_id)
+    first = _month_or_404(month) if month else _default_month(conn, fac)
+    starts = month_week_starts(first)
+    week = datetime.timedelta(days=7)
+    weeks = store.load_rosters_between(
+        conn, fac.id, starts[0] - week, starts[-1] + week
+    )
+    marks = store.load_holiday_marks(conn, fac.parent.id)
+    holidays = effective_holidays(starts[0] - week, starts[-1] + week, marks)
+    bands = group_by_rank(fac.nurses)
+    current_ids = {m.name: m.id for m in fac.department.members if m.active}
+    view = build_month_view(
+        first,
+        weeks,
+        holidays,
+        [n.name for _, members in bands for n in members],
+        current_ids,
+    )
+    shown = [w for w in weeks if w.week_start in starts]
+    return render_template(
+        "month.html",
+        facility=fac,
+        view=view,
+        title=first.strftime("%B %Y"),
+        rank_of={
+            (n.name, current_ids.get(n.name)): rank
+            for rank, members in bands
+            for n in members
+        },
+        cells=_month_cells(view),
+        holiday_isos={d.isoformat() for d in holidays},
+        day_names=i18n.day_names(g.lang),
+        warnings=[(w.week_start, _week_warnings(conn, fac, w)) for w in shown],
+        prev_month=(first - datetime.timedelta(days=1)).replace(day=1),
+        next_month=(first + datetime.timedelta(days=31)).replace(day=1),
+        legend=[cell_style(state) for state in _LEGEND_STATES],
+    )
+
+
+_LEGEND_STATES = (
+    ShiftState.FULL,
+    ShiftState.AM,
+    ShiftState.PM,
+    ShiftState.FOUR_SEVEN,
+    ShiftState.REST,
+    ShiftState.REST_REQUESTED,
+    ShiftState.LEAVE,
+)
+
+
+def _month_or_404(text: str) -> datetime.date:
+    """A ``YYYY-MM`` month from the URL, or 404 on a malformed or absurd one."""
+    first = parse_month(text)
+    if first is None:
+        abort(404, f"{text!r} is not a month (use YYYY-MM).")
+    return first
+
+
+def _default_month(conn: store.Connection, fac: ResolvedUnit) -> datetime.date:
+    """The month the newest stored week mostly falls in (its Wednesday's);
+    this month when nothing is stored yet."""
+    weeks = store.list_roster_weeks(conn, fac.id)
+    if not weeks:
+        return _today().replace(day=1)
+    return (weeks[0] + datetime.timedelta(days=3)).replace(day=1)
+
+
+def _month_cells(view: MonthView) -> dict[RowKey, list[CellStyle | None]]:
+    """Each row's cells as the register styles them (decision 030)."""
+    return {
+        row.key: [
+            None if state is None else cell_style(state, kind)
+            for state, kind in zip(row.states, row.kinds)
+        ]
+        for row in view.rows
+    }
 
 
 @bp.route("/f/<int:facility_id>/delete", methods=["GET", "POST"])

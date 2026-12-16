@@ -391,13 +391,15 @@ def test_a_trace_header_from_outside_sends_no_spans(
 def test_no_route_takes_a_name(client: FlaskClient) -> None:
     """URLs carry ids, never names (decision 018), so a path is loggable as it
     is. The only free-text converters are the legacy name-keyed redirects, the
-    language switch and the week date; anything else would put a facility's
-    or a nurse's name into every request line."""
+    language switch, the week date and the month (YYYY-MM, anything else is a
+    404 — decision 043); anything else would put a facility's or a nurse's
+    name into every request line."""
     allowed_text = {
         "pages.legacy_facility",
         "pages.set_language",
         "pages.roster",
         "pages.roster_delete",
+        "pages.month",
         "static",
     }
     for rule in client.application.url_map.iter_rules():
