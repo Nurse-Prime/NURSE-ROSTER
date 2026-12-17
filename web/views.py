@@ -38,7 +38,11 @@ from flask import (
 from flask.typing import ResponseReturnValue
 
 from app import service, store
-from app.holidays import effective_holidays, namibian_public_holidays
+from app.holidays import (
+    effective_holidays,
+    namibian_public_holidays,
+    week_holiday_indexes,
+)
 from app.last_off import LastOff, is_current, seam_before
 from app.month import (
     MonthView,
@@ -58,6 +62,7 @@ from engine import (
     RosterOutput,
     ShiftState,
     SolverTimedOut,
+    WeekHistory,
     coverage_summary,
     generate_warnings,
     team_summary,
@@ -894,6 +899,8 @@ def _sheet_context(
         )
     stored_weeks = set(store.list_roster_weeks(conn, fac.id))
     previous = week - datetime.timedelta(days=7)
+    marks = store.load_holiday_marks(conn, fac.parent.id)
+    week_holidays = service.week_holidays(conn, fac.department, week, marks=marks)
 
     return {
         "facility": fac,
@@ -901,7 +908,7 @@ def _sheet_context(
         "ranks": _RANKS,
         "bands": _sheet_bands(fac, rows),
         "days": _sheet_days(week),
-        "holiday_days": _holiday_isos(conn, fac, week),
+        "holiday_days": _holiday_isos(week, week_holidays),
         "week": week,
         "week_end": week + datetime.timedelta(days=6),
         "blank_lines": _BLANK_NAME_LINES,
@@ -946,7 +953,17 @@ def _sheet_context(
         # (web.display), so the grid can never disagree with the stored week.
         "cells_for": {row.name: row.cells for row in rows} or None,
         "hours_for": {row.name: row.hours_label for row in rows} or None,
-        "warnings": _week_warnings(conn, fac, stored) if stored is not None else [],
+        "warnings": (
+            _week_warnings(
+                conn,
+                fac,
+                stored,
+                holidays=week_holidays,
+                marks=marks,
+            )
+            if stored is not None
+            else []
+        ),
         # The kinds of leave this week shows, so the sheet can spell out each
         # code once for the matron (decision 039).
         "leave_key": _leave_key(stored),
@@ -1072,7 +1089,13 @@ def _assumed_fresh_warning(asked: list[Nurse]) -> str | None:
 
 
 def _week_warnings(
-    conn: store.Connection, fac: ResolvedUnit, stored: store.StoredRoster
+    conn: store.Connection,
+    fac: ResolvedUnit,
+    stored: store.StoredRoster,
+    *,
+    history: WeekHistory | None = None,
+    holidays: frozenset[int] | None = None,
+    marks: Mapping[datetime.date, bool] | None = None,
 ) -> list[str]:
     """The engine's advisory warnings for a stored week (spec §7).
 
@@ -1086,15 +1109,26 @@ def _week_warnings(
     coverage = coverage_summary(
         stored.grid, rn_names, srn_name, STATUTORY_LIMITS.coverage_floor
     )
-    history = service.week_history_for(conn, fac.department, stored.week_start)
+    resolved_history = (
+        history
+        if history is not None
+        else service.week_history_for(
+            conn, fac.department, stored.week_start, marks=marks
+        )
+    )
+    resolved_holidays = (
+        holidays
+        if holidays is not None
+        else service.week_holidays(conn, fac.department, stored.week_start, marks=marks)
+    )
     return generate_warnings(
         stored.grid,
         stored.weekly_hours,
         coverage,
         srn_name,
         rn_names,
-        history=history,
-        holidays=service.week_holidays(conn, fac.department, stored.week_start),
+        history=resolved_history,
+        holidays=resolved_holidays,
     )
 
 
@@ -1109,12 +1143,11 @@ def _stored_roster_or_none(
 
 
 def _holiday_isos(
-    conn: store.Connection, fac: "ResolvedUnit", week: datetime.date
+    week: datetime.date, holiday_indexes: frozenset[int]
 ) -> frozenset[str]:
     """ISO dates of the week's public holidays, for the PH tags (decision 042)."""
     return frozenset(
-        (week + datetime.timedelta(days=i)).isoformat()
-        for i in service.week_holidays(conn, fac.department, week)
+        (week + datetime.timedelta(days=i)).isoformat() for i in holiday_indexes
     )
 
 
@@ -1697,6 +1730,9 @@ def account_delete() -> ResponseReturnValue:
             error=i18n.translate("error.delete.failed", g.lang),
         )
     auth.logout_session()
+    # Clear the per-request owner before rendering so the confirmation page's
+    # chrome reflects the logged-out state immediately.
+    g.pop("owner_id", None)
     return render_template("account_deleted.html")
 
 
@@ -1979,6 +2015,13 @@ def month(department_id: int, month: str | None = None) -> str:
         current_ids,
     )
     shown = [w for w in weeks if w.week_start in starts]
+    histories = service.week_histories_for(
+        conn,
+        fac.department,
+        [w.week_start for w in shown],
+        known_weeks=weeks,
+        marks=marks,
+    )
     return render_template(
         "month.html",
         facility=fac,
@@ -1992,7 +2035,19 @@ def month(department_id: int, month: str | None = None) -> str:
         cells=_month_cells(view),
         holiday_isos={d.isoformat() for d in holidays},
         day_names=i18n.day_names(g.lang),
-        warnings=[(w.week_start, _week_warnings(conn, fac, w)) for w in shown],
+        warnings=[
+            (
+                w.week_start,
+                _week_warnings(
+                    conn,
+                    fac,
+                    w,
+                    history=histories[w.week_start],
+                    holidays=week_holiday_indexes(w.week_start, holidays),
+                ),
+            )
+            for w in shown
+        ],
         prev_month=(first - datetime.timedelta(days=1)).replace(day=1),
         next_month=(first + datetime.timedelta(days=31)).replace(day=1),
         legend=[cell_style(state) for state in _LEGEND_STATES],
@@ -2233,7 +2288,7 @@ def _parse_off_entries(
     requests: list[DayOffRequest] = []
     leave: list[LeaveEntry] = []
     for value in values:
-        parts = value.split("|")
+        parts = value.rsplit("|", 2)
         if len(parts) != 3:
             abort(400, "malformed day-off selection")
         name, iso, kind = parts
@@ -2266,7 +2321,7 @@ def _off_map(values: list[str]) -> dict[str, tuple[str, str]]:
     """
     off_map: dict[str, tuple[str, str]] = {}
     for value in values:
-        parts = value.split("|")
+        parts = value.rsplit("|", 2)
         if len(parts) != 3:
             abort(400, "malformed day-off selection")
         name, iso, kind = parts

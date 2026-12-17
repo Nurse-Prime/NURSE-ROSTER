@@ -1314,3 +1314,38 @@ def test_derive_week_history_excludes_srn_from_weekend_off_cadence() -> None:
 
     # 3 floor nurses / 1 floor completion = 3 (would be ceil(3/2)=2 if SRN counted)
     assert history.weekend_off_cycle_weeks == 3
+
+
+def test_week_histories_for_matches_single_week_loader(
+    conn: store.Connection, trio_facility: int
+) -> None:
+    """Batching several weeks produces the exact WeekHistory of week_history_for."""
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(0),
+            {"A": [_W, _W, _W, _W, _W, _R, _R], "B": [_W] * 7, "C": [_W] * 7},
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(
+            _week(1),
+            {"A": [_R, _R, _W, _W, _W, _W, _W], "B": [_W] * 7, "C": [_W] * 7},
+        ),
+    )
+    store.save_roster(
+        conn,
+        trio_facility,
+        _output_with_grid(_week(2), {"A": [_W] * 7, "B": [_W] * 7, "C": [_W] * 7}),
+    )
+    department = store.load_department(conn, trio_facility)
+    targets = [_week(0), _week(1), _week(2)]
+
+    batched = service.week_histories_for(conn, department, targets)
+
+    assert batched == {
+        ws: service.week_history_for(conn, department, ws) for ws in targets
+    }
