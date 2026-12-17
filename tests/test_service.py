@@ -1266,3 +1266,51 @@ def test_generate_stores_each_leave_days_kind(
     assert store.load_roster(conn, solo_facility, week).leave_kinds == {
         "A": {0: LeaveType.SICK, 1: LeaveType.WORKSHOP, 2: LeaveType.WORKSHOP}
     }
+
+
+def test_derive_week_history_excludes_srn_from_weekend_off_cadence() -> None:
+    """Only floor nurses count toward observed weekend-off completions, so an
+    SRN off Fri–Mon never shrinks the floor team's derived cycle."""
+    department = store.StoredDepartment(
+        id=1,
+        facility_id=1,
+        name="Ward",
+        members=[
+            store.StoredNurse(1, "SRN", Rank.SRN, False, True),
+            store.StoredNurse(2, "RN1", Rank.RN, True, True),
+            store.StoredNurse(3, "EN1", Rank.EN, False, True),
+            store.StoredNurse(4, "EN2", Rank.EN, False, True),
+        ],
+    )
+    ids = {"SRN": 1, "RN1": 2, "EN1": 3, "EN2": 4}
+    fri_sat_off = [_W, _W, _W, _W, _W, _R, _R]
+    sun_mon_off = [_R, _R, _W, _W, _W, _W, _W]
+    w0 = store.StoredRoster(
+        week_start=_week(0),
+        grid={
+            "SRN": fri_sat_off,
+            "RN1": fri_sat_off,
+            "EN1": [_W] * 7,
+            "EN2": [_W] * 7,
+        },
+        weekly_hours={"SRN": 0, "RN1": 40, "EN1": 40, "EN2": 40},
+        ending_streak={"SRN": 0, "RN1": 0, "EN1": 6, "EN2": 6},
+        nurse_ids=ids,
+    )
+    w1 = store.StoredRoster(
+        week_start=_week(1),
+        grid={
+            "SRN": sun_mon_off,
+            "RN1": sun_mon_off,
+            "EN1": [_W] * 7,
+            "EN2": [_W] * 7,
+        },
+        weekly_hours={"SRN": 0, "RN1": 40, "EN1": 40, "EN2": 40},
+        ending_streak={"SRN": 5, "RN1": 5, "EN1": 6, "EN2": 6},
+        nurse_ids=ids,
+    )
+
+    history = service.derive_week_history(department, _week(2), [w1, w0], {}, set(ids))
+
+    # 3 floor nurses / 1 floor completion = 3 (would be ceil(3/2)=2 if SRN counted)
+    assert history.weekend_off_cycle_weeks == 3

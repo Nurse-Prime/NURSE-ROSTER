@@ -350,7 +350,7 @@ def derive_week_history(
     }
     floor_names = {n.name for n in department.nurses if n.rank != Rank.SRN}
     weekend_window = recent[:_WEEKEND_OFF_WEEKS]
-    cadence = _cadence_facts(floor_names, current, weekend_window, ever_rostered)
+    cadence = _cadence_facts(floor_names, weekend_window, ever_rostered)
     return WeekHistory(
         carry_over=carry_over,
         prev_saturday_full=prev_saturday_full,
@@ -418,22 +418,17 @@ def _weekend_off_history_from(
 
 def _cadence_facts(
     floor_names: set[str],
-    current: set[str],
     recent: list[store.StoredRoster],
     ever_rostered: set[str],
 ) -> CadenceFacts:
     """The cadence facts shared by the week's history and the team page."""
-    avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
+    avg_weekend = _avg_weekend_off_completions_per_week(recent, floor_names)
     return CadenceFacts(
         weekend_off_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_weekend),
         weeks_since_weekend_off={
             name: weeks
             for name in floor_names
-            if (
-                weeks := _weeks_since_last_weekend_off(
-                    name, recent, current, ever_rostered
-                )
-            )
+            if (weeks := _weeks_since_last_weekend_off(name, recent, ever_rostered))
             is not None
         },
     )
@@ -477,7 +472,6 @@ def _avg_weekend_off_completions_per_week(
 def _weeks_since_last_weekend_off(
     name: str,
     recent: list[store.StoredRoster],
-    current: set[str],
     ever_rostered: set[str],
 ) -> int | None:
     """Weeks since ``name``'s last completed weekend off; None when never rostered.
@@ -548,7 +542,7 @@ def rotation_summary_for(
     ever_rostered = store.names_ever_rostered(conn, department.id)
     weekend_window = recent[:_WEEKEND_OFF_WEEKS]
     weekend_hist = _weekend_off_history_from(weekend_window, current)
-    cadence = _cadence_facts(current, current, weekend_window, ever_rostered)
+    cadence = _cadence_facts(current, weekend_window, ever_rostered)
     holidays = _holidays_covering(conn, department, recent, latest.week_start)
     double_pay = _double_pay_history_from(recent, current, holidays)
     surplus = surplus_hours(double_pay, sorted(current))
