@@ -14,6 +14,8 @@ A subscription tool that generates legal, fair, weekly nurse rosters for a nurse
 
 Treat `nurse-roster-engine-v1-spec_2.md` as authoritative for every scheduling rule. Never invent, guess, or change a rule. If something is unclear or missing, stop and ask me — do not fill the gap yourself.
 
+The spec continues in `docs/spec/` (exemptions, input details, rationale), which is not loaded automatically. When a task touches a rule, read the `docs/spec/` section its `→` pointer names before changing or relying on that rule.
+
 ## Tech & environment
 
 - Language: Python. Solver: Google OR-Tools (CP-SAT).
