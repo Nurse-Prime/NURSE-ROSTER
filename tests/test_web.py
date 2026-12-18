@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 
 import pytest
-from flask import Flask
+from flask import Flask, render_template
 from flask.testing import FlaskClient
 from werkzeug.exceptions import HTTPException
 
@@ -51,6 +51,7 @@ from web.views import (
     ResolvedUnit,
     _last_off_chips,
     _last_off_from_form,
+    _off_map,
     _parse_off_entries,
     _week_range,
 )
@@ -808,6 +809,75 @@ def test_parse_off_entries_rejects_malformed_input() -> None:
     # clean 400 (HTTPException), never a crash.
     with pytest.raises(HTTPException):
         _parse_off_entries(["not-a-valid-entry"])
+
+
+def test_off_entry_helpers_handle_pipe_in_nurse_name() -> None:
+    values = ["Sr. A|B|2026-06-07|requested", "Sr. A|B|2026-06-09|leave:sick"]
+    requests, leave = _parse_off_entries(values)
+    assert requests == [
+        DayOffRequest(nurse_name="Sr. A|B", date=datetime.date(2026, 6, 7))
+    ]
+    assert len(leave) == 1
+    assert leave[0].nurse_name == "Sr. A|B"
+    assert leave[0].leave_type == LeaveType.SICK
+
+    rehydrated = _off_map(values)
+    assert rehydrated == {
+        "Sr. A|B|2026-06-07": ("requested", ""),
+        "Sr. A|B|2026-06-09": ("leave", "sick"),
+    }
+
+    app = create_app("postgresql://nobody@127.0.0.1:1/none", verify_database=False)
+    app.config["LOGIN_DISABLED"] = True
+    unit = ResolvedUnit(
+        department=store.StoredDepartment(
+            id=1,
+            facility_id=1,
+            name="Ward",
+            members=[store.StoredNurse(1, "Sr. A|B", Rank.RN, True, True)],
+        ),
+        parent=store.StoredFacility(
+            id=1, owner_id=OWNER, name="Clinic", kind=store.FACILITY_KIND_COMBINED
+        ),
+    )
+    with app.test_request_context("/d/1/sheet"):
+        app.preprocess_request()
+        rendered = render_template(
+            "sheet.html",
+            facility=unit,
+            state="team",
+            ranks=tuple(Rank),
+            bands=[("RN", ["Sr. A|B"])],
+            days=[("Sun", 7, "2026-06-07")],
+            holiday_days=frozenset(),
+            week=datetime.date(2026, 6, 7),
+            week_end=datetime.date(2026, 6, 13),
+            blank_lines=1,
+            add_lines=1,
+            floor=3,
+            bar_message="",
+            more_needed=False,
+            before_first_roster=True,
+            planning_heading="Plan",
+            change_answers=False,
+            asked=[],
+            carry_warning=None,
+            prev_week=None,
+            next_week=None,
+            error=None,
+            entered=[],
+            off_map=rehydrated,
+            already_exists=False,
+            failing_day_text=None,
+            show_short_staffed_hint=False,
+            show_monthly_nudge=False,
+            cells_for=None,
+            hours_for=None,
+            warnings=[],
+            leave_key=[],
+        )
+    assert 'value="Sr. A|B|2026-06-07|requested"' in rendered
+    assert 'value="Sr. A|B|2026-06-09|leave:sick"' in rendered
 
 
 # --- W3: creating a facility ------------------------------------------------
@@ -2179,6 +2249,33 @@ def test_delete_post_requires_a_csrf_token(dsn: str) -> None:
     assert resp.status_code == 403
 
 
+def test_account_deleted_page_renders_logged_out_chrome(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After account deletion, the confirmation page shows logged-out chrome."""
+    app = create_app("postgresql://nobody@127.0.0.1:1/none", verify_database=False)
+    app.config["LOGIN_DISABLED"] = True
+    app.config["CSRF_PROTECT"] = False
+
+    class _FakeAdmin:
+        def delete_user(self, _user_id: uuid.UUID) -> None:
+            return None
+
+    monkeypatch.setattr(auth, "current_email", lambda: "nurse@example.com")
+    monkeypatch.setattr(auth, "admin_client_from_config", lambda: _FakeAdmin())
+    monkeypatch.setattr(auth, "logout_session", lambda: None)
+    monkeypatch.setattr("web.views.get_connection", lambda: None)
+    monkeypatch.setattr(store, "delete_all_owner_data", lambda _conn, _owner: 0)
+
+    resp = app.test_client().post(
+        "/account/delete", data={"confirm_email": "nurse@example.com"}
+    )
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "deleted" in body.lower()
+    assert "btn-account" not in body
+
+
 # --- Delete one facility + the account page (menu / IA rework) ---------------
 
 
@@ -3091,3 +3188,33 @@ def test_month_page_shades_a_weekend_off_crossing_the_months_end(
 
     row = re.search(r'<tr data-nurse="RN1">(.*?)</tr>', body, re.S)
     assert row is not None and row.group(1).count("is-weekend-off") == 2
+
+
+# What one month view of five stored weeks runs today, counted at the driver:
+# resolving the unit (3), the month's weeks (3), the holiday marks (1), the
+# lookback before the oldest week (3), the carry-over count, the last-off
+# answers and the ever-rostered names (2 + 2 + 2), and the pool's per-request
+# plumbing (liveness check, owner scope, reset: 3). 19 in all, however many
+# weeks the month shows. The ceiling leaves a little room; reading each
+# week's history on its own would add about ten per week and fail it.
+_MONTH_QUERY_CEILING = 22
+
+
+def test_month_page_reads_month_in_a_bounded_number_of_queries(
+    client: FlaskClient, db: str, query_log: list[str]
+) -> None:
+    """Month warnings batch one history/holiday pass across all shown weeks."""
+    for week in (
+        "2026-08-02",
+        "2026-08-09",
+        "2026-08-16",
+        "2026-08-23",
+        "2026-08-30",
+    ):
+        _save_extra_week(db, week)
+
+    query_log.clear()
+    page = client.get("/d/1/month/2026-08")
+
+    assert page.status_code == 200
+    assert len(query_log) <= _MONTH_QUERY_CEILING, "\n".join(query_log)

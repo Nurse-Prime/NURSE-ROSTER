@@ -224,7 +224,7 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" />
         <input type="hidden" name="week" value="{{ week.isoformat() }}" />
         {% for key, value in (off_map or {}).items() %}
-          {% set nurse, iso = key.split('|') %}
+          {% set nurse, iso = key.rsplit('|', 1) %}
           <input
             type="hidden"
             name="off"

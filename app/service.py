@@ -14,12 +14,12 @@ live in the engine, persistence lives in :mod:`app.store`.
 
 import datetime
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
 from app import store
 from app.holidays import effective_holidays, week_holiday_indexes
-from app.last_off import seam_before, streak_on
+from app.last_off import LastOff, seam_before, streak_on
 from engine import (
     OVERDUE_MARGIN,
     DayOffRequest,
@@ -223,9 +223,22 @@ def entered_streaks(
 ) -> dict[str, int]:
     """The onboarding carry-over for ``week_start``, worked out from each nurse's
     stored last-off answer (spec §6); a nurse with none keeps her legacy number."""
-    streaks = store.load_carry_over_streaks(conn, department_id)
+    return _streaks_on(
+        store.load_carry_over_streaks(conn, department_id),
+        store.load_last_off(conn, department_id),
+        week_start,
+    )
+
+
+def _streaks_on(
+    legacy_streaks: Mapping[str, int],
+    last_off: Mapping[str, LastOff],
+    week_start: datetime.date,
+) -> dict[str, int]:
+    """Combine legacy onboarding streaks with last-off answers at ``week_start``."""
     seam = seam_before(week_start)
-    for name, answer in store.load_last_off(conn, department_id).items():
+    streaks = dict(legacy_streaks)
+    for name, answer in last_off.items():
         streaks[name] = streak_on(answer, seam)
     return streaks
 
@@ -234,6 +247,8 @@ def week_history_for(
     conn: store.Connection,
     department: store.StoredDepartment,
     week_start: datetime.date,
+    *,
+    marks: Mapping[datetime.date, bool] | None = None,
 ) -> WeekHistory:
     """What the stored weeks before ``week_start`` contribute to it (spec §1).
 
@@ -242,24 +257,81 @@ def week_history_for(
     tolerant: across a gap in the stored weeks the seam facts are simply
     unknown (empty), while the rotation facts still read what is there.
     """
-    recent = _recent_weeks_before(conn, department.id, week_start)
-    return derive_week_history(
-        department,
-        week_start,
-        recent,
-        entered_streaks(conn, department.id, week_start),
-        store.names_ever_rostered(conn, department.id),
-        _holidays_covering(conn, department, recent, week_start),
+    return week_histories_for(conn, department, [week_start], marks=marks)[week_start]
+
+
+def week_histories_for(
+    conn: store.Connection,
+    department: store.StoredDepartment,
+    week_starts: Sequence[datetime.date],
+    *,
+    known_weeks: Sequence[store.StoredRoster] = (),
+    marks: Mapping[datetime.date, bool] | None = None,
+) -> dict[datetime.date, WeekHistory]:
+    """Derive :class:`WeekHistory` for several weeks in one database pass.
+
+    Loads the lookback before the oldest target week, the onboarding answers,
+    the ever-rostered set, and the facility's holiday marks once, then runs
+    :func:`derive_week_history` per week in memory. ``known_weeks`` lets a
+    caller (like the month view) reuse stored weeks it already loaded across
+    the target span without fetching them again.
+    """
+    if not week_starts:
+        return {}
+    targets = sorted(set(week_starts))
+    lookback = max(_WEEKEND_OFF_WEEKS, _DOUBLE_PAY_WEEKS)
+    before_oldest = store.load_recent_rosters_before(
+        conn, department.id, targets[0], lookback
     )
+    pool_by_start: dict[datetime.date, store.StoredRoster] = {
+        week.week_start: week for week in before_oldest
+    }
+    if known_weeks:
+        for week in known_weeks:
+            pool_by_start.setdefault(week.week_start, week)
+    elif len(targets) > 1:
+        between = store.load_rosters_between(
+            conn, department.id, targets[0], targets[-1] - datetime.timedelta(days=1)
+        )
+        for week in between:
+            pool_by_start.setdefault(week.week_start, week)
+
+    pool = sorted(pool_by_start.values(), key=lambda w: w.week_start, reverse=True)
+    legacy_streaks = store.load_carry_over_streaks(conn, department.id)
+    last_off = store.load_last_off(conn, department.id)
+    ever_rostered = store.names_ever_rostered(conn, department.id)
+    holiday_marks = (
+        marks
+        if marks is not None
+        else store.load_holiday_marks(conn, department.facility_id)
+    )
+    oldest_start = min([targets[0]] + [w.week_start for w in pool])
+    holidays = effective_holidays(
+        oldest_start, targets[-1] + datetime.timedelta(days=6), holiday_marks
+    )
+
+    return {
+        ws: derive_week_history(
+            department,
+            ws,
+            [w for w in pool if w.week_start < ws][:lookback],
+            _streaks_on(legacy_streaks, last_off, ws),
+            ever_rostered,
+            holidays,
+        )
+        for ws in targets
+    }
 
 
 def week_holidays(
     conn: store.Connection,
     department: store.StoredDepartment,
     week_start: datetime.date,
+    *,
+    marks: Mapping[datetime.date, bool] | None = None,
 ) -> frozenset[int]:
     """Day indexes (0 = Sunday) of the week's public holidays (decision 042)."""
-    holidays = _holidays_covering(conn, department, [], week_start)
+    holidays = _holidays_covering(conn, department, [], week_start, marks=marks)
     return week_holiday_indexes(week_start, holidays)
 
 
@@ -268,12 +340,20 @@ def _holidays_covering(
     department: store.StoredDepartment,
     recent: list[store.StoredRoster],
     week_start: datetime.date,
+    *,
+    marks: Mapping[datetime.date, bool] | None = None,
 ) -> frozenset[datetime.date]:
     """The facility's public holidays from the oldest of ``recent`` to the end
     of ``week_start``'s week: the calendar after the in-charge's marks."""
     start = min([week_start] + [week.week_start for week in recent])
-    marks = store.load_holiday_marks(conn, department.facility_id)
-    return effective_holidays(start, week_start + datetime.timedelta(days=6), marks)
+    holiday_marks = (
+        marks
+        if marks is not None
+        else store.load_holiday_marks(conn, department.facility_id)
+    )
+    return effective_holidays(
+        start, week_start + datetime.timedelta(days=6), holiday_marks
+    )
 
 
 def _recent_weeks_before(
@@ -350,7 +430,7 @@ def derive_week_history(
     }
     floor_names = {n.name for n in department.nurses if n.rank != Rank.SRN}
     weekend_window = recent[:_WEEKEND_OFF_WEEKS]
-    cadence = _cadence_facts(floor_names, current, weekend_window, ever_rostered)
+    cadence = _cadence_facts(floor_names, weekend_window, ever_rostered)
     return WeekHistory(
         carry_over=carry_over,
         prev_saturday_full=prev_saturday_full,
@@ -418,22 +498,17 @@ def _weekend_off_history_from(
 
 def _cadence_facts(
     floor_names: set[str],
-    current: set[str],
     recent: list[store.StoredRoster],
     ever_rostered: set[str],
 ) -> CadenceFacts:
     """The cadence facts shared by the week's history and the team page."""
-    avg_weekend = _avg_weekend_off_completions_per_week(recent, current)
+    avg_weekend = _avg_weekend_off_completions_per_week(recent, floor_names)
     return CadenceFacts(
         weekend_off_cycle_weeks=_expected_cycle_weeks(len(floor_names), avg_weekend),
         weeks_since_weekend_off={
             name: weeks
             for name in floor_names
-            if (
-                weeks := _weeks_since_last_weekend_off(
-                    name, recent, current, ever_rostered
-                )
-            )
+            if (weeks := _weeks_since_last_weekend_off(name, recent, ever_rostered))
             is not None
         },
     )
@@ -477,7 +552,6 @@ def _avg_weekend_off_completions_per_week(
 def _weeks_since_last_weekend_off(
     name: str,
     recent: list[store.StoredRoster],
-    current: set[str],
     ever_rostered: set[str],
 ) -> int | None:
     """Weeks since ``name``'s last completed weekend off; None when never rostered.
@@ -548,7 +622,7 @@ def rotation_summary_for(
     ever_rostered = store.names_ever_rostered(conn, department.id)
     weekend_window = recent[:_WEEKEND_OFF_WEEKS]
     weekend_hist = _weekend_off_history_from(weekend_window, current)
-    cadence = _cadence_facts(current, current, weekend_window, ever_rostered)
+    cadence = _cadence_facts(current, weekend_window, ever_rostered)
     holidays = _holidays_covering(conn, department, recent, latest.week_start)
     double_pay = _double_pay_history_from(recent, current, holidays)
     surplus = surplus_hours(double_pay, sorted(current))

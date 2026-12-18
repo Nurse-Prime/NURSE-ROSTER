@@ -303,7 +303,9 @@ def test_account_deletion_removes_data_and_signs_out(app: Flask, dsn: str) -> No
     # Re-typing the exact account email confirms the irreversible action.
     resp = client.post("/account/delete", data={"confirm_email": email})
     assert resp.status_code == 200
-    assert "deleted" in resp.get_data(as_text=True).lower()
+    body = resp.get_data(as_text=True)
+    assert "deleted" in body.lower()
+    assert "btn-account" not in body
 
     # Her data is gone, and she is signed out (a protected page → login).
     assert store.list_facilities(store.connect(dsn, owner=owner_id), owner_id) == []
